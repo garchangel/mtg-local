@@ -3,6 +3,7 @@
   "version": "0.0.1",
   "description": "Play Magic: The Gathering Commander against AI opponents locally, with your own decks.",
   "private": true,
+  "license": "MIT-0",
   "type": "module",
   "engines": {
     "node": ">=22.13"

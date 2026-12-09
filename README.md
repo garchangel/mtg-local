@@ -122,3 +122,9 @@ physics is cosmetic only.
 This is unofficial Fan Content permitted under the Wizards of the Coast Fan Content Policy. It is not
 approved or endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast.
 ©Wizards of the Coast LLC. Magic: The Gathering is a trademark of Wizards of the Coast.
+
+## License
+
+The code in this repository is released under [MIT-0](LICENSE) (MIT No Attribution). That covers this
+project's source only. Card data, card images and Magic: The Gathering names and symbols belong to
+their owners and are not licensed by this repository.
