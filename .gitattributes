@@ -1,0 +1,4 @@
+# Keep LF endings so the bash scripts run after a clone on Windows (WSL) too.
+* text=auto eol=lf
+*.png binary
+*.jpg binary

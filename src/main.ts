@@ -1,0 +1,45 @@
+// App shell: top bar with tabs for decks, precons, new game, and the game screen.
+import "./style.css";
+import { Crown, Layers, Package, Swords } from "lucide";
+import { decksScreen } from "./ui/decks";
+import { preconsScreen } from "./ui/precons";
+import { newGameScreen } from "./ui/new-game";
+import { gameScreen } from "./ui/game";
+import { h } from "./ui/dom";
+import { icon } from "./ui/icons";
+
+const main = h("main");
+let cleanup: (() => void) | null = null;
+
+const tabs = [
+  { key: "decks", label: "Decks", icon: Layers },
+  { key: "precons", label: "Precons", icon: Package },
+  { key: "new", label: "New game", icon: Swords },
+] as const;
+
+function nav(active: string, inGame: boolean): HTMLElement {
+  return h("nav", { class: "top" },
+    h("a", { class: "brand", href: "#decks" }, icon(Crown), "Commander Sim"),
+    ...tabs.map((t) => h("a", { class: `tab${t.key === active ? " active" : ""}`, href: `#${t.key}` }, icon(t.icon), t.label)),
+    h("span", { class: "spacer" }),
+    inGame ? h("span", { class: "crumb" }, "Game in progress. Leaving keeps it running on the server.") : null);
+}
+
+async function route(): Promise<void> {
+  cleanup?.();
+  cleanup = null;
+  const hash = location.hash.slice(1) || "decks";
+  const game = /^game\/([\w-]+)(?:\/(\d+|watch))?$/.exec(hash);
+  document.body.replaceChildren(nav(game ? "" : hash, !!game), main);
+  main.replaceChildren();
+  if (game) {
+    const seat = game[2] === undefined || game[2] === "watch" ? null : Number(game[2]);
+    cleanup = await gameScreen(main, game[1]!, seat);
+  } else if (hash === "precons") await preconsScreen(main);
+  else if (hash === "new") {
+    await newGameScreen(main, (id, seat) => (location.hash = `game/${id}/${seat ?? "watch"}`));
+  } else await decksScreen(main);
+}
+
+window.addEventListener("hashchange", () => void route());
+void route();

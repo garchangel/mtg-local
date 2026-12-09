@@ -1,0 +1,185 @@
+// EngineAdapter for phase.rs. The engine lives in a worker thread (see
+// phase-worker.ts); this side handles RPC and LLM advice for AI seats.
+import { Worker } from "node:worker_threads";
+import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { ENGINE_DIR } from "../config.ts";
+import type { DecisionKind, GameAdvisor } from "../ai/index.ts";
+import type { ActionOption, EngineAdapter, GameView, NewGameConfig } from "./adapter.ts";
+
+const WASM = join(ENGINE_DIR, "build", "engine_wasm.js");
+const CARD_DATA = join(ENGINE_DIR, "phase", "client", "public", "card-data.json");
+const DIFFICULTY = process.env.AI_DIFFICULTY ?? "Medium";
+/** Options shown to the LLM per decision; keeps prompts small. */
+const MAX_LLM_OPTIONS = 12;
+
+export interface PhaseAdapterOptions {
+  advisor: GameAdvisor;
+  onLog: (seat: number | null, text: string, source: "engine" | "llm" | "system") => void;
+}
+
+type Logs = { logs: { seat: number | null; text: string }[] };
+
+interface Preview {
+  ok: boolean;
+  kind: string;
+  options: ActionOption[];
+  heuristicId: string | null;
+  heuristicLabel: string;
+  situation: string;
+}
+
+class Rpc {
+  private next = 0;
+  private pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+  readonly ready: Promise<void>;
+
+  constructor(private worker: Worker) {
+    this.ready = new Promise((resolve, reject) => {
+      worker.once("error", reject);
+      worker.on("message", (m: { ready?: boolean; id?: number; result?: unknown; error?: string }) => {
+        if (m.ready) return resolve();
+        const p = this.pending.get(m.id!);
+        if (!p) return;
+        this.pending.delete(m.id!);
+        if (m.error) p.reject(new Error(m.error));
+        else p.resolve(m.result);
+      });
+    });
+    worker.on("exit", (code) => {
+      for (const p of this.pending.values()) p.reject(new Error(`engine worker exited (${code})`));
+      this.pending.clear();
+    });
+  }
+
+  call<T>(method: string, ...args: unknown[]): Promise<T> {
+    const id = this.next++;
+    return new Promise<T>((resolve, reject) => {
+      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
+      this.worker.postMessage({ id, method, args });
+    });
+  }
+}
+
+function decisionKind(kind: string): DecisionKind | null {
+  switch (kind) {
+    case "Priority": return "cast";
+    case "DeclareAttackers": return "attack";
+    case "DeclareBlockers": return "block";
+    case "TargetSelection":
+    case "ChooseTarget": return "target";
+    default: return null;
+  }
+}
+
+/** Decides whether a decision is worth an LLM call. Pure; exported for tests. */
+export function worthAsking(kind: string, options: ActionOption[]): boolean {
+  if (options.length < 2 || !decisionKind(kind)) return false;
+  if (kind === "Priority") {
+    // Only when there is a real spell or ability choice, not just land drops.
+    return options.some((o) => o.kind === "CastSpell" || o.kind === "ActivateAbility");
+  }
+  return true;
+}
+
+/** Trims options to a prompt-sized list that always contains the heuristic pick. */
+export function pickOptions(options: ActionOption[], heuristicId: string | null): ActionOption[] {
+  if (options.length <= MAX_LLM_OPTIONS) return options;
+  const head = options.slice(0, MAX_LLM_OPTIONS);
+  const h = options.find((o) => o.id === heuristicId);
+  if (h && !head.includes(h)) head[head.length - 1] = h;
+  return head;
+}
+
+export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<EngineAdapter> {
+  if (!existsSync(WASM)) throw new Error("phase.rs engine not built. Run `npm run build:engine`.");
+  const worker = new Worker(new URL("./phase-worker.ts", import.meta.url), {
+    workerData: { wasmPath: WASM, cardDataPath: CARD_DATA },
+    // AI search recurses deeply; phase.rs runs its own games on a 32 MB stack.
+    resourceLimits: { stackSizeMb: 64 },
+  });
+  const rpc = new Rpc(worker);
+  await rpc.ready;
+  let personas: (string | undefined)[] = [];
+
+  const emit = (r: Logs) => {
+    for (const l of r.logs) opts.onLog(l.seat, l.text, "engine");
+  };
+
+  return {
+    async newGame(cfg: NewGameConfig) {
+      personas = cfg.seats.map((s) => s.persona);
+      // Printings keyed by oracle id so engine objects map to images.
+      const printings: Record<string, string> = {};
+      for (const s of cfg.seats) Object.assign(printings, s.printings);
+      emit(await rpc.call<Logs>("newGame", {
+        gameId: cfg.gameId,
+        seats: cfg.seats.map((s) => ({ name: s.name, commander: s.commander, mainDeck: s.mainDeck, human: s.controller === "human" })),
+        printings,
+        seed: cfg.seed ?? Math.floor(Math.random() * 2 ** 31),
+      }));
+    },
+
+    view(viewer) {
+      return rpc.call<GameView>("view", viewer);
+    },
+
+    async legalActions(seat) {
+      const { options } = await rpc.call<{ options: ActionOption[] }>("legal", seat);
+      if (options.length > 1) options.push({ id: "ai", label: "Let the AI decide", kind: "Auto" });
+      return options;
+    },
+
+    async submit(seat, actionId) {
+      if (actionId === "ai") {
+        const r = await rpc.call<Logs & { acted: boolean }>("aiAct", seat, DIFFICULTY, null);
+        emit(r);
+        return;
+      }
+      emit(await rpc.call<Logs>("submit", seat, actionId));
+    },
+
+    async autoPass(seat) {
+      const { options, autoPass } = await rpc.call<{ options: ActionOption[]; autoPass: boolean }>("legal", seat);
+      const pass = options.find((o) => o.kind === "PassPriority");
+      const onlyPass = options.length === 1 && pass;
+      if (!pass || !(autoPass || onlyPass)) return false;
+      emit(await rpc.call<Logs>("submit", seat, pass.id));
+      return true;
+    },
+
+    async stepAi(seat) {
+      const pre = await rpc.call<Preview>("aiPreview", seat, DIFFICULTY);
+      if (!pre.ok) return false;
+      let choice: string | null = null;
+      const kind = decisionKind(pre.kind);
+      if (kind && worthAsking(pre.kind, pre.options)) {
+        const options = pickOptions(pre.options, pre.heuristicId);
+        const d = await opts.advisor.decide({
+          seat,
+          persona: personas[seat] ?? "Balanced.",
+          kind,
+          situation: pre.situation,
+          options: options.map((o) => ({ id: o.id, label: o.label })),
+          ...(pre.heuristicId ? { heuristicChoice: pre.heuristicId } : {}),
+        });
+        if (d.source === "llm") {
+          const label = options.find((o) => o.id === d.choice)?.label ?? d.choice;
+          const overrode = d.choice !== pre.heuristicId;
+          opts.onLog(seat, `${overrode ? "LLM overrides" : "LLM agrees"}: ${label}. ${d.reason}`, "llm");
+          if (d.say) opts.onLog(seat, `"${d.say}"`, "llm");
+          if (overrode) choice = d.choice;
+        } else if (d.error && d.error !== "call budget exhausted") {
+          opts.onLog(seat, `LLM unavailable (${d.error}); using heuristic.`, "system");
+        }
+      }
+      const r = await rpc.call<Logs & { acted?: boolean }>("aiAct", seat, DIFFICULTY, choice);
+      emit(r);
+      return r.acted !== false;
+    },
+
+    async dispose() {
+      await worker.terminate();
+    },
+  };
+}

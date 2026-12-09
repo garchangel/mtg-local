@@ -1,0 +1,51 @@
+# phase.rs integration notes
+
+Repo: github.com/phase-rs/phase, cloned to `engine/phase` (gitignored). License MIT OR Apache-2.0.
+Toolchain: pinned nightly (`rust-toolchain.toml`), installed by rustup on first cargo call.
+
+## Build
+
+```
+cd engine/phase
+./scripts/gen-card-data.sh            # MTGJSON AtomicCards -> client/public/card-data.json (needs cargo, curl, jq)
+cargo build -p engine-wasm --target wasm32-unknown-unknown --profile wasm-dev
+wasm-bindgen --target nodejs --out-dir ../build --out-name engine_wasm \
+  target/wasm32-unknown-unknown/wasm-dev/engine_wasm.wasm
+```
+
+`wasm-bindgen` CLI must match the crate version in `Cargo.lock` (0.2.121 at time of writing):
+`cargo install wasm-bindgen-cli --version 0.2.121 --locked`.
+
+`scripts/build-engine.sh` in this repo runs all of the above.
+
+## How we drive it
+
+The engine-wasm module runs inside a Node `worker_thread` (`server/engine/phase-worker.ts`) so AI search
+never blocks the HTTP/WebSocket event loop. One worker per game: the WASM module holds a single global game.
+
+Calls used (see `engine/phase/client/src/wasm/engine_wasm.d.ts` for full docs):
+
+| Purpose | Call |
+|---|---|
+| Load cards | `load_card_database(bytes of card-data.json)` |
+| Commander format | `getFormatRegistry()` entry for Commander |
+| Start game | `initialize_game(DeckList, seed, formatConfig, null, playerCount, firstPlayer)` |
+| State | `get_game_state()` / `get_filtered_game_state(viewer)` -> `{ state, derived }` |
+| Human legal actions | `get_legal_actions_js()` -> `{ actions: GameAction[], ... }` |
+| Human action | `submit_action(actor, action)` |
+| AI candidates | `get_ai_scored_candidates(difficulty, seat, seed)` -> `[GameAction, score][]` |
+| AI action (authority-checked) | `get_ai_action_proposal_from_scores(json, difficulty, seat, seed)` then `submit_ai_action_proposal(token, seat, action)` |
+
+`DeckList` is name-based: `{ player, opponent, ai_decks: [...] }`, each `{ main_deck: string[], commander: string[] }`.
+
+## LLM augmentation
+
+phase.rs ships its own LLM path (`phase_llm`, raw provider HTTP with an API key). We don't use it because it
+can't run through the Claude Code CLI. Instead:
+
+1. `get_ai_scored_candidates` gives the heuristic AI's ranked legal actions.
+2. For non-trivial decisions (more than one materially different candidate), `server/ai` asks Haiku to pick
+   among the top few, with a board summary and the seat's persona.
+3. The chosen candidate's score is raised to the top and the list goes back through
+   `get_ai_action_proposal_from_scores`, which re-validates every action against live state. A bad, slow or
+   missing LLM answer falls back to the heuristic choice; it can never produce an illegal action.

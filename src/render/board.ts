@@ -1,0 +1,418 @@
+// Lays out a 4-seat Commander board from the engine view. The viewer sits at
+// the bottom; opponents share the top band. Each snapshot only moves spring
+// targets: positions are cosmetic, the engine view is the source of truth.
+import { Application, Container, FillGradient, Graphics, Text, type FederatedPointerEvent } from "pixi.js";
+import type { ActionOption, CardView, GameView, PlayerView } from "../shared/game-types";
+import { CARD_H, CARD_W, CardSprite } from "./card-view";
+import { step } from "./physics";
+
+interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface Region {
+  rect: Rect;
+  /** Card scale for the battlefield. */
+  scale: number;
+  mine: boolean;
+}
+
+export interface BoardHandlers {
+  /** Plain click on a card. */
+  click(card: CardView, actions: ActionOption[], x: number, y: number): void;
+  /** A hand card dragged up onto the battlefield and released. */
+  drop(card: CardView, actions: ActionOption[], x: number, y: number): void;
+  /** Pointer rested on a card (null when it leaves). */
+  hover(card: CardView | null, x: number, y: number): void;
+}
+
+/** Pixels the pointer must travel before a press becomes a drag. */
+const DRAG_START = 6;
+const HOVER_MS = 350;
+const SEAT_COLORS = [0xfbbf24, 0x38bdf8, 0xa78bfa, 0xfb7185];
+const GOLD = 0xf59e0b;
+const PLATE_W = 230;
+const PLATE_H = 58;
+const DISPLAY = "Cinzel, Georgia, serif";
+const BODY = "Inter Variable, system-ui, sans-serif";
+
+interface DragState {
+  sprite: CardSprite;
+  startX: number;
+  startY: number;
+  offX: number;
+  offY: number;
+  moved: boolean;
+}
+
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+export class Board {
+  private sprites = new Map<number, CardSprite>();
+  private backdrop = new Graphics();
+  private chrome = new Container();
+  private cardLayer = new Container();
+  private view: GameView | null = null;
+  private actions: ActionOption[] = [];
+  private regions = new Map<number, Region>();
+  private drag: DragState | null = null;
+  private hoverTimer: ReturnType<typeof setTimeout> | undefined;
+  private hovered: number | null = null;
+  private handTop = Infinity;
+  private time = 0;
+  private onResize = () => this.view && this.render(this.view, this.actions);
+  private bgFill = new FillGradient({
+    type: "linear",
+    start: { x: 0, y: 0 },
+    end: { x: 0, y: 1 },
+    colorStops: [{ offset: 0, color: "#0d1530" }, { offset: 0.5, color: "#0b1226" }, { offset: 1, color: "#060a16" }],
+  });
+  private feltFill = new FillGradient({
+    type: "radial",
+    center: { x: 0.5, y: 0.3 },
+    innerRadius: 0,
+    outerCenter: { x: 0.5, y: 0.3 },
+    outerRadius: 0.8,
+    colorStops: [{ offset: 0, color: "rgba(22, 101, 52, 0.55)" }, { offset: 1, color: "rgba(20, 83, 45, 0.18)" }],
+  });
+  private oppFill = new FillGradient({
+    type: "linear",
+    start: { x: 0, y: 0 },
+    end: { x: 0, y: 1 },
+    colorStops: [{ offset: 0, color: "rgba(28, 38, 64, 0.55)" }, { offset: 1, color: "rgba(21, 29, 49, 0.25)" }],
+  });
+
+  constructor(
+    private app: Application,
+    private handlers: BoardHandlers,
+  ) {
+    app.stage.addChild(this.backdrop, this.chrome, this.cardLayer);
+    this.cardLayer.sortableChildren = true;
+    app.stage.eventMode = "static";
+    app.stage.hitArea = app.screen;
+    app.stage.on("globalpointermove", (e) => this.onMove(e));
+    app.stage.on("pointerup", (e) => this.onUp(e));
+    app.stage.on("pointerupoutside", (e) => this.onUp(e));
+    app.ticker.add((t) => {
+      const instant = reducedMotion.matches;
+      step([...this.sprites.values()].map((s) => s.body), t.deltaTime, instant);
+      this.time += t.deltaMS;
+      const p = instant ? 1 : 0.5 + 0.5 * Math.sin(this.time / 380);
+      for (const s of this.sprites.values()) s.pulse(p);
+    });
+    window.addEventListener("resize", this.onResize);
+  }
+
+  /** Detach window listeners and timers; the Pixi app itself is destroyed by the owner. */
+  destroy(): void {
+    window.removeEventListener("resize", this.onResize);
+    this.cancelHover();
+    this.view = null;
+  }
+
+  render(view: GameView, actions: ActionOption[]): void {
+    this.view = view;
+    this.actions = actions;
+    this.layoutRegions(view);
+    this.drawChrome(view);
+    this.layoutCards();
+  }
+
+  // ---- interaction ----
+
+  private cardActions(card: CardView): ActionOption[] {
+    return this.actions.filter((a) => a.cardId === card.id);
+  }
+
+  private onDown(s: CardSprite, e: FederatedPointerEvent): void {
+    this.cancelHover();
+    this.handlers.hover(null, 0, 0);
+    this.drag = { sprite: s, startX: e.global.x, startY: e.global.y, offX: s.x - e.global.x, offY: s.y - e.global.y, moved: false };
+  }
+
+  private onMove(e: FederatedPointerEvent): void {
+    const d = this.drag;
+    if (!d) return;
+    const draggable = d.sprite.card.zone === "hand" && d.sprite.card.controller === (this.view?.viewer ?? -1);
+    if (!d.moved && draggable && Math.hypot(e.global.x - d.startX, e.global.y - d.startY) > DRAG_START) {
+      d.moved = true;
+      d.sprite.body.dragging = true;
+      d.sprite.zIndex = 5000;
+    }
+    if (d.moved) {
+      d.sprite.body.target.x = e.global.x + d.offX;
+      d.sprite.body.target.y = e.global.y + d.offY;
+      d.sprite.body.target.rotation = 0;
+      d.sprite.body.target.scale = (this.regions.get(d.sprite.card.controller)?.scale ?? 1) * 1.15;
+    }
+  }
+
+  private onUp(e: FederatedPointerEvent): void {
+    const d = this.drag;
+    if (!d) return;
+    this.drag = null;
+    d.sprite.body.dragging = false;
+    const card = d.sprite.card;
+    const actions = this.cardActions(card);
+    if (!d.moved) {
+      this.handlers.click(card, actions, e.global.x, e.global.y);
+      return;
+    }
+    // Re-layout snaps the card home; if the drop starts a play, the next
+    // engine snapshot moves it to its real zone.
+    this.layoutCards();
+    if (e.global.y < this.handTop) this.handlers.drop(card, actions, e.global.x, e.global.y);
+  }
+
+  private cancelHover(): void {
+    clearTimeout(this.hoverTimer);
+    this.hoverTimer = undefined;
+  }
+
+  private setHovered(id: number | null): void {
+    if (this.hovered === id) return;
+    this.hovered = id;
+    this.layoutCards();
+  }
+
+  private attach(sprite: CardSprite): void {
+    sprite.on("pointerdown", (e) => this.onDown(sprite, e));
+    sprite.on("pointerover", (e) => {
+      if (this.drag) return;
+      this.cancelHover();
+      if (sprite.card.zone === "hand") this.setHovered(sprite.card.id);
+      const { x, y } = e.global;
+      this.hoverTimer = setTimeout(() => this.handlers.hover(sprite.card, x, y), HOVER_MS);
+    });
+    sprite.on("pointerout", () => {
+      this.cancelHover();
+      if (this.hovered === sprite.card.id) this.setHovered(null);
+      this.handlers.hover(null, 0, 0);
+    });
+  }
+
+  // ---- layout ----
+
+  private layoutRegions(view: GameView): void {
+    // The canvas fills only the board cell; the side panel and action bar are outside it.
+    const W = this.app.screen.width;
+    const H = this.app.screen.height;
+    const me = view.viewer ?? 0;
+    const n = view.players.length;
+    const topH = Math.round(H * 0.42);
+    const opponents = view.players.filter((p) => p.seat !== me);
+    const colW = W / Math.max(1, opponents.length);
+    const oppScale = Math.min(0.62, Math.max(0.35, (topH - PLATE_H - 34) / (2 * CARD_H)));
+    const myH = H - topH;
+    const myScale = Math.min(1, Math.max(0.5, (myH - 40) / (2.75 * CARD_H)));
+    this.regions.clear();
+    this.regions.set(me, { rect: { x: 0, y: topH, w: W, h: myH }, scale: myScale, mine: true });
+    // Seat order runs clockwise from the viewer: left, across, right.
+    opponents
+      .sort((a, b) => ((a.seat - me + n) % n) - ((b.seat - me + n) % n))
+      .forEach((p, i) => this.regions.set(p.seat, { rect: { x: i * colW, y: 0, w: colW, h: topH }, scale: oppScale, mine: false }));
+    const mine = this.regions.get(me)!;
+    this.handTop = mine.rect.y + mine.rect.h - CARD_H * mine.scale * 1.1;
+  }
+
+  private layoutCards(): void {
+    const view = this.view;
+    if (!view) return;
+    const seen = new Set<number>();
+    const playable = new Set(this.actions.filter((a) => a.cardId !== undefined).map((a) => a.cardId!));
+    const groups = new Map<string, CardView[]>();
+    for (const c of view.cards) {
+      const row = c.zone === "battlefield" ? (c.types.includes("Land") ? "land" : "other") : "";
+      const key = `${c.controller}:${c.zone}:${row}`;
+      (groups.get(key) ?? groups.set(key, []).get(key)!).push(c);
+    }
+
+    for (const [key, cards] of groups) {
+      const [seatStr, zone, row] = key.split(":") as [string, string, string];
+      const seat = Number(seatStr);
+      const region = this.regions.get(seat);
+      if (!region) continue;
+      cards.forEach((c, i) => {
+        seen.add(c.id);
+        let s = this.sprites.get(c.id);
+        if (!s) {
+          s = new CardSprite(c);
+          const start = this.spawnPoint(region, zone);
+          s.position.set(start.x, start.y);
+          s.scale.set(region.scale);
+          this.attach(s);
+          this.cardLayer.addChild(s);
+          this.sprites.set(c.id, s);
+        } else {
+          s.update(c);
+        }
+        s.setPlayable(playable.has(c.id));
+        if (this.drag?.moved && this.drag.sprite === s) return;
+        const t = this.slot(region, zone, row, i, cards.length, c.id === this.hovered);
+        s.body.target.x = t.x;
+        s.body.target.y = t.y;
+        s.body.target.scale = t.scale;
+        if (zone !== "battlefield") s.body.target.rotation = t.rotation;
+        s.zIndex = t.z;
+      });
+    }
+
+    for (const [id, s] of this.sprites) {
+      if (!seen.has(id)) {
+        if (this.drag?.sprite === s) this.drag = null;
+        if (this.hovered === id) this.hovered = null;
+        s.destroy({ children: true });
+        this.sprites.delete(id);
+      }
+    }
+  }
+
+  private spawnPoint(region: Region, zone: string): { x: number; y: number } {
+    const r = region.rect;
+    if (zone === "hand") return { x: r.x + r.w / 2, y: r.y + r.h + CARD_H };
+    // New permanents fly in from the player's nameplate.
+    const p = this.platePos(region);
+    return { x: p.x + PLATE_W / 2, y: p.y + PLATE_H / 2 };
+  }
+
+  private platePos(region: Region): { x: number; y: number } {
+    const r = region.rect;
+    return region.mine ? { x: r.x + 14, y: r.y + r.h - PLATE_H - 14 } : { x: r.x + 14, y: r.y + 12 };
+  }
+
+  /** Centered row of `count` cards inside [x0, x1], overlapping when crowded. */
+  private spread(x0: number, x1: number, cw: number, i: number, count: number): number {
+    const width = x1 - x0;
+    const gap = count > 1 ? Math.min(cw * 1.08, (width - cw) / (count - 1)) : 0;
+    const total = gap * (count - 1) + cw;
+    return x0 + (width - total) / 2 + cw / 2 + gap * i;
+  }
+
+  private slot(
+    region: Region,
+    zone: string,
+    row: string,
+    i: number,
+    count: number,
+    hovered: boolean,
+  ): { x: number; y: number; scale: number; rotation: number; z: number } {
+    const r = region.rect;
+    const sc = region.scale;
+    const cw = CARD_W * sc;
+    const ch = CARD_H * sc;
+    const plate = this.platePos(region);
+    const hidden = { x: plate.x + 28, y: plate.y + PLATE_H / 2, scale: 0.01, rotation: 0, z: 0 };
+    switch (zone) {
+      case "hand": {
+        if (!region.mine) return hidden;
+        const hs = sc * 1.12;
+        const hw = CARD_W * hs;
+        const hh = CARD_H * hs;
+        const x = this.spread(r.x + PLATE_W + 40, r.x + r.w - 150, hw * 0.92, i, count);
+        const mid = (count - 1) / 2;
+        const peek = r.y + r.h - hh * 0.38 + Math.abs(i - mid) * 4;
+        if (hovered) return { x, y: r.y + r.h - hh * 0.55, scale: hs * 1.12, rotation: 0, z: 3000 };
+        return { x, y: peek, scale: hs, rotation: (i - mid) * 0.035, z: 1000 + i };
+      }
+      case "command":
+        return {
+          x: r.x + r.w - cw * 0.65 - 16 - i * 14,
+          y: region.mine ? r.y + 18 + ch / 2 : r.y + 14 + ch * 0.85 / 2,
+          scale: sc * 0.85,
+          rotation: 0,
+          z: 500 + i,
+        };
+      case "stack":
+        return { x: this.app.screen.width / 2 + i * 26, y: r.y + (region.mine ? 0 : r.h) + i * 10, scale: 0.85, rotation: 0, z: 4000 + i };
+      case "graveyard":
+      case "exile":
+      case "library":
+        return hidden;
+      default: {
+        const right = r.x + r.w - cw * 0.9 - 30; // leave room for the command zone
+        if (region.mine) {
+          const y = row === "land" ? r.y + 30 + ch * 1.5 : r.y + 18 + ch / 2;
+          return { x: this.spread(r.x + 20, right, cw, i, count), y, scale: sc, rotation: 0, z: i };
+        }
+        const top = r.y + PLATE_H + 22;
+        const y = row === "land" ? top + ch / 2 : top + ch * 1.5 + 8;
+        return { x: this.spread(r.x + 12, right, cw, i, count), y, scale: sc, rotation: 0, z: i };
+      }
+    }
+  }
+
+  // ---- chrome ----
+
+  private drawChrome(view: GameView): void {
+    const W = this.app.screen.width;
+    const H = this.app.screen.height;
+    this.backdrop.clear().rect(0, 0, W, H).fill(this.bgFill);
+    this.chrome.removeChildren().forEach((c) => c.destroy({ children: true }));
+    for (const p of view.players) {
+      const region = this.regions.get(p.seat);
+      if (!region) continue;
+      const r = region.rect;
+      const active = p.seat === view.activePlayer;
+      const panel = new Graphics()
+        .roundRect(r.x + 6, r.y + 6, r.w - 12, r.h - 12, 14)
+        .fill(region.mine ? this.feltFill : this.oppFill)
+        .stroke({ width: active ? 2 : 1, color: active ? GOLD : 0xffffff, alpha: active ? 0.85 : 0.07 });
+      if (p.lost) panel.alpha = 0.4;
+      this.chrome.addChild(panel);
+      this.chrome.addChild(this.nameplate(view, p, region));
+    }
+  }
+
+  private nameplate(view: GameView, p: PlayerView, region: Region): Container {
+    const pos = this.platePos(region);
+    const color = SEAT_COLORS[p.seat % SEAT_COLORS.length]!;
+    const active = p.seat === view.activePlayer;
+    const deciding = view.waiting.seat === p.seat && !view.over;
+    const c = new Container();
+    c.position.set(pos.x, pos.y);
+    c.addChild(new Graphics()
+      .roundRect(0, 0, PLATE_W, PLATE_H, PLATE_H / 2)
+      .fill({ color: 0x0b1020, alpha: 0.88 })
+      .stroke({ width: 1.5, color: deciding ? GOLD : color, alpha: deciding ? 1 : 0.55 }));
+    // Life orb
+    const orb = new Graphics()
+      .circle(PLATE_H / 2, PLATE_H / 2, PLATE_H / 2 - 5)
+      .fill({ color: 0x151d31 })
+      .stroke({ width: 3, color: active ? GOLD : color });
+    c.addChild(orb);
+    const life = new Text({
+      text: String(p.life),
+      style: { fill: p.life <= 10 ? 0xfca5a5 : 0xf8fafc, fontFamily: DISPLAY, fontWeight: "700", fontSize: p.life >= 100 ? 15 : 19 },
+    });
+    life.anchor.set(0.5);
+    life.position.set(PLATE_H / 2, PLATE_H / 2 + 1);
+    c.addChild(life);
+    const name = new Text({
+      text: `${p.name}${p.lost ? "  (out)" : ""}`,
+      style: { fill: color, fontFamily: DISPLAY, fontWeight: "700", fontSize: 14 },
+    });
+    name.position.set(PLATE_H + 4, 9);
+    c.addChild(name);
+    const cmd = Math.max(0, ...Object.values(p.commanderDamage));
+    const extras = [p.poison ? `Poison ${p.poison}` : "", cmd ? `Cmdr ${cmd}` : ""].filter(Boolean).join("  ");
+    const stats = new Text({
+      text: `Hand ${p.handCount}  Lib ${p.libraryCount}  GY ${p.graveyardCount}${p.exileCount ? `  Ex ${p.exileCount}` : ""}${extras ? `\n${extras}` : ""}`,
+      style: { fill: 0x94a3b8, fontFamily: BODY, fontSize: 11, fontWeight: "500", lineHeight: 14 },
+    });
+    stats.position.set(PLATE_H + 4, 29);
+    c.addChild(stats);
+    if (deciding) {
+      const tag = new Text({ text: region.mine ? "YOUR MOVE" : "THINKING", style: { fill: 0x1a1204, fontFamily: BODY, fontSize: 9, fontWeight: "800", letterSpacing: 1 } });
+      const bg = new Graphics().roundRect(0, 0, tag.width + 12, 16, 8).fill(GOLD);
+      const tagBox = new Container();
+      tagBox.addChild(bg, tag);
+      tag.position.set(6, 2);
+      tagBox.position.set(PLATE_W - tag.width - 22, -8);
+      c.addChild(tagBox);
+    }
+    return c;
+  }
+}

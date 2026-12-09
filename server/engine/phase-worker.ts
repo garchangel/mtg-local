@@ -1,0 +1,396 @@
+// Runs the phase.rs WASM engine in a worker thread: one engine (one game) per
+// worker. Translates engine state into the neutral GameView and labels legal
+// actions. No game logic here: every rule decision is the engine's.
+// Only erasable TypeScript (Node strips types natively in workers).
+import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
+import { parentPort, workerData } from "node:worker_threads";
+import type { ActionOption, CardView, GameView, PlayerView, StackItem, Zone } from "./adapter.ts";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type Any = any;
+
+interface WorkerInit {
+  wasmPath: string;
+  cardDataPath: string;
+}
+
+interface SeatMeta {
+  name: string;
+  commander: string[];
+  mainDeck: string[];
+  human: boolean;
+}
+
+const { wasmPath, cardDataPath } = workerData as WorkerInit;
+const w: Any = createRequire(import.meta.url)(wasmPath);
+w.load_card_database(readFileSync(cardDataPath));
+const commanderFormat = (w.getFormatRegistry() as Any[]).find((f) => f.format === "Commander").default_config;
+
+let seats: SeatMeta[] = [];
+let printings: Record<string, string> = {}; // oracle id -> Scryfall printing id
+let gameId = "";
+let legalCache: { seat: number; revision: number; actions: Any[] } | null = null;
+
+const ZONES: Record<string, Zone> = {
+  Battlefield: "battlefield", Hand: "hand", Library: "library", Graveyard: "graveyard",
+  Exile: "exile", Command: "command", Stack: "stack",
+};
+
+function state(viewer: number | null): { st: Any; derived: Any } {
+  const g = viewer === null ? w.get_game_state() : w.get_filtered_game_state(viewer);
+  return { st: g.state, derived: g.derived ?? {} };
+}
+
+function actorOf(st: Any, derived: Any): number | null {
+  const wf = st.waiting_for;
+  if (wf.type === "GameOver") return null;
+  if (typeof derived.unique_authorized_submitter === "number") return derived.unique_authorized_submitter;
+  if (typeof wf.data?.player === "number") return wf.data.player;
+  if (Array.isArray(wf.data?.pending) && wf.data.pending.length) return wf.data.pending[0].player;
+  return typeof st.priority_player === "number" ? st.priority_player : null;
+}
+
+function seatName(i: number): string {
+  return seats[i]?.name ?? `Player ${i + 1}`;
+}
+
+function objName(st: Any, id: number): string {
+  const o = st.objects?.[id];
+  if (!o) return `#${id}`;
+  return o.face_down && o.name === "Hidden Card" ? "a face-down card" : o.name;
+}
+
+function cardView(o: Any): CardView {
+  const oracle = o.printed_ref?.oracle_id ?? o.base_printed_ref?.oracle_id;
+  const counters: Record<string, number> = {};
+  for (const [k, v] of Object.entries(o.counters ?? {})) if (typeof v === "number" && v) counters[k] = v;
+  return {
+    id: o.id,
+    name: o.face_down ? "Face-down" : o.name,
+    ...(oracle && printings[oracle] ? { scryfallId: printings[oracle] } : {}),
+    owner: o.owner,
+    controller: o.controller,
+    zone: ZONES[o.zone] ?? "exile",
+    tapped: !!o.tapped,
+    faceDown: !!o.face_down,
+    types: o.card_types?.core_types ?? [],
+    ...(typeof o.power === "number" ? { power: o.power } : {}),
+    ...(typeof o.toughness === "number" ? { toughness: o.toughness } : {}),
+    ...(o.damage_marked ? { damage: o.damage_marked } : {}),
+    counters,
+  };
+}
+
+function commanderDamage(st: Any, seat: number): Record<string, number> {
+  const out: Record<string, number> = {};
+  const list = Array.isArray(st.commander_damage) ? st.commander_damage : [];
+  for (const e of list) {
+    // Defensive: tolerate tuple or object shapes.
+    const victim = e.player ?? e.victim ?? e[0];
+    const source = e.commander ?? e.source ?? e[1];
+    const dmg = e.damage ?? e.amount ?? e[2];
+    if (victim === seat && typeof dmg === "number") out[String(source)] = dmg;
+  }
+  return out;
+}
+
+function promptFor(wf: Any): string {
+  const map: Record<string, string> = {
+    Priority: "Priority", DeclareAttackers: "Declare attackers", DeclareBlockers: "Declare blockers",
+    TargetSelection: "Choose a target", MulliganDecision: "Mulligan?", ChooseStartingPlayer: "Choose who starts",
+    SearchChoice: "Search library", PayCost: "Pay a cost", ManaPayment: "Pay mana",
+  };
+  return map[wf.type] ?? wf.type.replace(/([a-z])([A-Z])/g, "$1 $2");
+}
+
+function view(viewer: number | null): GameView {
+  const { st, derived } = state(viewer);
+  const wf = st.waiting_for;
+  const players: PlayerView[] = st.players.map((p: Any): PlayerView => ({
+    seat: p.id,
+    name: seatName(p.id),
+    isHuman: !!seats[p.id]?.human,
+    life: p.life,
+    poison: p.poison_counters ?? 0,
+    commanderDamage: commanderDamage(st, p.id),
+    handCount: p.hand?.length ?? 0,
+    libraryCount: p.library?.length ?? 0,
+    graveyardCount: p.graveyard?.length ?? 0,
+    exileCount: (st.exile ?? []).filter((id: number) => st.objects[id]?.owner === p.id).length,
+    lost: !!p.is_eliminated,
+  }));
+
+  const cards: CardView[] = [];
+  const add = (id: number, isCommander = false) => {
+    const o = st.objects[id];
+    if (o) cards.push({ ...cardView(o), ...(isCommander ? { isCommander } : {}) });
+  };
+  for (const id of st.battlefield ?? []) add(id);
+  for (const id of st.command_zone ?? []) add(id, true);
+  if (viewer !== null) for (const id of st.players[viewer]?.hand ?? []) add(id);
+  const attackers = new Set<number>((st.combat?.attackers ?? []).map((a: Any) => a.object_id ?? a.attacker ?? a[0]));
+  for (const c of cards) if (attackers.has(c.id)) c.attacking = true;
+
+  const stack: StackItem[] = (st.stack ?? []).map((e: Any): StackItem => {
+    const src = e.source_id;
+    const kind = e.kind?.type ?? "Spell";
+    return {
+      id: e.id,
+      controller: e.controller,
+      label: kind === "Spell" ? objName(st, src) : `${objName(st, src)} (${kind.toLowerCase()})`,
+      ...(typeof src === "number" ? { sourceId: src } : {}),
+    };
+  });
+
+  const seat = actorOf(st, derived);
+  return {
+    gameId,
+    viewer,
+    turn: st.turn_number,
+    activePlayer: st.active_player,
+    priorityPlayer: st.priority_player,
+    phase: String(st.phase).replace(/([a-z])([A-Z])/g, "$1 $2"),
+    players,
+    cards,
+    stack,
+    waiting: { seat, kind: wf.type, prompt: promptFor(wf) },
+    over: wf.type === "GameOver",
+    winner: wf.type === "GameOver" ? (wf.data?.winner ?? null) : null,
+  };
+}
+
+function targetName(st: Any, t: Any): string {
+  if (!t) return "nothing";
+  if (typeof t.Player === "number") return seatName(t.Player);
+  if (typeof t.Object === "number") return objName(st, t.Object);
+  if (t.type === "Player") return seatName(t.data);
+  if (t.type === "Object") return objName(st, t.data);
+  if (t.type === "Planeswalker" || t.type === "Battle") return objName(st, t.data);
+  return JSON.stringify(t);
+}
+
+function describe(st: Any, a: Any): { label: string; cardId?: number } {
+  const d = a.data ?? {};
+  switch (a.type) {
+    case "PassPriority": return { label: st.stack?.length ? "Pass (let it resolve)" : "Pass priority" };
+    case "PlayLand": return { label: `Play ${objName(st, d.object_id)}`, cardId: d.object_id };
+    case "CastSpell": {
+      const t = (d.targets ?? []).map((id: number) => objName(st, id));
+      return { label: `Cast ${objName(st, d.object_id)}${t.length ? ` targeting ${t.join(", ")}` : ""}`, cardId: d.object_id };
+    }
+    case "ActivateAbility": {
+      const o = st.objects?.[d.source_id];
+      const desc = o?.abilities?.[d.ability_index]?.description;
+      return { label: `Activate ${objName(st, d.source_id)}${desc ? `: ${desc}` : ""}`, cardId: d.source_id };
+    }
+    case "DeclareAttackers": {
+      const attacks: Any[] = d.attacks ?? [];
+      if (!attacks.length) return { label: "No attack" };
+      return { label: `Attack: ${attacks.map(([id, t]: Any) => `${objName(st, id)} -> ${targetName(st, t)}`).join(", ")}` };
+    }
+    case "DeclareBlockers": {
+      const asg: Any[] = d.assignments ?? [];
+      if (!asg.length) return { label: "No blocks" };
+      return { label: `Block: ${asg.map(([b, at]: Any) => `${objName(st, b)} blocks ${objName(st, at)}`).join(", ")}` };
+    }
+    case "ChooseTarget": return { label: `Target ${targetName(st, d.target)}` };
+    case "SelectTargets": return { label: `Targets: ${(d.targets ?? []).map((t: Any) => targetName(st, t)).join(", ")}` };
+    case "SelectCards": {
+      const c: number[] = d.cards ?? [];
+      return { label: c.length ? `Choose ${c.map((id) => objName(st, id)).join(", ")}` : "Choose nothing" };
+    }
+    case "DecideOptionalEffect": return { label: d.accept ? "Yes" : "No" };
+    case "MulliganDecision": {
+      const c = typeof d.choice === "string" ? d.choice : d.choice?.type;
+      if (c === "Keep") return { label: "Keep this hand" };
+      if (c === "Mulligan") return { label: "Mulligan (shuffle, draw a new hand)" };
+      return { label: `Mulligan: ${c ?? JSON.stringify(d.choice)}` };
+    }
+    case "ChooseStartingPlayer": {
+      const who = seatName(d.player);
+      return { label: who === "You" ? "I go first" : `${who} goes first` };
+    }
+    case "ChooseOption": return { label: `Choose: ${d.choice}` };
+    case "SelectModes": return { label: `Modes ${(d.indices ?? []).map((i: number) => i + 1).join(", ")}` };
+    case "CancelCast": return { label: "Cancel" };
+    default: {
+      const json = JSON.stringify(d);
+      return { label: `${a.type.replace(/([a-z])([A-Z])/g, "$1 $2")}${json && json !== "{}" ? ` ${json.slice(0, 80)}` : ""}` };
+    }
+  }
+}
+
+function legal(seat: number): { options: ActionOption[]; autoPass: boolean } {
+  const { st, derived } = state(seat);
+  if (actorOf(st, derived) !== seat) return { options: [], autoPass: false };
+  const la = w.get_legal_actions_for_viewer_js(seat) ?? {};
+  // The engine repeats identical actions (one per pending player in a simultaneous
+  // mulligan, for example); keep one of each.
+  const seen = new Set<string>();
+  const actions: Any[] = (la.actions ?? []).filter((a: Any) => {
+    const key = JSON.stringify(a);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const revision = derived.state_revision ?? -1;
+  legalCache = { seat, revision, actions };
+  // Ids carry the state revision so a click on an outdated option can never
+  // be applied to a different option list.
+  const options = actions.map((a, i): ActionOption => ({ id: actionId(revision, i), kind: a.type, ...describe(st, a) }));
+  return { options, autoPass: !!la.autoPassRecommended };
+}
+
+function entryText(e: Any): string {
+  return (e.segments ?? []).map((s: Any) => {
+    switch (s.type) {
+      case "Text": return s.value;
+      case "PlayerName": return seatName(s.value.player_id);
+      case "CardName": return s.value.name;
+      case "Zone": return String(s.value).toLowerCase();
+      default: return typeof s.value === "string" || typeof s.value === "number" ? String(s.value) : (s.value?.name ?? "");
+    }
+  }).join("");
+}
+
+/** The engine writes third person ("You plays"); fix the verb after "You". */
+function youGrammar(text: string): string {
+  return text.replace(/^You (\w+)\b/, (all, verb: string) => {
+    if (verb === "has") return "You have";
+    if (verb === "is") return "You are";
+    if (/[^aeiou]ies$/.test(verb)) return `You ${verb.slice(0, -3)}y`;
+    if (/(ch|sh|ss|x|z)es$/.test(verb)) return `You ${verb.slice(0, -2)}`;
+    if (/[^s]s$/.test(verb)) return `You ${verb.slice(0, -1)}`;
+    return all;
+  });
+}
+
+function logsFrom(r: Any): { seat: number | null; text: string }[] {
+  const entries: Any[] = r?.result?.log_entries ?? r?.log_entries ?? [];
+  return entries
+    .filter((e) => e.presentation?.visibility === "Public" && e.presentation?.importance !== "Detail")
+    .map((e) => {
+      const who = (e.segments ?? []).find((s: Any) => s.type === "PlayerName");
+      return { seat: who ? who.value.player_id : null, text: youGrammar(entryText(e)) };
+    })
+    .filter((e) => e.text.trim());
+}
+
+function rejected(r: Any): string | null {
+  if (!r) return "no result";
+  if (r.status && r.status !== "applied") return `${r.status}${r.reason ? `: ${JSON.stringify(r.reason).slice(0, 200)}` : ""}`;
+  if (r.error) return String(r.error);
+  return null;
+}
+
+function actionId(revision: number, index: number): string {
+  return `r${revision}a${index}`;
+}
+
+function submit(seat: number, id: string): { logs: { seat: number | null; text: string }[] } {
+  const m = /^r(-?\d+)a(\d+)$/.exec(id);
+  if (!m) throw new Error("malformed action id");
+  legal(seat);
+  if (!legalCache || legalCache.seat !== seat || legalCache.revision !== Number(m[1])) {
+    throw new Error("stale action: the game moved on, choose again");
+  }
+  const action = legalCache.actions[Number(m[2])];
+  if (!action) throw new Error("unknown action");
+  legalCache = null;
+  const r = w.submit_action(seat, action);
+  const err = rejected(r);
+  if (err) throw new Error(`engine rejected action: ${err}`);
+  return { logs: logsFrom(r) };
+}
+
+function sameAction(a: Any, b: Any): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** Heuristic AI's choice plus the labelled legal options, for the LLM advisor. */
+function aiPreview(seat: number, difficulty: string): Any {
+  const opts = legal(seat);
+  const p = w.get_ai_action_proposal(difficulty, seat);
+  if (!p) return { ok: false };
+  const idx = legalCache?.actions.findIndex((a) => sameAction(a, p.action)) ?? -1;
+  const { st } = state(seat);
+  return {
+    ok: true,
+    kind: st.waiting_for.type,
+    options: opts.options,
+    heuristicId: idx >= 0 && legalCache ? actionId(legalCache.revision, idx) : null,
+    heuristicLabel: describe(st, p.action).label,
+    situation: situation(st, seat),
+  };
+}
+
+/** Act for an AI seat. With an option id, submit that legal action; otherwise use the engine AI. */
+function aiAct(seat: number, difficulty: string, optionId: string | null): Any {
+  if (optionId) return submit(seat, optionId);
+  const p = w.get_ai_action_proposal(difficulty, seat);
+  if (!p) return { logs: [], acted: false };
+  const r = w.submit_ai_action_proposal(p.token, seat, p.action);
+  const err = rejected(r);
+  if (err) throw new Error(`AI action rejected: ${err}`);
+  legalCache = null;
+  return { logs: logsFrom(r), acted: true };
+}
+
+function situation(st: Any, seat: number): string {
+  const lines: string[] = [`Turn ${st.turn_number}, ${st.phase}, active player: ${seatName(st.active_player)}.`];
+  for (const p of st.players) {
+    if (p.is_eliminated) {
+      lines.push(`${seatName(p.id)}: eliminated.`);
+      continue;
+    }
+    const perms = (st.battlefield ?? []).map((id: number) => st.objects[id]).filter((o: Any) => o?.controller === p.id);
+    const creatures = perms.filter((o: Any) => o.card_types?.core_types?.includes("Creature"))
+      .map((o: Any) => `${o.name} ${o.power}/${o.toughness}${o.tapped ? " (tapped)" : ""}`);
+    const others = perms.filter((o: Any) => !o.card_types?.core_types?.includes("Creature") && !o.card_types?.core_types?.includes("Land"))
+      .map((o: Any) => o.name);
+    const lands = perms.filter((o: Any) => o.card_types?.core_types?.includes("Land"));
+    const untapped = lands.filter((o: Any) => !o.tapped).length;
+    const cmd = (st.command_zone ?? []).map((id: number) => st.objects[id]).filter((o: Any) => o?.owner === p.id).map((o: Any) => o.name);
+    lines.push(
+      `${seatName(p.id)}${p.id === seat ? " (you)" : ""}: life ${p.life}${p.poison_counters ? `, poison ${p.poison_counters}` : ""}, ` +
+      `hand ${p.hand?.length ?? 0}, lands ${lands.length} (${untapped} untapped)` +
+      `${cmd.length ? `, commander in command zone: ${cmd.join(", ")}` : ""}` +
+      `${creatures.length ? `; creatures: ${creatures.join(", ")}` : ""}` +
+      `${others.length ? `; other: ${others.slice(0, 10).join(", ")}` : ""}`,
+    );
+  }
+  if (st.stack?.length) {
+    lines.push(`Stack (top first): ${[...st.stack].reverse().map((e: Any) => `${objName(st, e.source_id)} from ${seatName(e.controller)}`).join("; ")}`);
+  }
+  const hand = (st.players[seat]?.hand ?? []).map((id: number) => objName(st, id));
+  if (hand.length) lines.push(`Your hand: ${hand.join(", ")}`);
+  return lines.join("\n");
+}
+
+function newGame(cfg: { gameId: string; seats: SeatMeta[]; printings: Record<string, string>; seed: number }): Any {
+  gameId = cfg.gameId;
+  seats = cfg.seats;
+  printings = cfg.printings;
+  legalCache = null;
+  const lists = seats.map((s) => ({ commander: s.commander, main_deck: s.mainDeck }));
+  const r = w.initialize_game(
+    { player: lists[0], opponent: lists[1], ai_decks: lists.slice(2) },
+    cfg.seed, commanderFormat, null, seats.length, null,
+  );
+  if (r?.error) throw new Error(`engine refused game: ${JSON.stringify(r).slice(0, 400)}`);
+  return { logs: logsFrom(r) };
+}
+
+const methods: Record<string, (...args: Any[]) => unknown> = { newGame, view, legal, submit, aiPreview, aiAct };
+
+parentPort!.on("message", (msg: { id: number; method: string; args: Any[] }) => {
+  try {
+    const fn = methods[msg.method];
+    if (!fn) throw new Error(`unknown method ${msg.method}`);
+    parentPort!.postMessage({ id: msg.id, result: fn(...msg.args) });
+  } catch (e) {
+    parentPort!.postMessage({ id: msg.id, error: e instanceof Error ? e.message : String(e) });
+  }
+});
+parentPort!.postMessage({ ready: true });

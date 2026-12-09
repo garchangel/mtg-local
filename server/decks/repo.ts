@@ -1,0 +1,127 @@
+import type { DatabaseSync } from "node:sqlite";
+import type { CardLookup } from "../cards/types.ts";
+import type { DeckCard } from "./validate.ts";
+
+export interface DeckRow {
+  oracleId: string;
+  name: string;
+  printing: string | null;
+  board: "commander" | "main" | "maybe";
+  qty: number;
+}
+
+export interface DeckSummary {
+  id: number;
+  name: string;
+  notes: string | null;
+  commanders: string[];
+  cardCount: number;
+  updatedAt: string;
+  /** Scryfall printing ids of the commanders, for deck art. */
+  commanderImages: string[];
+  /** Combined color identity of the commanders, WUBRG order. */
+  colors: string[];
+}
+
+export interface Deck extends DeckSummary {
+  cards: DeckRow[];
+}
+
+export function saveDeck(
+  db: DatabaseSync,
+  name: string,
+  rows: DeckRow[],
+  notes: string | null = null,
+  id?: number,
+): number {
+  db.exec("BEGIN");
+  try {
+    let deckId = id;
+    if (deckId === undefined) {
+      const r = db.prepare("INSERT INTO decks (name, notes) VALUES (?, ?)").run(name, notes);
+      deckId = Number(r.lastInsertRowid);
+    } else {
+      db.prepare("UPDATE decks SET name = ?, notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+        .run(name, notes, deckId);
+      db.prepare("DELETE FROM deck_cards WHERE deck_id = ?").run(deckId);
+    }
+    const ins = db.prepare(
+      `INSERT INTO deck_cards (deck_id, oracle_id, name, printing, board, quantity)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(deck_id, oracle_id, board) DO UPDATE SET quantity = quantity + excluded.quantity`,
+    );
+    for (const c of rows) ins.run(deckId, c.oracleId, c.name, c.printing, c.board, c.qty);
+    db.exec("COMMIT");
+    return deckId;
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+}
+
+export function listDecks(db: DatabaseSync): DeckSummary[] {
+  return summaries(db);
+}
+
+/** Deck summaries, all of them or just one deck. */
+function summaries(db: DatabaseSync, id?: number): DeckSummary[] {
+  const one = id === undefined ? "" : "WHERE d.id = ?";
+  const args = id === undefined ? [] : [id];
+  const rows = db.prepare(
+    `SELECT d.id, d.name, d.notes, d.updated_at,
+       COALESCE(SUM(CASE WHEN c.board != 'maybe' THEN c.quantity END), 0) AS n,
+       GROUP_CONCAT(CASE WHEN c.board = 'commander' THEN c.name END, ' + ') AS cmdrs
+     FROM decks d LEFT JOIN deck_cards c ON c.deck_id = d.id
+     ${one}
+     GROUP BY d.id ORDER BY d.updated_at DESC`,
+  ).all(...args) as { id: number; name: string; notes: string | null; updated_at: string; n: number; cmdrs: string | null }[];
+  const art = new Map<number, { images: string[]; colors: Set<string> }>();
+  const cmdRows = db.prepare(
+    `SELECT dc.deck_id AS deckId,
+       COALESCE(dc.printing, (SELECT scryfall_id FROM cards WHERE oracle_id = dc.oracle_id
+         ORDER BY is_paper DESC, released_at DESC LIMIT 1)) AS img,
+       (SELECT color_identity FROM cards WHERE oracle_id = dc.oracle_id LIMIT 1) AS ci
+     FROM deck_cards dc WHERE dc.board = 'commander' ${id === undefined ? "" : "AND dc.deck_id = ?"}`,
+  ).all(...args) as { deckId: number; img: string | null; ci: string | null }[];
+  for (const c of cmdRows) {
+    const a = art.get(c.deckId) ?? art.set(c.deckId, { images: [], colors: new Set() }).get(c.deckId)!;
+    if (c.img) a.images.push(c.img);
+    for (const color of c.ci ? (JSON.parse(c.ci) as string[]) : []) a.colors.add(color);
+  }
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    notes: r.notes,
+    commanders: r.cmdrs ? r.cmdrs.split(" + ") : [],
+    cardCount: r.n,
+    updatedAt: r.updated_at,
+    commanderImages: art.get(r.id)?.images ?? [],
+    colors: "WUBRG".split("").filter((c) => art.get(r.id)?.colors.has(c)),
+  }));
+}
+
+export function getDeck(db: DatabaseSync, id: number): Deck | undefined {
+  const [summary] = summaries(db, id);
+  if (!summary) return undefined;
+  const cards = (db.prepare(
+    "SELECT oracle_id, name, printing, board, quantity FROM deck_cards WHERE deck_id = ? ORDER BY board, name",
+  ).all(id) as { oracle_id: string; name: string; printing: string | null; board: DeckRow["board"]; quantity: number }[])
+    .map((r) => ({ oracleId: r.oracle_id, name: r.name, printing: r.printing, board: r.board, qty: r.quantity }));
+  return { ...summary, cards };
+}
+
+export function deleteDeck(db: DatabaseSync, id: number): boolean {
+  return db.prepare("DELETE FROM decks WHERE id = ?").run(id).changes > 0;
+}
+
+/** Joins stored rows with card data for validation. Rows whose card is missing are reported. */
+export function toDeckCards(deck: Deck, lookup: CardLookup): { cards: DeckCard[]; missing: string[] } {
+  const cards: DeckCard[] = [];
+  const missing: string[] = [];
+  for (const r of deck.cards) {
+    const card = lookup.byOracleId(r.oracleId);
+    if (card) cards.push({ card, qty: r.qty, board: r.board });
+    else missing.push(r.name);
+  }
+  return { cards, missing };
+}

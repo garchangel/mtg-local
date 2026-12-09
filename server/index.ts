@@ -1,0 +1,154 @@
+// Local API + WebSocket server. Vite proxies /api and /ws here in dev.
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { WebSocketServer } from "ws";
+import { ALLOWED_ORIGINS, PORT } from "./config.ts";
+import { getDb } from "./db.ts";
+import { createLookup } from "./cards/lookup.ts";
+import { contentType, getImage, SIZES, type ImageSize } from "./cards/images.ts";
+import { parseDeckText, resolve } from "./decks/parse.ts";
+import { validateDeck, type DeckCard } from "./decks/validate.ts";
+import { deleteDeck, getDeck, listDecks, saveDeck, toDeckCards, type DeckRow } from "./decks/repo.ts";
+import { fetchPrecon, listRecentPrecons, mtgjsonToRows } from "./decks/precons.ts";
+import { attachGameSockets, createGame, listGames } from "./games.ts";
+
+const db = getDb();
+const lookup = createLookup(db);
+
+class HttpError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+async function readJson<T>(req: IncomingMessage): Promise<T> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const c of req) {
+    size += (c as Buffer).length;
+    if (size > 2_000_000) throw new HttpError(413, "body too large");
+    chunks.push(c as Buffer);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8")) as T;
+  } catch {
+    throw new HttpError(400, "invalid JSON");
+  }
+}
+
+function send(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { "Content-Type": "application/json" });
+  res.end(JSON.stringify(body));
+}
+
+function previewDeck(text: string) {
+  const parsed = parseDeckText(text);
+  const { resolved, unresolved } = resolve(parsed, lookup);
+  const cards: DeckCard[] = resolved.map((r) => ({ card: r.card, qty: r.qty, board: r.board }));
+  const rows: DeckRow[] = resolved.map((r) => ({
+    oracleId: r.card.oracleId,
+    name: r.card.name,
+    printing: r.card.scryfallId,
+    board: r.board,
+    qty: r.qty,
+  }));
+  return {
+    rows,
+    unresolved: unresolved.map((u) => ({ line: u.line, name: u.name })),
+    ignored: parsed.ignored,
+    inferredCommander: parsed.inferredCommander,
+    validation: validateDeck(cards),
+  };
+}
+
+function validateStored(id: number) {
+  const deck = getDeck(db, id);
+  if (!deck) throw new HttpError(404, "deck not found");
+  const { cards, missing } = toDeckCards(deck, lookup);
+  return { deck, validation: validateDeck(cards), missing };
+}
+
+type Handler = (req: IncomingMessage, res: ServerResponse, m: RegExpMatchArray) => Promise<void>;
+const routes: [string, RegExp, Handler][] = [
+  ["GET", /^\/api\/health$/, async (_q, res) => send(res, 200, { ok: true })],
+
+  ["GET", /^\/api\/img\/([0-9a-f-]{36})\/(\w+)(?:\/(\d))?$/, async (_q, res, m) => {
+    const size = m[2] as ImageSize;
+    if (!SIZES.includes(size)) throw new HttpError(400, "bad size");
+    const img = await getImage(db, m[1]!, size, Number(m[3] ?? 0));
+    if (!img) throw new HttpError(404, "no image");
+    res.writeHead(200, { "Content-Type": contentType(size), "Cache-Control": "public, max-age=604800" });
+    res.end(img);
+  }],
+
+  ["GET", /^\/api\/decks$/, async (_q, res) => send(res, 200, listDecks(db))],
+  ["POST", /^\/api\/decks\/parse$/, async (req, res) => {
+    const { text } = await readJson<{ text: string }>(req);
+    send(res, 200, previewDeck(String(text ?? "")));
+  }],
+  ["POST", /^\/api\/decks$/, async (req, res) => {
+    const { name, text } = await readJson<{ name: string; text: string }>(req);
+    if (!name?.trim()) throw new HttpError(400, "name required");
+    const p = previewDeck(String(text ?? ""));
+    if (p.unresolved.length) return send(res, 422, { error: "unresolved cards", ...p });
+    const id = saveDeck(db, name.trim(), p.rows);
+    send(res, 201, { id, validation: p.validation });
+  }],
+  ["GET", /^\/api\/decks\/(\d+)$/, async (_q, res, m) => send(res, 200, validateStored(Number(m[1])))],
+  ["DELETE", /^\/api\/decks\/(\d+)$/, async (_q, res, m) => {
+    if (!deleteDeck(db, Number(m[1]))) throw new HttpError(404, "deck not found");
+    send(res, 204, null);
+  }],
+
+  ["GET", /^\/api\/precons$/, async (_q, res) => {
+    const precons = await listRecentPrecons(db);
+    const imported = new Set(listDecks(db).map((d) => d.notes).filter(Boolean));
+    send(res, 200, precons.map((p) => ({ ...p, imported: imported.has(`precon:${p.fileName}`) })));
+  }],
+  ["POST", /^\/api\/precons\/(\w+)\/import$/, async (_q, res, m) => {
+    const fileName = m[1]!;
+    const existing = listDecks(db).find((d) => d.notes === `precon:${fileName}`);
+    if (existing) return send(res, 200, { id: existing.id, existing: true });
+    const deck = await fetchPrecon(db, fileName);
+    const { rows, missing: unmapped } = mtgjsonToRows(deck);
+    const id = saveDeck(db, `${deck.name} (${deck.code})`, rows, `precon:${fileName}`);
+    send(res, 201, { id, unmapped, ...validateStored(id) });
+  }],
+
+  ["GET", /^\/api\/games$/, async (_q, res) => send(res, 200, listGames())],
+  ["POST", /^\/api\/games$/, async (req, res) => {
+    const body = await readJson<{ deckIds: number[]; humanSeat?: number | null }>(req);
+    send(res, 201, await createGame(db, lookup, body));
+  }],
+];
+
+/**
+ * Blocks cross-site requests. Browsers attach Origin to cross-site calls, and
+ * some (a text/plain POST) are sent without a CORS preflight, so binding to
+ * loopback alone does not stop a web page from driving this API.
+ */
+function originAllowed(origin: string | undefined): boolean {
+  return origin === undefined || ALLOWED_ORIGINS.has(origin);
+}
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url ?? "/", "http://localhost");
+  try {
+    if (!originAllowed(req.headers.origin)) throw new HttpError(403, "origin not allowed");
+    for (const [method, re, handler] of routes) {
+      const m = url.pathname.match(re);
+      if (m && req.method === method) return await handler(req, res, m);
+    }
+    throw new HttpError(404, "not found");
+  } catch (e) {
+    const status = e instanceof HttpError ? e.status : 500;
+    if (status === 500) console.error(e);
+    if (!res.headersSent) send(res, status, { error: e instanceof Error ? e.message : String(e) });
+  }
+});
+
+attachGameSockets(new WebSocketServer({ server, path: "/ws", verifyClient: ({ origin }: { origin?: string }) => originAllowed(origin) }));
+
+// Bind to loopback only: this is a personal local server.
+server.listen(PORT, "127.0.0.1", () => {
+  console.log(`API on http://127.0.0.1:${PORT}`);
+});

@@ -1,0 +1,21 @@
+# Dependencies and build output
+/node_modules/
+/dist/
+
+# Local data: card database, Scryfall bulk files, cached images (recreated by npm run setup)
+/data/*
+!/data/.gitkeep
+*.sqlite
+*.sqlite-*
+
+# Rules engine checkout and build (recreated by npm run build:engine)
+/engine/
+
+# Local environment and editor state
+.env
+.env.*
+.claude/settings.local.json
+.DS_Store
+*.log
+.vscode/
+.idea/

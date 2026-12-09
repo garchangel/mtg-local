@@ -1,0 +1,64 @@
+import type { DatabaseSync, StatementSync } from "node:sqlite";
+import type { CardInfo, CardLookup } from "./types.ts";
+
+interface Row {
+  scryfall_id: string;
+  oracle_id: string;
+  name: string;
+  type_line: string | null;
+  oracle_text: string | null;
+  color_identity: string | null;
+  legal_commander: string | null;
+}
+
+const COLS =
+  "scryfall_id, oracle_id, name, type_line, oracle_text, color_identity, legal_commander";
+// Prefer paper printings, then the most recent one.
+const ORDER = "ORDER BY is_paper DESC, released_at DESC LIMIT 1";
+
+function toInfo(r: Row | undefined): CardInfo | undefined {
+  if (!r) return undefined;
+  return {
+    scryfallId: r.scryfall_id,
+    oracleId: r.oracle_id,
+    name: r.name,
+    typeLine: r.type_line ?? "",
+    oracleText: r.oracle_text ?? "",
+    colorIdentity: r.color_identity ? (JSON.parse(r.color_identity) as string[]) : [],
+    legalCommander: r.legal_commander ?? "not_legal",
+  };
+}
+
+export function createLookup(db: DatabaseSync): CardLookup {
+  const q = (where: string): StatementSync =>
+    db.prepare(`SELECT ${COLS} FROM cards WHERE ${where} ${ORDER}`);
+  const byPrint = q("set_code = ? COLLATE NOCASE AND collector_no = ?");
+  const byFull = q("name = ? COLLATE NOCASE AND type_line NOT LIKE 'Token%'");
+  const byFace = q("face_name = ? COLLATE NOCASE AND type_line NOT LIKE 'Token%'");
+  const byOracle = q("oracle_id = ?");
+
+  return {
+    byName(name, set, collectorNo) {
+      const n = name.trim();
+      if (set && collectorNo) {
+        const hit = toInfo(byPrint.get(set, collectorNo) as Row | undefined);
+        if (hit && sameCard(hit.name, n)) return hit;
+      }
+      const front = n.split(/\s*\/\/?\s*/)[0] ?? n;
+      return (
+        toInfo(byFull.get(n) as Row | undefined) ??
+        toInfo(byFace.get(n) as Row | undefined) ??
+        toInfo(byFace.get(front) as Row | undefined)
+      );
+    },
+    byOracleId(oracleId) {
+      return toInfo(byOracle.get(oracleId) as Row | undefined);
+    },
+  };
+}
+
+function sameCard(full: string, typed: string): boolean {
+  const a = full.toLowerCase();
+  const b = typed.toLowerCase();
+  return a === b || a.split(" // ")[0] === b.split(/\s*\/\/?\s*/)[0];
+}

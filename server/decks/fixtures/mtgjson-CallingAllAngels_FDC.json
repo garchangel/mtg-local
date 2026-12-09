@@ -1,0 +1,647 @@
+{
+ "meta": {
+  "date": "2026-12-08",
+  "version": "5.3.0+20261208"
+ },
+ "data": {
+  "code": "FDC",
+  "name": "Calling All Angels",
+  "releaseDate": "2026-10-02",
+  "type": "Commander Deck",
+  "commander": [
+   {
+    "name": "Giada, Font of Hope",
+    "count": 1,
+    "isFoil": true,
+    "identifiers": {
+     "scryfallId": "4ebc7622-08a1-4f43-92dd-8675d395e8f6",
+     "scryfallOracleId": "48e6d3d8-2f27-4017-acdd-40bce8cdbc02"
+    }
+   }
+  ],
+  "mainBoard": [
+   {
+    "name": "Always Watching",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "1c9a58d6-e1d8-4f9a-816f-d5ba7c84ca3e",
+     "scryfallOracleId": "c2153115-bc12-458d-baeb-538ec61e1242"
+    }
+   },
+   {
+    "name": "Angel of the Ruins",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "3a3f00d5-5847-4fc8-8c76-81ea11ce4376",
+     "scryfallOracleId": "14878a5f-7983-4133-a1a7-9d539531e092"
+    }
+   },
+   {
+    "name": "Angelic Destiny",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "a8c5b900-650b-4655-b8f8-a7d454b20207",
+     "scryfallOracleId": "8ba36878-0816-44c7-b543-8ebfc28c2ecd"
+    }
+   },
+   {
+    "name": "Angelic Field Marshal",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "b4f751ad-336d-479a-b63c-d2d193a42ccf",
+     "scryfallOracleId": "502575f4-7c56-44bc-a77f-ae28d66c8e1f"
+    }
+   },
+   {
+    "name": "Angelic Sleuth",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "68905611-fb68-421a-84b6-b41e379a6361",
+     "scryfallOracleId": "2579e9e0-b00f-4a1b-8fce-15d06bb7fe5a"
+    }
+   },
+   {
+    "name": "Archangel of Tithes",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "5699c00b-99a0-4db6-a592-e93efbe391bf",
+     "scryfallOracleId": "ff5caed4-0276-476d-8fae-edae2536df7f"
+    }
+   },
+   {
+    "name": "Austere Command",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "a47d6756-400c-4d45-8708-8a8e95c926c8",
+     "scryfallOracleId": "09cc8709-fe10-472a-b05c-e89f3523018d"
+    }
+   },
+   {
+    "name": "Bishop of Wings",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "e4a34101-1be3-44ae-b709-f0398998d4c4",
+     "scryfallOracleId": "af4684cf-f109-44be-adfb-7c551a36635e"
+    }
+   },
+   {
+    "name": "Cleansing Nova",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "7b46929d-f63c-4026-8223-e2a4a159e017",
+     "scryfallOracleId": "aff34f28-f707-4458-8af3-1bd5b13a6b10"
+    }
+   },
+   {
+    "name": "Court of Grace",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "f0deb485-4895-4a3e-b1a7-e3c969593f97",
+     "scryfallOracleId": "f63c2438-27d4-449a-828f-f0a2ea86ff16"
+    }
+   },
+   {
+    "name": "Day of Judgment",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "3b3307b6-e597-4f2c-8ad8-f8602e0ac461",
+     "scryfallOracleId": "d057289d-5e28-43d5-8ff3-4a1bc723477d"
+    }
+   },
+   {
+    "name": "Emeria Shepherd",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "08ef3822-592f-456f-823d-a4d5cc85ddf9",
+     "scryfallOracleId": "473da1b6-232b-4428-a66d-30262246b47a"
+    }
+   },
+   {
+    "name": "Exemplar of Light",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "4331836b-fa3c-4505-9361-a0b82aef63f5",
+     "scryfallOracleId": "9ad730b5-8950-4215-9319-387e2970dd22"
+    }
+   },
+   {
+    "name": "Fateful Absence",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "168a41be-fa21-4d09-baf8-af3afd516d9b",
+     "scryfallOracleId": "35bba442-1aec-4d33-b502-4c580d61644b"
+    }
+   },
+   {
+    "name": "Firemane Commando",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "62cef25e-0a24-43f8-9d88-53f9d38c854f",
+     "scryfallOracleId": "ac675899-25bb-4f06-9c8c-bf188024495f"
+    }
+   },
+   {
+    "name": "Grasp of Fate",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "808b7b00-7072-4587-8383-2bf64a9bb38b",
+     "scryfallOracleId": "1b26a54f-6c27-4940-b77e-2a66175c5eff"
+    }
+   },
+   {
+    "name": "Herald of Eternal Dawn",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "bdcddceb-6b5e-4c19-9069-457c3736932d",
+     "scryfallOracleId": "4080f7e3-06d3-4d3d-9929-4e826cb66713"
+    }
+   },
+   {
+    "name": "Herald of War",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "5bba2910-975b-46d4-9d50-4d9a83caaa77",
+     "scryfallOracleId": "1228bd6f-565d-4ad5-bd24-e5aa1ead5dee"
+    }
+   },
+   {
+    "name": "Linvala, the Preserver",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "3c31c48d-7833-4235-bc49-7e12a4ed607a",
+     "scryfallOracleId": "64f5689d-504d-40e9-bdb5-36dcefd257e2"
+    }
+   },
+   {
+    "name": "Lyra Dawnbringer",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "15e10422-44e9-421c-b9ec-4006245f71a2",
+     "scryfallOracleId": "592c91fc-6430-4c76-9460-65f047350f67"
+    }
+   },
+   {
+    "name": "Merchant of Truth",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "45cb7d19-0cdb-4e6a-b1ba-59c74306105b",
+     "scryfallOracleId": "84275aab-f718-4896-b61c-63bf49fb483b"
+    }
+   },
+   {
+    "name": "Metropolis Reformer",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "2ea3aa21-0999-4178-928a-5216b66b1a24",
+     "scryfallOracleId": "baec04a1-3bc9-4618-afab-e42013e36648"
+    }
+   },
+   {
+    "name": "Norn's Choirmaster",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "c7459da4-1081-4550-88c4-936f3662c5c8",
+     "scryfallOracleId": "bad6a5a9-7010-418d-b042-182926aa999d"
+    }
+   },
+   {
+    "name": "Reya Dawnbringer",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "8384c346-17f5-458f-bd56-6b0f04d6f375",
+     "scryfallOracleId": "08d1a5d1-141d-48e3-ac22-c2529191cb13"
+    }
+   },
+   {
+    "name": "Righteous Valkyrie",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "c43a1592-2d28-4244-a579-4deab02e92b5",
+     "scryfallOracleId": "891d2690-7144-4f87-b6ef-96f2469780a9"
+    }
+   },
+   {
+    "name": "Search the Premises",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "ec91933d-8da0-4044-87d3-52d509756e7d",
+     "scryfallOracleId": "0232418d-1c52-4573-b488-c62345ca1c8d"
+    }
+   },
+   {
+    "name": "Sephara, Sky's Blade",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "dd9723a6-51e1-41c3-9fbd-3e18c3ffead3",
+     "scryfallOracleId": "ac8952c9-bd30-48cd-b964-7e6271f9cbc8"
+    }
+   },
+   {
+    "name": "Seraph of the Sword",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "3dbfbdba-52d0-4b49-8c86-8f1686e2285b",
+     "scryfallOracleId": "84ee74e9-b3e3-4f47-8b3c-5c1a70f5cad6"
+    }
+   },
+   {
+    "name": "Serra Avenger",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "fd18cc57-9c28-4cd5-9ac0-389c4992eaff",
+     "scryfallOracleId": "b91b65b3-b35c-460e-a49b-333000a9a519"
+    }
+   },
+   {
+    "name": "Speaker of the Heavens",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "2c4d0c8c-5bf7-494f-859b-334ff54b16eb",
+     "scryfallOracleId": "e4bacf1b-0a45-4c73-857d-dffadb7e6fa5"
+    }
+   },
+   {
+    "name": "Sunblast Angel",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "2b5e1bb7-14a3-4737-bdac-8da4c3746e7d",
+     "scryfallOracleId": "8b34d1df-4024-497d-bd28-a7caa8c3fa24"
+    }
+   },
+   {
+    "name": "Wojek Investigator",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "59f11982-7822-4847-ab0f-de2022e750a7",
+     "scryfallOracleId": "ab41243d-b178-4ebe-a7ac-bea37427be99"
+    }
+   },
+   {
+    "name": "Endless Atlas",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "1718ebac-641f-4115-bb13-d58732cf3464",
+     "scryfallOracleId": "cb923c4d-1d2e-4039-90bb-72d1981b9738"
+    }
+   },
+   {
+    "name": "Metallic Mimic",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "97021da6-7008-4271-a83b-459e5c9691fa",
+     "scryfallOracleId": "1f91297a-ec2b-4ea8-9198-aa1daac20ff8"
+    }
+   },
+   {
+    "name": "Tome of Legends",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "14adbcbf-830e-4df6-b5d3-851e266e60ba",
+     "scryfallOracleId": "cada2a1c-5db2-4702-9a57-cbe7da1bf208"
+    }
+   },
+   {
+    "name": "Vanquisher's Banner",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "8eae5f95-909e-4de7-b767-8a16bdba5ede",
+     "scryfallOracleId": "8cf38025-5821-45a0-9483-266353b7e82d"
+    }
+   },
+   {
+    "name": "Bonders' Enclave",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "7cfeb33d-65c7-4aa2-a1d8-964e6cd73b82",
+     "scryfallOracleId": "f33ce38a-34ec-4b65-a0fc-160484a02007"
+    }
+   },
+   {
+    "name": "War Room",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "b2593c45-585f-4eaf-bb08-e91a4fc2d425",
+     "scryfallOracleId": "71c52bf5-2a5d-488e-8b15-7ef290e4b77d"
+    }
+   },
+   {
+    "name": "Angel of Finality",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "ed1e014c-8cf9-4193-ac8e-86a7b2311f59",
+     "scryfallOracleId": "48d14b5c-711a-4f8a-9de5-55415cb7a79a"
+    }
+   },
+   {
+    "name": "Angel of Vitality",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "dbb38f33-9f51-48cb-9f69-9a62f2c4b907",
+     "scryfallOracleId": "635fe908-6f58-4c9e-ac55-0775a7c6f278"
+    }
+   },
+   {
+    "name": "Cut a Deal",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "6db24e22-d0b6-4f27-9fff-fce027fadf15",
+     "scryfallOracleId": "8b5cffd5-5db3-4151-9275-d91387554412"
+    }
+   },
+   {
+    "name": "Dazzling Angel",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "a1a8cc0d-c2ac-4dfe-a0a1-996bfadb7d54",
+     "scryfallOracleId": "7de464e3-fae3-44cc-8233-776fc727c00a"
+    }
+   },
+   {
+    "name": "Defy Death",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "46643da0-44a9-4df5-a7d0-076af2c7c132",
+     "scryfallOracleId": "dbf9c3e8-35dd-4b80-bd23-f43e21cfd991"
+    }
+   },
+   {
+    "name": "Destroy Evil",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "c927db80-2711-4546-970e-7c2e89a0fb2f",
+     "scryfallOracleId": "b75e667a-1ceb-445a-acf4-ae1fd2dae9e7"
+    }
+   },
+   {
+    "name": "Exorcise",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "be5b4b1d-fd4e-4783-9393-85e08d9ae0df",
+     "scryfallOracleId": "58916455-844c-4d97-908f-8205bdc117c0"
+    }
+   },
+   {
+    "name": "Inspiring Overseer",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "d04d0a9b-a5a7-423a-bc27-8ea9b2cbff75",
+     "scryfallOracleId": "d646e42b-5635-4798-b633-29c093b66a55"
+    }
+   },
+   {
+    "name": "Invoke the Divine",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "2d9d2b52-8f33-4936-927a-4c71ddd8acb8",
+     "scryfallOracleId": "87bd0fdb-c5b9-46ea-9858-1a870960351f"
+    }
+   },
+   {
+    "name": "Secret Rendezvous",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "c62d5dc4-f89c-43a9-924c-5d7361ddfacb",
+     "scryfallOracleId": "34b90d3e-f48c-41ff-b3e4-5cab7a9cd597"
+    }
+   },
+   {
+    "name": "Segovian Angel",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "675c227e-3da0-452c-aea2-5c9a7c55f5ca",
+     "scryfallOracleId": "50372c54-359c-4ee6-9e21-1e40ba53652d"
+    }
+   },
+   {
+    "name": "Starnheim Aspirant",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "5a99580f-bdf5-41fd-8281-c615c6568826",
+     "scryfallOracleId": "e7b92789-47a9-430a-ad57-be7b6c3d63cb"
+    }
+   },
+   {
+    "name": "Swords to Plowshares",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "36959f2b-75b5-4d68-b193-ada980822fd9",
+     "scryfallOracleId": "b1544f21-7e98-461b-aed5-e748b0168c52"
+    }
+   },
+   {
+    "name": "Thraben Watcher",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "0b85b4a9-ce44-443f-9a5d-4b75fcbad076",
+     "scryfallOracleId": "53cd9d9f-c1a7-404e-9934-4542415e3431"
+    }
+   },
+   {
+    "name": "Valorous Stance",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "16a9ebf9-694e-484b-a1b0-adf5192ca7a7",
+     "scryfallOracleId": "1f938353-9081-4dc1-b8e7-d18ece038bd4"
+    }
+   },
+   {
+    "name": "Vanguard Seraph",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "e545bc61-02f9-4f3f-b5ba-f9d32ea515d2",
+     "scryfallOracleId": "3250466f-82a4-45e1-9722-ff247ddf8c15"
+    }
+   },
+   {
+    "name": "Youthful Valkyrie",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "9577d16a-e6ed-4d98-b90f-2abfc9b9586a",
+     "scryfallOracleId": "6d37ba4b-ff56-4eec-9dc2-2d7f357dc9c9"
+    }
+   },
+   {
+    "name": "Arcane Signet",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "ee7710cf-e73d-479f-bc8d-0e78a0e324d9",
+     "scryfallOracleId": "0bc7f093-bef0-4f1a-852c-4b75ebf54838"
+    }
+   },
+   {
+    "name": "Commander's Sphere",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "a2f126c3-ef62-421b-8d3e-2ae2f2d4f000",
+     "scryfallOracleId": "0b67c4e2-f88b-4e01-85a1-9d5f5b8db13b"
+    }
+   },
+   {
+    "name": "Heraldic Banner",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "eb25d007-aeff-4282-9623-621302b99bfe",
+     "scryfallOracleId": "3525e263-e29a-49bf-a29f-fb3ce43bbd33"
+    }
+   },
+   {
+    "name": "Marble Diamond",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "103029b9-4b0e-47c7-a714-ff93fc2ba66b",
+     "scryfallOracleId": "910488bf-66ab-415e-973b-1262b2ab7454"
+    }
+   },
+   {
+    "name": "Mind Stone",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "62901ae9-98dd-466b-8358-f5abd765b3c0",
+     "scryfallOracleId": "c97361b5-af16-4a7b-af85-a429dbaf4ad2"
+    }
+   },
+   {
+    "name": "Patchwork Banner",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "205c527c-0055-4d2a-86b1-18d1c58a898d",
+     "scryfallOracleId": "4fb00dbe-1f82-4ba6-b18c-97e816d10d3a"
+    }
+   },
+   {
+    "name": "Sol Ring",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "4f152dd9-2b35-45b2-90fe-8c71d0634226",
+     "scryfallOracleId": "6ad8011d-3471-4369-9d68-b264cc027487"
+    }
+   },
+   {
+    "name": "Swiftfoot Boots",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "c193aab3-e53a-40ff-bd30-892170a88ff9",
+     "scryfallOracleId": "c8b143ad-43ec-4e0d-a440-e348daa31391"
+    }
+   },
+   {
+    "name": "Radiant Fountain",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "9ab17fb1-98ed-4c8e-985d-a453d236095d",
+     "scryfallOracleId": "6db442e5-fbcc-4456-a4c5-bea1aee3fc8e"
+    }
+   },
+   {
+    "name": "Secluded Steppe",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "095bbeb1-edf4-485e-bd2f-2b8f48b7aaa3",
+     "scryfallOracleId": "8dec6fcf-1254-4b1b-ba23-7a3e492a7241"
+    }
+   },
+   {
+    "name": "Seraph Sanctuary",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "cef8e044-6cc0-4988-9d5f-bf9a0ab1c66f",
+     "scryfallOracleId": "0b504dc6-61cc-4a72-907c-145fa4c72466"
+    }
+   },
+   {
+    "name": "Temple of the False God",
+    "count": 1,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "6c68b939-8971-43ea-8ad6-8bca631e24dc",
+     "scryfallOracleId": "cfdd5dc6-593e-495a-8cfe-3a56b3c4c7df"
+    }
+   },
+   {
+    "name": "Plains",
+    "count": 16,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "4ef17ed4-a9b5-4b8e-b4cb-2ecb7e5898c3",
+     "scryfallOracleId": "bc71ebf6-2056-41f7-be35-b2e5c34afa99"
+    }
+   },
+   {
+    "name": "Plains",
+    "count": 16,
+    "isFoil": false,
+    "identifiers": {
+     "scryfallId": "37edc4b5-75f5-4b43-a57e-a8192565a2a0",
+     "scryfallOracleId": "bc71ebf6-2056-41f7-be35-b2e5c34afa99"
+    }
+   }
+  ],
+  "sideBoard": []
+ }
+}
