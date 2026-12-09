@@ -28,7 +28,9 @@ test("falls back to the heuristic when the advisor throws", async () => {
 
 test("falls back when the advisor times out", async () => {
   const slow = fake((_r, signal) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("timed out")))));
-  const d = await new GameAdvisor(slow, cfg).decide(req);
+  // AbortSignal.timeout uses an unref'd timer; on Node 22 the test process would exit before it fires.
+  const keepAlive = setTimeout(() => undefined, 5000);
+  const d = await new GameAdvisor(slow, cfg).decide(req).finally(() => clearTimeout(keepAlive));
   assert.equal(d.source, "heuristic");
   assert.equal(d.choice, "a0");
 });
