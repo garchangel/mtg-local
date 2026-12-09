@@ -5,7 +5,7 @@
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { parentPort, workerData } from "node:worker_threads";
-import type { ActionOption, CardView, GameView, PlayerView, StackItem, Zone } from "./adapter.ts";
+import type { ActionOption, CardView, GameView, PlayerView, StackItem, Zone, DieRoll } from "./adapter.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
@@ -69,6 +69,7 @@ function cardView(o: Any): CardView {
     id: o.id,
     name: o.face_down ? "Face-down" : o.name,
     ...(oracle && printings[oracle] ? { scryfallId: printings[oracle] } : {}),
+    ...(o.is_token ? tokenFields(o) : {}),
     owner: o.owner,
     controller: o.controller,
     zone: ZONES[o.zone] ?? "exile",
@@ -77,9 +78,40 @@ function cardView(o: Any): CardView {
     types: o.card_types?.core_types ?? [],
     ...(typeof o.power === "number" ? { power: o.power } : {}),
     ...(typeof o.toughness === "number" ? { toughness: o.toughness } : {}),
+    ...(typeof o.base_power === "number" ? { basePower: o.base_power } : {}),
+    ...(typeof o.base_toughness === "number" ? { baseToughness: o.base_toughness } : {}),
     ...(o.damage_marked ? { damage: o.damage_marked } : {}),
     counters,
   };
+}
+
+const COLOR_LETTER: Record<string, string> = { White: "W", Blue: "U", Black: "B", Red: "R", Green: "G" };
+
+/** Token art: the engine's exact printed token when it knows one, else the token's printed body. */
+function tokenFields(o: Any): Partial<CardView> {
+  const exact = o.token_image_ref?.scryfall_id;
+  const art = o.token_art ?? {};
+  const power = art.power ?? (typeof o.power === "number" ? o.power : undefined);
+  const toughness = art.toughness ?? (typeof o.toughness === "number" ? o.toughness : undefined);
+  return {
+    ...(exact ? { scryfallId: exact } : {}),
+    tokenArt: {
+      name: o.token_image_ref?.face_name ?? o.name,
+      ...(typeof power === "number" ? { power } : {}),
+      ...(typeof toughness === "number" ? { toughness } : {}),
+      colors: ((art.colors ?? o.color ?? []) as string[]).map((c) => COLOR_LETTER[c] ?? c),
+    },
+  };
+}
+
+/** CR 903.8: {2} per earlier cast from the command zone. The engine pre-computes it when it can. */
+function commanderTax(st: Any, o: Any): number {
+  if (typeof o.commander_tax === "number") return o.commander_tax;
+  const counts = st.commander_cast_count ?? {};
+  const n = Array.isArray(counts)
+    ? (counts.find((e: Any) => (e[0] ?? e.key) === o.id)?.[1] ?? 0)
+    : (counts[String(o.id)] ?? 0);
+  return 2 * Number(n);
 }
 
 function commanderDamage(st: Any, seat: number): Record<string, number> {
@@ -95,12 +127,61 @@ function commanderDamage(st: Any, seat: number): Record<string, number> {
   return out;
 }
 
-function promptFor(wf: Any): string {
+const SHARD: Record<string, string> = { White: "W", Blue: "U", Black: "B", Red: "R", Green: "G", Colorless: "C", Snow: "S", X: "X" };
+
+/** Mana cost as card text, e.g. {2}{W}. */
+function manaText(c: Any): string {
+  if (!c || c.type === "NoCost") return "{0}";
+  const shards = (c.shards ?? []).map((sh: Any) => {
+    const k = typeof sh === "string" ? sh : Object.keys(sh)[0] ?? "?";
+    return `{${SHARD[k] ?? k.replace(/([a-z])([A-Z])/g, "$1/$2")}}`;
+  });
+  return `${c.generic ? `{${c.generic}}` : ""}${shards.join("")}` || "{0}";
+}
+
+/** An engine AbilityCost as short text; falls back to the cost type in words. */
+function costText(c: Any): string {
+  if (!c) return "";
+  if (c.type === "Mana") return manaText(c.data?.cost ?? c.cost);
+  if (c.type === "Tap") return "{T}";
+  if (c.type === "Composite" && Array.isArray(c.data?.costs)) return c.data.costs.map(costText).join(", ");
+  return c.type.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+}
+
+/** Costs offered by an OptionalCostChoice, in DecideOptionalCost index order. */
+function optionalCost(wf: Any): { name: string; costs: string[]; repeatable: boolean; paid: number; choice: boolean } {
+  const d = wf.data ?? {};
+  const add = d.cost ?? {};
+  const origin = d.origin && d.origin !== "Other" ? String(d.origin).toLowerCase() : add.type === "Kicker" ? "kicker" : "additional cost";
+  const ctx = d.pending_cast?.ability?.context ?? {};
+  const paid = Number(d.times_kicked || ctx.additional_cost_payment_count || 0);
+  if (add.type === "Choice") return { name: origin, costs: (add.data ?? []).map(costText), repeatable: false, paid, choice: true };
+  const list = add.type === "Kicker" ? add.data?.costs ?? [] : [add.type === "Required" ? add.data : add.data?.cost];
+  return { name: origin, costs: list.map(costText), repeatable: !!add.data?.repeatable, paid, choice: false };
+}
+
+function optionalCostLabel(st: Any, index: number): string {
+  const o = optionalCost(st.waiting_for);
+  if (o.choice) return `Pay ${o.costs[index] ?? `option ${index + 1}`}`;
+  if (index < o.costs.length && !(o.costs.length === 1 && index > 0)) {
+    const cost = o.costs[index];
+    return o.repeatable && o.paid ? `Pay ${o.name} ${cost} again` : `Pay ${o.name} ${cost}`;
+  }
+  return o.repeatable && o.paid ? `Done (${o.name} paid ${o.paid}x)` : `Don't pay ${o.name}`;
+}
+
+function promptFor(st: Any, wf: Any): string {
   const map: Record<string, string> = {
     Priority: "Priority", DeclareAttackers: "Declare attackers", DeclareBlockers: "Declare blockers",
     TargetSelection: "Choose a target", MulliganDecision: "Mulligan?", ChooseStartingPlayer: "Choose who starts",
     SearchChoice: "Search library", PayCost: "Pay a cost", ManaPayment: "Pay mana",
   };
+  if (wf.type === "OptionalCostChoice") {
+    const o = optionalCost(wf);
+    const what = o.choice ? `choose how to pay the ${o.name}` : `pay ${o.name} ${o.costs.join(" and/or ")}${o.repeatable ? " (any number of times)" : ""}`;
+    const card = wf.data?.pending_cast?.object_id;
+    return `${card !== undefined ? `${objName(st, card)}: ` : ""}${o.paid ? `paid ${o.name} ${o.paid}x. ` : ""}optional, ${what}?`;
+  }
   return map[wf.type] ?? wf.type.replace(/([a-z])([A-Z])/g, "$1 $2");
 }
 
@@ -122,12 +203,17 @@ function view(viewer: number | null): GameView {
   }));
 
   const cards: CardView[] = [];
-  const add = (id: number, isCommander = false) => {
+  const add = (id: number) => {
     const o = st.objects[id];
-    if (o) cards.push({ ...cardView(o), ...(isCommander ? { isCommander } : {}) });
+    if (!o) return;
+    const commander = o.is_commander || (st.command_zone ?? []).includes(id);
+    cards.push({ ...cardView(o), ...(commander ? { isCommander: true, commanderTax: commanderTax(st, o) } : {}) });
   };
   for (const id of st.battlefield ?? []) add(id);
-  for (const id of st.command_zone ?? []) add(id, true);
+  for (const id of st.command_zone ?? []) add(id);
+  // Graveyards and exile are public (face-down exiled cards arrive already hidden), oldest first.
+  for (const p of st.players) for (const id of p.graveyard ?? []) add(id);
+  for (const id of st.exile ?? []) add(id);
   if (viewer !== null) for (const id of st.players[viewer]?.hand ?? []) add(id);
   const attackers = new Set<number>((st.combat?.attackers ?? []).map((a: Any) => a.object_id ?? a.attacker ?? a[0]));
   for (const c of cards) if (attackers.has(c.id)) c.attacking = true;
@@ -154,7 +240,7 @@ function view(viewer: number | null): GameView {
     players,
     cards,
     stack,
-    waiting: { seat, kind: wf.type, prompt: promptFor(wf) },
+    waiting: { seat, kind: wf.type, prompt: promptFor(st, wf) },
     over: wf.type === "GameOver",
     winner: wf.type === "GameOver" ? (wf.data?.winner ?? null) : null,
   };
@@ -168,6 +254,20 @@ function targetName(st: Any, t: Any): string {
   if (t.type === "Object") return objName(st, t.data);
   if (t.type === "Planeswalker" || t.type === "Battle") return objName(st, t.data);
   return JSON.stringify(t);
+}
+
+/** Readable label for actions without a dedicated case: object ids become card names, players become names. */
+function genericLabel(st: Any, type: string, d: Any): string {
+  const words = type.replace(/([a-z])([A-Z])/g, "$1 $2");
+  const parts: string[] = [];
+  for (const [k, v] of Object.entries(d ?? {})) {
+    if (typeof v === "number" && /(^|_)(object|source|card|creature|spacecraft|target|permanent)(_id)?$|_id$/.test(k)) parts.push(objName(st, v));
+    else if (typeof v === "number" && /player/.test(k)) parts.push(seatName(v));
+    else if (Array.isArray(v) && v.every((x) => typeof x === "number") && /ids?$|cards$|objects$/.test(k)) parts.push(v.map((x) => objName(st, x)).join(", "));
+    else if (typeof v === "boolean") parts.push(`${k.replace(/_/g, " ")}: ${v ? "yes" : "no"}`);
+    else if (typeof v === "string" || typeof v === "number") parts.push(String(v));
+  }
+  return parts.length ? `${words}: ${parts.join(", ")}` : words;
 }
 
 function describe(st: Any, a: Any): { label: string; cardId?: number } {
@@ -213,11 +313,13 @@ function describe(st: Any, a: Any): { label: string; cardId?: number } {
     }
     case "ChooseOption": return { label: `Choose: ${d.choice}` };
     case "SelectModes": return { label: `Modes ${(d.indices ?? []).map((i: number) => i + 1).join(", ")}` };
-    case "CancelCast": return { label: "Cancel" };
-    default: {
-      const json = JSON.stringify(d);
-      return { label: `${a.type.replace(/([a-z])([A-Z])/g, "$1 $2")}${json && json !== "{}" ? ` ${json.slice(0, 80)}` : ""}` };
-    }
+    case "CancelCast": return { label: "Cancel casting" };
+    case "DecideOptionalCost": return { label: optionalCostLabel(st, d.index ?? 0) };
+    case "ActivateStation":
+      return d.creature_id !== undefined
+        ? { label: `Station ${objName(st, d.spacecraft_id)}: tap ${objName(st, d.creature_id)}`, cardId: d.spacecraft_id }
+        : { label: `Station ${objName(st, d.spacecraft_id)}`, cardId: d.spacecraft_id };
+    default: return { label: genericLabel(st, a.type, d) };
   }
 }
 
@@ -266,6 +368,15 @@ function youGrammar(text: string): string {
   });
 }
 
+/** Log lines plus any dice rolled, from one engine result. */
+function outcome(r: Any): { logs: { seat: number | null; text: string }[]; rolls: DieRoll[] } {
+  const events: Any[] = r?.result?.events ?? r?.events ?? [];
+  const rolls = events
+    .filter((e) => e?.type === "DieRolled" && typeof e.data?.result === "number")
+    .map((e): DieRoll => ({ seat: e.data.player_id, sides: e.data.sides, result: e.data.result }));
+  return { logs: logsFrom(r), rolls };
+}
+
 function logsFrom(r: Any): { seat: number | null; text: string }[] {
   const entries: Any[] = r?.result?.log_entries ?? r?.log_entries ?? [];
   return entries
@@ -301,7 +412,7 @@ function submit(seat: number, id: string): { logs: { seat: number | null; text: 
   const r = w.submit_action(seat, action);
   const err = rejected(r);
   if (err) throw new Error(`engine rejected action: ${err}`);
-  return { logs: logsFrom(r) };
+  return { ...outcome(r) };
 }
 
 function sameAction(a: Any, b: Any): boolean {
@@ -327,14 +438,18 @@ function aiPreview(seat: number, difficulty: string): Any {
 
 /** Act for an AI seat. With an option id, submit that legal action; otherwise use the engine AI. */
 function aiAct(seat: number, difficulty: string, optionId: string | null): Any {
-  if (optionId) return submit(seat, optionId);
+  if (optionId) {
+    const m = /a(\d+)$/.exec(optionId);
+    const chosen = m ? legal(seat) && legalCache?.actions[Number(m[1])] : undefined;
+    return { ...submit(seat, optionId), acted: true, passed: chosen?.type === "PassPriority" };
+  }
   const p = w.get_ai_action_proposal(difficulty, seat);
   if (!p) return { logs: [], acted: false };
   const r = w.submit_ai_action_proposal(p.token, seat, p.action);
   const err = rejected(r);
   if (err) throw new Error(`AI action rejected: ${err}`);
   legalCache = null;
-  return { logs: logsFrom(r), acted: true };
+  return { ...outcome(r), acted: true, passed: p.action?.type === "PassPriority" };
 }
 
 function situation(st: Any, seat: number): string {
@@ -379,10 +494,26 @@ function newGame(cfg: { gameId: string; seats: SeatMeta[]; printings: Record<str
     cfg.seed, commanderFormat, null, seats.length, null,
   );
   if (r?.error) throw new Error(`engine refused game: ${JSON.stringify(r).slice(0, 400)}`);
-  return { logs: logsFrom(r) };
+  return { ...outcome(r) };
 }
 
-const methods: Record<string, (...args: Any[]) => unknown> = { newGame, view, legal, submit, aiPreview, aiAct };
+/** Answers ChooseStartingPlayer for whoever the engine asked, naming `starter` (the opening roll winner). */
+function startWith(starter: number): Any {
+  const { st, derived } = state(null);
+  if (st.waiting_for?.type !== "ChooseStartingPlayer") return { logs: [], ok: false };
+  const actor = actorOf(st, derived);
+  if (actor === null) return { logs: [], ok: false };
+  legal(actor);
+  const action = legalCache?.actions.find((a: Any) => a.type === "ChooseStartingPlayer" && a.data?.player === starter);
+  if (!action) return { logs: [], ok: false };
+  legalCache = null;
+  const r = w.submit_action(actor, action);
+  const err = rejected(r);
+  if (err) throw new Error(`engine rejected starting player: ${err}`);
+  return { ...outcome(r), ok: true };
+}
+
+const methods: Record<string, (...args: Any[]) => unknown> = { newGame, view, legal, submit, aiPreview, aiAct, startWith };
 
 parentPort!.on("message", (msg: { id: number; method: string; args: Any[] }) => {
   try {

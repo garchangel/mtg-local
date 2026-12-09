@@ -35,9 +35,23 @@ export class CardSprite extends Container {
   private frame = new Graphics();
   private glow = new Graphics();
   private nameText: Text;
-  private badge = new Text({
+  /** Power/toughness on a dark plate, bottom right. */
+  private pt = new Container();
+  private ptBg = new Graphics();
+  private ptText = new Text({
     text: "",
-    style: { fill: 0xffffff, fontFamily: "Inter Variable, sans-serif", fontSize: 13, fontWeight: "800", stroke: { color: 0x000000, width: 4 } },
+    style: { fill: 0xffffff, fontFamily: "Inter Variable, sans-serif", fontSize: 14, fontWeight: "800" },
+  });
+  /** Net P/T change from effects other than counters (anthems, pumps, auras, equipment). */
+  private modChip = new Container();
+  /** One colored chip per counter kind, stacked bottom left, so counters never read as P/T. */
+  private counters = new Container();
+  /** Commander tax pill, shown while the commander waits in the command zone. */
+  private tax = new Container();
+  private taxBg = new Graphics();
+  private taxText = new Text({
+    text: "",
+    style: { fill: 0x1a1204, fontFamily: "Inter Variable, sans-serif", fontSize: 12, fontWeight: "800" },
   });
   private loadedId: string | undefined;
   private glowColor: number | null = null;
@@ -60,10 +74,13 @@ export class CardSprite extends Container {
       },
     });
     this.nameText.anchor.set(0.5);
-    this.badge.anchor.set(1, 1);
-    this.badge.position.set(CARD_W / 2 - 5, CARD_H / 2 - 3);
+    this.ptText.anchor.set(0.5);
+    this.pt.addChild(this.ptBg, this.ptText);
     this.glow.visible = false;
-    this.addChild(this.glow, this.shadow, this.frame, this.faceMask, this.nameText, this.badge);
+    this.taxText.anchor.set(0.5);
+    this.tax.addChild(this.taxBg, this.taxText);
+    this.tax.position.set(0, -CARD_H / 2 - 2);
+    this.addChild(this.glow, this.shadow, this.frame, this.faceMask, this.nameText, this.counters, this.modChip, this.pt, this.tax);
     this.eventMode = "static";
     this.cursor = "pointer";
     this.body = makeBody(this);
@@ -72,9 +89,13 @@ export class CardSprite extends Container {
 
   update(card: CardView): void {
     this.card = card;
-    const pt = card.power !== undefined && card.toughness !== undefined ? `${card.power}/${card.toughness}` : "";
-    const counters = Object.entries(card.counters).map(([k, n]) => `${k === "P1P1" || k === "+1/+1" ? "+" : k[0]}${n}`).join(" ");
-    this.badge.text = [counters, pt].filter(Boolean).join("  ");
+    // Only creatures get a P/T badge: an uncrewed Vehicle or unstationed Spacecraft has printed
+    // P/T but is not a creature and cannot attack or block.
+    const creature = card.types.includes("Creature");
+    const pt = creature && card.power !== undefined && card.toughness !== undefined ? `${card.power}/${card.toughness}` : "";
+    this.drawPt(pt, creature ? ptModifier(card) : null);
+    this.drawCounters(card.counters);
+    this.drawTax(card);
     this.body.target.rotation = card.tapped ? Math.PI / 2 : 0;
     this.alpha = card.tapped ? 0.92 : 1;
     if (card.scryfallId && !card.faceDown && card.scryfallId !== this.loadedId) {
@@ -120,4 +141,87 @@ export class CardSprite extends Container {
         .stroke({ width, color, alpha });
     }
   }
+
+  /** P/T plate: green when above printed, red when below; a chip above it shows non-counter buffs. */
+  private drawPt(pt: string, mod: { power: number; toughness: number; net: number } | null): void {
+    this.pt.visible = !!pt;
+    this.modChip.removeChildren().forEach((c) => c.destroy({ children: true }));
+    if (!pt) return;
+    const color = !mod || mod.net === 0 ? 0xe2e8f0 : mod.net > 0 ? 0x4ade80 : 0xf87171;
+    this.ptText.text = pt;
+    this.ptText.style.fill = color;
+    const w = this.ptText.width + 12;
+    const h = 20;
+    this.ptBg.clear().roundRect(-w / 2, -h / 2, w, h, 5).fill({ color: 0x0b1020, alpha: 0.92 }).stroke({ width: 1.5, color });
+    this.pt.position.set(CARD_W / 2 - w / 2 - 3, CARD_H / 2 - h / 2 - 3);
+    if (mod && (mod.power || mod.toughness)) {
+      const sign = (n: number) => (n >= 0 ? `+${n}` : String(n));
+      const fg = mod.power + mod.toughness >= 0 ? 0x4ade80 : 0xf87171;
+      const t = new Text({
+        text: `${sign(mod.power)}/${sign(mod.toughness)}`,
+        style: { fill: fg, fontFamily: "Inter Variable, sans-serif", fontSize: 10, fontWeight: "800" },
+      });
+      t.anchor.set(0.5);
+      const cw = t.width + 10;
+      this.modChip.addChild(new Graphics().roundRect(-cw / 2, -8, cw, 16, 8).fill({ color: 0x0b1020, alpha: 0.9 }).stroke({ width: 1, color: fg }), t);
+      this.modChip.position.set(CARD_W / 2 - cw / 2 - 3, CARD_H / 2 - h - 13);
+    }
+  }
+
+  private drawCounters(counters: Record<string, number>): void {
+    this.counters.removeChildren().forEach((c) => c.destroy({ children: true }));
+    let y = CARD_H / 2 - 13;
+    for (const [kind, n] of Object.entries(counters)) {
+      const style = counterStyle(kind);
+      const text = new Text({
+        text: style.short ? `${style.short}${n}` : `${n} ${style.name}`,
+        style: { fill: style.fg, fontFamily: "Inter Variable, sans-serif", fontSize: 11, fontWeight: "800" },
+      });
+      text.anchor.set(0, 0.5);
+      const w = text.width + 12;
+      const chip = new Container();
+      chip.addChild(new Graphics().roundRect(0, -9, w, 18, 9).fill(style.bg).stroke({ width: 1.5, color: style.fg }), text);
+      text.position.set(6, 0);
+      chip.position.set(-CARD_W / 2 + 3, y);
+      this.counters.addChild(chip);
+      y -= 21;
+    }
+  }
+
+  /** CR 903.8: casting a commander from the command zone costs {2} more per earlier cast. */
+  private drawTax(card: CardView): void {
+    const show = !!card.isCommander && card.zone === "command" && card.commanderTax !== undefined;
+    this.tax.visible = show;
+    if (!show) return;
+    const tax = card.commanderTax!;
+    this.taxText.text = tax ? `TAX +${tax}` : "TAX 0";
+    this.taxText.style.fill = tax ? 0x1a1204 : 0xcbd5e1;
+    const w = this.taxText.width + 14;
+    this.taxBg.clear().roundRect(-w / 2, -10, w, 20, 10)
+      .fill(tax ? 0xf59e0b : { color: 0x0b1020, alpha: 0.9 })
+      .stroke({ width: 1, color: tax ? 0xfbbf24 : 0x475569 });
+  }
+}
+
+/**
+ * Power/toughness change against the printed values. `power`/`toughness` exclude +1/+1 and -1/-1
+ * counters (those have their own chips); `net` includes them, for coloring the P/T plate.
+ */
+function ptModifier(card: CardView): { power: number; toughness: number; net: number } | null {
+  if (card.basePower === undefined || card.baseToughness === undefined || card.power === undefined || card.toughness === undefined) return null;
+  const plus = card.counters["P1P1"] ?? 0;
+  const minus = card.counters["M1M1"] ?? 0;
+  const dp = card.power - card.basePower;
+  const dt = card.toughness - card.baseToughness;
+  return { power: dp - plus + minus, toughness: dt - plus + minus, net: Math.sign(dp + dt) };
+}
+
+/** Chip look per counter kind: +1/+1 green, -1/-1 red, loyalty gold, charge cyan, anything else violet. */
+function counterStyle(kind: string): { bg: number; fg: number; short?: string; name: string } {
+  if (/^(P1P1|\+1\/\+1)$/i.test(kind)) return { bg: 0x052e16, fg: 0x4ade80, short: "+", name: "+1/+1" };
+  if (/^(M1M1|-1\/-1)$/i.test(kind)) return { bg: 0x450a0a, fg: 0xf87171, short: "-", name: "-1/-1" };
+  const name = kind.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+  if (name === "loyalty") return { bg: 0x422006, fg: 0xfbbf24, name };
+  if (name === "charge") return { bg: 0x083344, fg: 0x22d3ee, name };
+  return { bg: 0x2e1065, fg: 0xc4b5fd, name };
 }

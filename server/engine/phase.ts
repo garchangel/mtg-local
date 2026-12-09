@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { ENGINE_DIR } from "../config.ts";
 import type { DecisionKind, GameAdvisor } from "../ai/index.ts";
-import type { ActionOption, EngineAdapter, GameView, NewGameConfig } from "./adapter.ts";
+import type { ActionOption, EngineAdapter, GameView, NewGameConfig, DieRoll } from "./adapter.ts";
 
 const WASM = join(ENGINE_DIR, "build", "engine_wasm.js");
 const CARD_DATA = join(ENGINE_DIR, "phase", "client", "public", "card-data.json");
@@ -16,9 +16,11 @@ const MAX_LLM_OPTIONS = 12;
 export interface PhaseAdapterOptions {
   advisor: GameAdvisor;
   onLog: (seat: number | null, text: string, source: "engine" | "llm" | "system") => void;
+  /** Dice rolled by card effects, for the roll animation. */
+  onDice?: (rolls: DieRoll[]) => void;
 }
 
-type Logs = { logs: { seat: number | null; text: string }[] };
+type Logs = { logs: { seat: number | null; text: string }[]; rolls?: DieRoll[] };
 
 interface Preview {
   ok: boolean;
@@ -104,6 +106,7 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
 
   const emit = (r: Logs) => {
     for (const l of r.logs) opts.onLog(l.seat, l.text, "engine");
+    if (r.rolls?.length) opts.onDice?.(r.rolls);
   };
 
   return {
@@ -139,6 +142,12 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
       emit(await rpc.call<Logs>("submit", seat, actionId));
     },
 
+    async chooseStartingPlayer(seat) {
+      const r = await rpc.call<Logs & { ok: boolean }>("startWith", seat);
+      emit(r);
+      return r.ok;
+    },
+
     async autoPass(seat) {
       const { options, autoPass } = await rpc.call<{ options: ActionOption[]; autoPass: boolean }>("legal", seat);
       const pass = options.find((o) => o.kind === "PassPriority");
@@ -150,7 +159,7 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
 
     async stepAi(seat) {
       const pre = await rpc.call<Preview>("aiPreview", seat, DIFFICULTY);
-      if (!pre.ok) return false;
+      if (!pre.ok) return null;
       let choice: string | null = null;
       const kind = decisionKind(pre.kind);
       if (kind && worthAsking(pre.kind, pre.options)) {
@@ -173,9 +182,10 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
           opts.onLog(seat, `LLM unavailable (${d.error}); using heuristic.`, "system");
         }
       }
-      const r = await rpc.call<Logs & { acted?: boolean }>("aiAct", seat, DIFFICULTY, choice);
+      const r = await rpc.call<Logs & { acted?: boolean; passed?: boolean }>("aiAct", seat, DIFFICULTY, choice);
       emit(r);
-      return r.acted !== false;
+      if (r.acted === false) return null;
+      return r.passed ? "passed" : "acted";
     },
 
     async dispose() {

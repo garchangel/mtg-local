@@ -2,18 +2,21 @@
 export type {
   ActionOption,
   CardView,
+  DieRoll,
   GameView,
   LogEntry,
+  OpeningRoll,
   PlayerView,
   StackItem,
   WaitingView,
   Zone,
 } from "../../server/engine/adapter";
 
-import type { ActionOption, GameView, LogEntry } from "../../server/engine/adapter";
+import type { ActionOption, DieRoll, GameView, LogEntry, OpeningRoll } from "../../server/engine/adapter";
 
 export type ServerMessage =
-  | { type: "state"; view: GameView; actions: ActionOption[]; log: LogEntry[] }
+  | { type: "state"; view: GameView; actions: ActionOption[]; log: LogEntry[]; opening: OpeningRoll }
+  | { type: "dice"; rolls: DieRoll[] }
   | { type: "error"; message: string };
 
 export type ClientMessage =

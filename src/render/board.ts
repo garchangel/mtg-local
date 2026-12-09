@@ -27,7 +27,16 @@ export interface BoardHandlers {
   drop(card: CardView, actions: ActionOption[], x: number, y: number): void;
   /** Pointer rested on a card (null when it leaves). */
   hover(card: CardView | null, x: number, y: number): void;
+  /** A graveyard or exile pile was clicked: browse every card in it. */
+  pile(seat: number, zone: PileZone, cards: CardView[]): void;
 }
+
+export type PileZone = "graveyard" | "exile";
+const PILES: PileZone[] = ["graveyard", "exile"];
+/** Cards drawn per pile; the rest are only listed when the pile is opened. */
+const PILE_SHOWN = 5;
+/** Vertical offset between cascaded pile cards: enough to show each card's name bar (piles are public). */
+const PILE_STEP = 0.16;
 
 /** Pixels the pointer must travel before a press becomes a drag. */
 const DRAG_START = 6;
@@ -158,13 +167,22 @@ export class Board {
     const card = d.sprite.card;
     const actions = this.cardActions(card);
     if (!d.moved) {
-      this.handlers.click(card, actions, e.global.x, e.global.y);
+      if (card.zone === "graveyard" || card.zone === "exile") this.openPile(card.owner, card.zone);
+      else this.handlers.click(card, actions, e.global.x, e.global.y);
       return;
     }
     // Re-layout snaps the card home; if the drop starts a play, the next
     // engine snapshot moves it to its real zone.
     this.layoutCards();
     if (e.global.y < this.handTop) this.handlers.drop(card, actions, e.global.x, e.global.y);
+  }
+
+  private pileCards(seat: number, zone: PileZone): CardView[] {
+    return (this.view?.cards ?? []).filter((c) => c.zone === zone && c.owner === seat);
+  }
+
+  private openPile(seat: number, zone: PileZone): void {
+    this.handlers.pile(seat, zone, this.pileCards(seat, zone));
   }
 
   private cancelHover(): void {
@@ -226,8 +244,14 @@ export class Board {
     const groups = new Map<string, CardView[]>();
     for (const c of view.cards) {
       const row = c.zone === "battlefield" ? (c.types.includes("Land") ? "land" : "other") : "";
-      const key = `${c.controller}:${c.zone}:${row}`;
+      // Graveyard and exile piles belong to the card's owner, whoever controlled it last.
+      const seat = c.zone === "graveyard" || c.zone === "exile" ? c.owner : c.controller;
+      const key = `${seat}:${c.zone}:${row}`;
       (groups.get(key) ?? groups.set(key, []).get(key)!).push(c);
+    }
+    // Only the top of each pile gets sprites (the newest card is last, on top).
+    for (const [key, cards] of groups) {
+      if (/:(graveyard|exile):/.test(key) && cards.length > PILE_SHOWN) groups.set(key, cards.slice(-PILE_SHOWN));
     }
 
     for (const [key, cards] of groups) {
@@ -328,11 +352,14 @@ export class Board {
       case "stack":
         return { x: this.app.screen.width / 2 + i * 26, y: r.y + (region.mine ? 0 : r.h) + i * 10, scale: 0.85, rotation: 0, z: 4000 + i };
       case "graveyard":
-      case "exile":
+      case "exile": {
+        const p = this.pileSlot(region, zone);
+        return { x: p.x, y: p.y + i * p.h * PILE_STEP, scale: p.scale, rotation: 0, z: 400 + i };
+      }
       case "library":
         return hidden;
       default: {
-        const right = r.x + r.w - cw * 0.9 - 30; // leave room for the command zone
+        const right = r.x + r.w - cw * 1.3 - 30; // leave room for the command zone and piles
         if (region.mine) {
           const y = row === "land" ? r.y + 30 + ch * 1.5 : r.y + 18 + ch / 2;
           return { x: this.spread(r.x + 20, right, cw, i, count), y, scale: sc, rotation: 0, z: i };
@@ -341,6 +368,42 @@ export class Board {
         const y = row === "land" ? top + ch / 2 : top + ch * 1.5 + 8;
         return { x: this.spread(r.x + 12, right, cw, i, count), y, scale: sc, rotation: 0, z: i };
       }
+    }
+  }
+
+  /** Graveyard and exile sit side by side under the command zone. */
+  private pileSlot(region: Region, zone: PileZone): { x: number; y: number; scale: number; w: number; h: number } {
+    const r = region.rect;
+    const sc = region.scale;
+    const scale = sc * 0.62;
+    const w = CARD_W * scale;
+    const h = CARD_H * scale;
+    const cmdBottom = (region.mine ? r.y + 18 : r.y + 14) + CARD_H * sc * 0.85;
+    const right = r.x + r.w - 18;
+    const x = zone === "exile" ? right - w / 2 : right - w * 1.5 - 12;
+    return { x, y: cmdBottom + 14 + h / 2, scale, w, h };
+  }
+
+  /** Outline, label and click target for each pile, drawn under the cards. */
+  private drawPiles(p: PlayerView, region: Region): void {
+    for (const zone of PILES) {
+      const slot = this.pileSlot(region, zone);
+      const count = zone === "graveyard" ? p.graveyardCount : p.exileCount;
+      const outline = new Graphics()
+        .roundRect(slot.x - slot.w / 2, slot.y - slot.h / 2, slot.w, slot.h, 4)
+        .fill({ color: 0x000000, alpha: 0.18 })
+        .stroke({ width: 1, color: 0xffffff, alpha: 0.14 });
+      outline.eventMode = "static";
+      outline.cursor = count ? "pointer" : "default";
+      outline.on("pointertap", () => count && this.openPile(p.seat, zone));
+      const label = new Text({
+        text: `${zone === "graveyard" ? "Graveyard" : "Exile"} ${count}`,
+        style: { fill: count ? 0xcbd5e1 : 0x64748b, fontFamily: BODY, fontSize: 10, fontWeight: "600" },
+      });
+      label.anchor.set(0.5, 0);
+      const shown = Math.max(1, Math.min(count, PILE_SHOWN));
+      label.position.set(slot.x, slot.y + slot.h / 2 + (shown - 1) * slot.h * PILE_STEP + 3);
+      this.chrome.addChild(outline, label);
     }
   }
 
@@ -362,6 +425,7 @@ export class Board {
         .stroke({ width: active ? 2 : 1, color: active ? GOLD : 0xffffff, alpha: active ? 0.85 : 0.07 });
       if (p.lost) panel.alpha = 0.4;
       this.chrome.addChild(panel);
+      this.drawPiles(p, region);
       this.chrome.addChild(this.nameplate(view, p, region));
     }
   }
@@ -376,7 +440,7 @@ export class Board {
     c.addChild(new Graphics()
       .roundRect(0, 0, PLATE_W, PLATE_H, PLATE_H / 2)
       .fill({ color: 0x0b1020, alpha: 0.88 })
-      .stroke({ width: 1.5, color: deciding ? GOLD : color, alpha: deciding ? 1 : 0.55 }));
+      .stroke({ width: 1.5, color: deciding && region.mine ? GOLD : color, alpha: deciding ? 1 : 0.55 }));
     // Life orb
     const orb = new Graphics()
       .circle(PLATE_H / 2, PLATE_H / 2, PLATE_H / 2 - 5)
@@ -405,11 +469,19 @@ export class Board {
     stats.position.set(PLATE_H + 4, 29);
     c.addChild(stats);
     if (deciding) {
-      const tag = new Text({ text: region.mine ? "YOUR MOVE" : "THINKING", style: { fill: 0x1a1204, fontFamily: BODY, fontSize: 9, fontWeight: "800", letterSpacing: 1 } });
-      const bg = new Graphics().roundRect(0, 0, tag.width + 12, 16, 8).fill(GOLD);
+      // Gold is reserved for your own decisions. An opponent holding priority gets a quiet
+      // pill in their seat colour, so priority passing around the table does not flash.
+      const mine = region.mine;
+      const tag = new Text({
+        text: mine ? "YOUR MOVE" : "deciding",
+        style: { fill: mine ? 0x1a1204 : color, fontFamily: BODY, fontSize: mine ? 9 : 10, fontWeight: mine ? "800" : "600", letterSpacing: mine ? 1 : 0.5 },
+      });
+      const bg = new Graphics().roundRect(0, 0, tag.width + 12, 16, 8);
+      if (mine) bg.fill(GOLD);
+      else bg.fill({ color: 0x0b1020, alpha: 0.9 }).stroke({ width: 1, color, alpha: 0.6 });
       const tagBox = new Container();
       tagBox.addChild(bg, tag);
-      tag.position.set(6, 2);
+      tag.position.set(6, mine ? 2 : 1);
       tagBox.position.set(PLATE_W - tag.width - 22, -8);
       c.addChild(tagBox);
     }

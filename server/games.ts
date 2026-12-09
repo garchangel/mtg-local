@@ -5,7 +5,9 @@ import type { DatabaseSync } from "node:sqlite";
 import type { WebSocket, WebSocketServer } from "ws";
 import type { CardLookup } from "./cards/types.ts";
 import { getDeck } from "./decks/repo.ts";
-import type { EngineAdapter, LogEntry, SeatConfig } from "./engine/adapter.ts";
+import type { DieRoll, EngineAdapter, GameView, LogEntry, OpeningRoll, SeatConfig } from "./engine/adapter.ts";
+import { tokenArtResolver } from "./cards/tokens.ts";
+import { rollForFirst } from "./opening-roll.ts";
 import { createPhaseAdapter } from "./engine/phase.ts";
 import { configFromEnv, createAdvisor, GameAdvisor } from "./ai/index.ts";
 
@@ -28,6 +30,10 @@ interface Session {
   advisor: GameAdvisor;
   clients: Map<WebSocket, number | null>;
   log: LogEntry[];
+  opening: OpeningRoll;
+  tokens: ReturnType<typeof tokenArtResolver>;
+  /** Set when card effects rolled dice, so the AI pauses long enough for the animation. */
+  rolled: boolean;
   status: "running" | "waiting-human" | "over" | "error";
   driving: boolean;
   idleTimer?: ReturnType<typeof setTimeout>;
@@ -89,12 +95,16 @@ export async function createGame(
     advisor,
     clients: new Map(),
     log: [],
+    opening: rollForFirst(seats.map((_, i) => i)),
+    tokens: tokenArtResolver(db),
+    rolled: false,
     status: "running",
     driving: false,
   };
   session.adapter = await createPhaseAdapter({
     advisor,
     onLog: (seat, text, source) => addLog(session, seat, text, source),
+    onDice: (rolls) => sendDice(session, rolls),
   });
   try {
     await session.adapter.newGame({ gameId: id, seats });
@@ -138,10 +148,29 @@ async function broadcast(s: Session): Promise<void> {
   for (const [ws, seat] of s.clients) await sendState(s, ws, seat);
 }
 
+function sendDice(s: Session, rolls: DieRoll[]): void {
+  s.rolled = true;
+  const msg = JSON.stringify({ type: "dice", rolls });
+  for (const ws of s.clients.keys()) ws.send(msg);
+}
+
+/** Fills in Scryfall token art the engine could not pin to one printing. */
+function withTokenArt(s: Session, view: GameView): GameView {
+  for (const c of view.cards) {
+    if (!c.tokenArt) continue;
+    if (c.scryfallId && !s.tokens.has(c.scryfallId)) delete c.scryfallId;
+    if (!c.scryfallId) {
+      const id = s.tokens.find(c.tokenArt);
+      if (id) c.scryfallId = id;
+    }
+  }
+  return view;
+}
+
 async function sendState(s: Session, ws: WebSocket, seat: number | null): Promise<void> {
-  const view = await s.adapter.view(seat);
+  const view = withTokenArt(s, await s.adapter.view(seat));
   const actions = seat !== null && view.waiting.seat === seat ? await s.adapter.legalActions(seat) : [];
-  ws.send(JSON.stringify({ type: "state", view, actions, log: s.log.slice(-100) }));
+  ws.send(JSON.stringify({ type: "state", view, actions, log: s.log.slice(-100), opening: s.opening }));
 }
 
 /** Runs AI seats until the game ends or a human must act. Re-entrant safe. */
@@ -149,31 +178,49 @@ async function drive(s: Session): Promise<void> {
   if (s.driving) return;
   s.driving = true;
   try {
+    // Only real AI actions, stack resolutions and step changes are shown and paced. Plain priority
+    // passes (AI or auto-passed human) resolve without a broadcast, so the "deciding" marker does
+    // not flicker around the table.
+    let unseen = false;
+    let last = "";
     for (;;) {
       const view = await s.adapter.view(null);
+      const mark = `${view.turn}|${view.phase}|${view.stack.length}`;
+      if (mark !== last) unseen ||= last !== "";
+      last = mark;
       if (view.over) {
         s.status = "over";
         break;
       }
       const seat = view.waiting.seat;
       if (seat === null) break;
+      // The opening d20 roll decides who starts, whoever the engine asked.
+      if (view.waiting.kind === "ChooseStartingPlayer" && (await s.adapter.chooseStartingPlayer(s.opening.winner))) {
+        const rolls = s.opening.rounds.map((round) => round.map((r) => `${s.seats[r.seat]!.name} ${r.roll}`).join(", "));
+        addLog(s, null, `Opening d20: ${rolls.join("; reroll: ")}. ${s.seats[s.opening.winner]!.name} goes first.`, "system");
+        continue;
+      }
       if (s.seats[seat]?.controller === "human") {
-        if (await s.adapter.autoPass(seat)) {
-          await broadcast(s);
-          continue;
-        }
+        if (await s.adapter.autoPass(seat)) continue;
         s.status = "waiting-human";
         break;
       }
+      if (unseen || s.rolled) {
+        // Dice animations take about two seconds; let them finish before the next AI move.
+        const pause = s.rolled ? Math.max(AI_STEP_MS, 2200) : AI_STEP_MS;
+        unseen = false;
+        s.rolled = false;
+        await broadcast(s);
+        if (pause > 0 && s.clients.size > 0) await new Promise((r) => setTimeout(r, pause));
+      }
       s.status = "running";
-      const acted = await s.adapter.stepAi(seat);
-      if (!acted) {
+      const step = await s.adapter.stepAi(seat);
+      if (!step) {
         addLog(s, seat, "AI could not act; game paused.", "system");
         s.status = "error";
         break;
       }
-      await broadcast(s);
-      if (AI_STEP_MS > 0 && s.clients.size > 0) await new Promise((r) => setTimeout(r, AI_STEP_MS));
+      if (step === "acted") unseen = true;
     }
   } catch (e) {
     s.status = "error";

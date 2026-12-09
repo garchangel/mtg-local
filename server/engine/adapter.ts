@@ -17,10 +17,32 @@ export interface CardView {
   types: string[];
   power?: number;
   toughness?: number;
+  /** Printed (pre-modifier) power and toughness, to show buffs and debuffs. */
+  basePower?: number;
+  baseToughness?: number;
   damage?: number;
   counters: Record<string, number>;
   attacking?: boolean;
   isCommander?: boolean;
+  /** CR 903.8: extra generic mana the next cast from the command zone costs. Commanders only. */
+  commanderTax?: number;
+  /** Tokens without an exact printed token id: what to match Scryfall token art against. */
+  tokenArt?: TokenArt;
+}
+
+export interface TokenArt {
+  name: string;
+  power?: number;
+  toughness?: number;
+  /** WUBRG letters. */
+  colors: string[];
+}
+
+/** A die rolled by a card effect (CR 706). */
+export interface DieRoll {
+  seat: number;
+  sides: number;
+  result: number;
 }
 
 export interface PlayerView {
@@ -98,14 +120,23 @@ export interface NewGameConfig {
   seed?: number;
 }
 
+/** Opening d20 roll: every seat rolls, tied high rolls reroll among themselves. Highest goes first. */
+export interface OpeningRoll {
+  rounds: { seat: number; roll: number }[][];
+  winner: number;
+}
+
 export interface EngineAdapter {
   newGame(cfg: NewGameConfig): Promise<void>;
   view(viewer: number | null): Promise<GameView>;
   legalActions(seat: number): Promise<ActionOption[]>;
   submit(seat: number, actionId: string): Promise<void>;
+  /** Answer the engine's "who goes first" decision with this seat. False if not at that decision. */
+  chooseStartingPlayer(seat: number): Promise<boolean>;
   /** Pass priority for a human seat when the engine recommends it (nothing useful to do). */
   autoPass(seat: number): Promise<boolean>;
-  /** Let an AI seat act once (heuristic, optionally LLM-advised). Returns false if it isn't that seat's turn to act. */
-  stepAi(seat: number): Promise<boolean>;
+  /** Let an AI seat act once (heuristic, optionally LLM-advised). "passed" means it only passed priority;
+   *  null means it isn't that seat's turn to act. */
+  stepAi(seat: number): Promise<"acted" | "passed" | null>;
   dispose(): Promise<void>;
 }

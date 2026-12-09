@@ -1,12 +1,13 @@
 // Game screen: Pixi board plus a DOM side panel (turn, stack, log) and action bar.
 import { Application } from "pixi.js";
-import { Layers, ScrollText } from "lucide";
+import { BotMessageSquare, Layers, ScrollText } from "lucide";
 import { Board } from "../render/board";
 import { GameSocket } from "../net/game-socket";
 import { imageUrl } from "../net/api";
 import type { ActionOption, CardView, GameView, LogEntry, ServerMessage } from "../shared/game-types";
 import { h } from "./dom";
 import { icon } from "./icons";
+import { showOpeningRoll, showRolls } from "./dice";
 
 /** Engine log lines that only name a step; the phase tracker already shows these. */
 const STEP_ONLY = /^(untap|upkeep|draw|first main|second main|beginning of combat|declare (attackers|blockers)|combat damage|end of combat|end|cleanup)( step| phase)?$/i;
@@ -35,7 +36,30 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   const phases = h("div", { class: "phases", "aria-label": "Turn phases" }, ...PHASES.map(([name]) => h("div", {}, name)));
   const hint = h("div", { class: "hint", "aria-live": "polite" });
   const stack = h("div", { class: "stack" });
-  const log = h("div", { class: "log", "aria-live": "polite" });
+  // Two feeds: a strict play log, and table talk (AI reasoning and in-character lines).
+  const log = h("div", { class: "log", id: "feed-play", role: "tabpanel", "aria-live": "polite" });
+  const talk = h("div", { class: "log talk hidden", id: "feed-talk", role: "tabpanel", "aria-live": "polite" },
+    h("div", { class: "muted empty" }, "No table talk yet. AI players explain their bigger decisions here."));
+  const feeds = { play: log, talk };
+  type Feed = keyof typeof feeds;
+  const unread: Record<Feed, number> = { play: 0, talk: 0 };
+  const tabBtn = (feed: Feed, ico: typeof ScrollText, label: string) =>
+    h("button", { class: "tab", role: "tab", "aria-controls": `feed-${feed}`, onclick: () => selectFeed(feed) },
+      icon(ico), label, h("span", { class: "count hidden" }));
+  const tabs = { play: tabBtn("play", ScrollText, "Play log"), talk: tabBtn("talk", BotMessageSquare, "Table talk") };
+  let activeFeed: Feed = localStorage.getItem("feed") === "talk" ? "talk" : "play";
+  function selectFeed(feed: Feed): void {
+    activeFeed = feed;
+    localStorage.setItem("feed", feed);
+    unread[feed] = 0;
+    for (const f of Object.keys(feeds) as Feed[]) {
+      feeds[f].classList.toggle("hidden", f !== feed);
+      tabs[f].setAttribute("aria-selected", String(f === feed));
+      const count = tabs[f].querySelector(".count")!;
+      count.textContent = String(unread[f]);
+      count.classList.toggle("hidden", !unread[f]);
+    }
+  }
   const options = h("div", { class: "options" });
   const passBtn = h("button", { class: "primary lg pass hidden" });
   const menu = h("div", { class: "menu hidden", role: "menu" });
@@ -46,11 +70,14 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       h("aside", {},
         h("div", { class: "turn-card" }, turn, phases, hint),
         h("div", { class: "side-section" }, h("h3", {}, icon(Layers), "Stack"), stack),
-        h("div", { class: "side-section log-wrap" }, h("h3", {}, icon(ScrollText), "Log"), log)),
+        h("div", { class: "side-section log-wrap" },
+          h("div", { class: "feed-tabs", role: "tablist", "aria-label": "Game feeds" }, tabs.play, tabs.talk),
+          log, talk)),
       h("div", { class: "actions" }, options, passBtn),
       menu, zoom),
   );
 
+  selectFeed(activeFeed);
   await document.fonts.load("700 20px Cinzel").catch(() => undefined);
   const app = new Application();
   // Render at device resolution so cards stay sharp on high-DPI screens.
@@ -72,9 +99,12 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       else if (plays.length > 1) showCardMenu(card, plays, x, y);
     },
     hover: showZoom,
+    pile: showPile,
   });
   const logSeqs = new Set<number>();
   let passAction: ActionOption | undefined;
+  /** What Space does: pass priority, or the highlighted choice when there is no pass (keep hand, no attack). */
+  let spaceAction: ActionOption | undefined;
   let view: GameView | null = null;
 
   function onMessage(m: ServerMessage): void {
@@ -83,7 +113,17 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       hint.className = "hint";
       return;
     }
+    if (m.type === "dice") {
+      if (view) void showRolls(canvasHost, m.rolls, new Map(view.players.map((p) => [p.seat, p.name])));
+      return;
+    }
     view = m.view;
+    // Show the opening roll once per game, and only near the start (not when rejoining mid-game).
+    const rolledKey = `d20-shown:${gameId}`;
+    if (m.view.turn <= 1 && !sessionStorage.getItem(rolledKey)) {
+      sessionStorage.setItem(rolledKey, "1");
+      void showOpeningRoll(root, m.opening, new Map(m.view.players.map((p) => [p.seat, p.name])));
+    }
     board.render(m.view, m.actions);
     renderTurn(m.view, m.actions);
     renderStack(m.view);
@@ -112,7 +152,10 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
         : `Your move: ${prompt}`;
     } else {
       hint.className = "hint";
-      hint.textContent = v.waiting.seat === null ? v.phase : `${nameOf(v, v.waiting.seat)} is deciding: ${v.waiting.prompt}`;
+      // Plain priority is noise for a non-active player; name the turn owner instead.
+      hint.textContent = v.waiting.seat === null
+        ? v.phase
+        : v.waiting.kind === "Priority" ? `${whose}.` : `${nameOf(v, v.waiting.seat)}: ${v.waiting.prompt}`;
     }
   }
 
@@ -134,9 +177,12 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     passAction = actions.find((a) => a.kind === "PassPriority");
     const rest = actions.filter((a) => a.cardId === undefined && a !== passAction);
     // With no pass available the first real choice is the expected one; give it the primary style.
-    const lead = passAction ? undefined : rest.find((a) => a.id !== "ai");
+    // Never make a backing-out choice (cancel) the highlighted one that Space triggers.
+    const lead = passAction ? undefined : rest.find((a) => a.id !== "ai" && a.kind !== "CancelCast");
+    spaceAction = passAction ?? lead;
     options.replaceChildren(...rest.map((a) =>
-      h("button", { class: a.id === "ai" ? "ghost" : a === lead ? "primary" : "", onclick: () => socket.act(a.id) }, a.label)));
+      h("button", { class: a.id === "ai" ? "ghost" : a === lead ? "primary" : "", onclick: () => socket.act(a.id) },
+        a.label, a === lead ? h("kbd", {}, "Space") : null)));
     passBtn.classList.toggle("hidden", !passAction);
     if (passAction) {
       const label = view?.stack.length ? "Resolve" : cardPlays ? "Pass" : "Next";
@@ -147,6 +193,8 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   }
   passBtn.addEventListener("click", () => passAction && socket.act(passAction.id));
 
+  let lastTurnHead = "";
+  let talkTurnHead = "";
   function appendLog(entries: LogEntry[]): void {
     for (const e of entries) {
       if (logSeqs.has(e.seq)) continue;
@@ -154,9 +202,68 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       if (e.source === "engine" && STEP_ONLY.test(e.text.trim())) continue;
       const turnHeader = /^Turn \d+/.test(e.text);
       const text = turnHeader ? e.text.replace(/\s+\u2014\s+/, " \u00b7 ") : e.text;
-      log.prepend(h("div", { class: `entry ${e.source}${turnHeader ? " turn-head" : ""}${e.seat !== null ? ` s${e.seat}` : ""}` }, text));
+      const seatCls = e.seat !== null ? ` s${e.seat}` : "";
+      if (turnHeader) lastTurnHead = text;
+      if (e.source === "llm" || (e.source === "system" && /^LLM /.test(text))) {
+        addTalk(e, text, seatCls);
+        continue;
+      }
+      log.prepend(h("div", { class: `entry ${e.source}${turnHeader ? " turn-head" : ""}${seatCls}` }, text));
+      bump("play");
     }
-    while (log.childElementCount > 300) log.lastElementChild?.remove();
+    for (const f of [log, talk]) while (f.childElementCount > 300) f.lastElementChild?.remove();
+  }
+
+  /** Table talk: quoted lines are speech, everything else is the AI's reasoning. */
+  function addTalk(e: LogEntry, text: string, seatCls: string): void {
+    talk.querySelector(".empty")?.remove();
+    if (lastTurnHead && lastTurnHead !== talkTurnHead) {
+      talkTurnHead = lastTurnHead;
+      talk.prepend(h("div", { class: "entry turn-head" }, lastTurnHead));
+    }
+    const who = e.seat !== null && view ? nameOf(view, e.seat) : "Table";
+    const speech = /^".*"$/s.test(text.trim());
+    const notice = e.source === "system";
+    const kind = notice ? "notice" : speech ? "say" : "thought";
+    const verb = notice ? "advisor" : speech ? "says" : "thinks";
+    talk.prepend(h("div", { class: `entry ${kind}${seatCls}` },
+      h("span", { class: "who", style: e.seat !== null ? `color:var(--seat-${e.seat % 4})` : "" }, `${who} ${verb}`),
+      h("span", {}, speech ? text.trim() : text.replace(/^LLM (agrees|overrides): /, (_, v: string) => (v === "agrees" ? "Agrees: " : "Overrides: ")))));
+    bump("talk");
+  }
+
+  function bump(feed: Feed): void {
+    if (feed === activeFeed) return;
+    unread[feed]++;
+    const count = tabs[feed].querySelector(".count")!;
+    count.textContent = unread[feed] > 99 ? "99+" : String(unread[feed]);
+    count.classList.remove("hidden");
+  }
+
+  /** Lists every card in a graveyard or exile pile, newest first; hover a card to zoom. */
+  function showPile(seat: number, zone: "graveyard" | "exile", cards: CardView[]): void {
+    const who = view ? nameOf(view, seat) : "?";
+    const title = `${who === "You" ? "Your" : `${who}'s`} ${zone} (${cards.length})`;
+    const close = () => {
+      overlay.remove();
+      zoom.classList.add("hidden");
+      removeEventListener("keydown", onEsc);
+    };
+    const onEsc = (e: KeyboardEvent) => e.key === "Escape" && close();
+    const grid = h("div", { class: "pile-grid" }, ...[...cards].reverse().map((c) => {
+      const tile = h("button", { class: "pile-card", title: c.name },
+        c.scryfallId && !c.faceDown ? h("img", { src: imageUrl(c.scryfallId, "small"), alt: c.name, loading: "lazy" }) : h("span", {}, c.faceDown ? "Face-down card" : c.name));
+      tile.addEventListener("mouseenter", (e) => showZoom(c, e.clientX, e.clientY));
+      tile.addEventListener("mouseleave", () => zoom.classList.add("hidden"));
+      return tile;
+    }));
+    const overlay = h("div", { class: "pile-overlay", role: "dialog", "aria-label": title },
+      h("div", { class: "pile-panel" },
+        h("div", { class: "pile-head" }, h("h2", {}, title), h("button", { class: "ghost", onclick: close }, "Close")),
+        cards.length ? grid : h("p", { class: "muted" }, "Empty.")));
+    overlay.addEventListener("click", (e) => e.target === overlay && close());
+    addEventListener("keydown", onEsc);
+    root.append(overlay);
   }
 
   function showZoom(card: CardView | null, x: number, y: number): void {
@@ -197,10 +304,14 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   const onKey = (e: KeyboardEvent) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
     if (e.key === "Escape") hideMenu();
-    if (e.code === "Space" && passAction && menu.classList.contains("hidden")) {
-      e.preventDefault();
-      socket.act(passAction.id);
-    }
+    // An open card menu keeps normal keyboard behavior (Space clicks its focused button).
+    if (e.code !== "Space" || !menu.classList.contains("hidden")) return;
+    // Space on a focused button would also click it natively; handle it once, here.
+    e.preventDefault();
+    if (e.repeat || !spaceAction) return;
+    const id = spaceAction.id;
+    spaceAction = undefined; // one press, one action, until the next state arrives
+    socket.act(id);
   };
   window.addEventListener("keydown", onKey);
 
