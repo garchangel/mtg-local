@@ -25,11 +25,13 @@ Goal: invited people can clone the repo and play on their own machine with one s
 
 8. Local AI overrides: a git-ignored `config/ai/brains.local.json` merged over the shipped config, so prompt
    tuning survives `git pull`. Done.
-9. Generic OpenAI-compatible local backend (LM Studio, llama.cpp) next to `server/ai/ollama.ts`.
-10. Document the engine adapter contract (`server/engine/adapter.ts`) so another rules engine can plug in.
+9. Generic OpenAI-compatible local backend (LM Studio, llama.cpp): `server/ai/openai-compat.ts`, brain `local`. Done.
+10. Document the engine adapter contract (`server/engine/adapter.ts`) so another rules engine can plug in:
+    `docs/engine-adapter.md`. Done.
 11. CI downloads the released engine and runs the engine integration tests; `REQUIRE_ENGINE` fails instead
     of skipping. Done.
-12. Version tags and a short changelog; release notes name the engine build.
+12. Version tags and a short changelog; release notes name the engine build: `CHANGELOG.md`, `scripts/release.sh`.
+    Done (0.1.0 tagged when released).
 
 ## Phase 3: optional
 

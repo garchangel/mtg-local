@@ -8,6 +8,8 @@ import type { ActionOption, AttackChoice, BlockChoice, CardView, GameView, LogEn
 import { h } from "./dom";
 import { icon } from "./icons";
 import { showOpeningRoll, showRolls } from "./dice";
+import { createPassing } from "./passing";
+import { cuesFor, play, soundSettings } from "./sound";
 
 /** Engine log lines that only name a step; the phase tracker already shows these. */
 const STEP_ONLY = /^(untap|upkeep|draw|first main|second main|beginning of combat|declare (attackers|blockers)|combat damage|end of combat|end|cleanup)( step| phase)?$/i;
@@ -64,6 +66,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   const passBtn = h("button", { class: "primary lg pass hidden" });
   const menu = h("div", { class: "menu hidden", role: "menu" });
   const zoom = h("div", { class: "zoom hidden" });
+  const passing = createPassing((req) => socket.passing(req), soundSettings);
   root.replaceChildren(
     h("div", { class: "game" },
       canvasHost,
@@ -73,7 +76,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
         h("div", { class: "side-section log-wrap" },
           h("div", { class: "feed-tabs", role: "tablist", "aria-label": "Game feeds" }, tabs.play, tabs.talk),
           log, talk)),
-      h("div", { class: "actions" }, options, passBtn),
+      h("div", { class: "actions" }, options, passing.banner, passing.buttons, passBtn, passing.gear),
       menu, zoom),
   );
 
@@ -133,8 +136,12 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       if (view) void showRolls(canvasHost, m.rolls, new Map(view.players.map((p) => [p.seat, p.name])));
       return;
     }
+    const prev = view;
     view = m.view;
     lastActions = m.actions;
+    const stopped = passing.update(m.view, seat !== null && m.actions.some((a) => a.kind === "PassPriority"));
+    const cues = cuesFor(prev, m.view, seat);
+    play(stopped ? ["interrupt", ...cues.filter((c) => c !== "decision")] : cues);
     const next = seat !== null && m.view.waiting.seat === seat ? m.view.waiting.attack : undefined;
     if (next?.revision !== attack?.revision) {
       picked.clear();
@@ -157,6 +164,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     }
     renderBoard();
     renderTurn(m.view, m.actions);
+    if (stopped) hint.textContent = `Auto-pass stopped. ${stopped}. ${hint.textContent}`;
     renderStack(m.view);
     renderActions(m.actions);
     appendLog(m.log);
@@ -452,6 +460,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
 
   const onKey = (e: KeyboardEvent) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+    if (menu.classList.contains("hidden") && !e.repeat && passing.key(e)) return void e.preventDefault();
     if (e.key === "Escape") hideMenu();
     // An open card menu keeps normal keyboard behavior (Space clicks its focused button).
     if (e.code !== "Space" || !menu.classList.contains("hidden")) return;

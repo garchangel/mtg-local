@@ -24,6 +24,17 @@
       "options": { "temperature": 0.3, "num_ctx": 8192, "think": false },
       "prompts": { "system": "prompts/advisor-system.md", "user": "prompts/advisor-user.md" }
     },
+    "local": {
+      "label": "Local",
+      "description": "Local model server (LM Studio, llama.cpp)",
+      "backend": "openai",
+      "showEngineChoice": false,
+      "timeoutMs": 30000,
+      "maxCallsPerGame": 5000,
+      "askOn": ["cast", "attack", "block", "target"],
+      "options": { "temperature": 0.3 },
+      "prompts": { "system": "prompts/advisor-system.md", "user": "prompts/advisor-user.md" }
+    },
     "engine": {
       "label": "Engine",
       "description": "Engine only",

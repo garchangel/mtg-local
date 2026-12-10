@@ -18,6 +18,8 @@ interface Region {
   /** Card scale for the battlefield. */
   scale: number;
   mine: boolean;
+  /** Nameplate width: narrower in tight opponent columns so the commander does not cover it. */
+  plateW: number;
 }
 
 export interface BoardHandlers {
@@ -228,11 +230,14 @@ export class Board {
     const myH = H - topH;
     const myScale = Math.min(1, Math.max(0.5, (myH - 40) / (2.75 * CARD_H)));
     this.regions.clear();
-    this.regions.set(me, { rect: { x: 0, y: topH, w: W, h: myH }, scale: myScale, mine: true });
+    this.regions.set(me, { rect: { x: 0, y: topH, w: W, h: myH }, scale: myScale, mine: true, plateW: PLATE_W });
+    // Plate runs from x+14 to just left of the command zone card (see slot "command").
+    const cmdW = CARD_W * oppScale * 0.85;
+    const oppPlateW = Math.round(Math.max(150, Math.min(PLATE_W, colW - 14 - 16 - CARD_W * oppScale * 0.65 - cmdW / 2 - 8)));
     // Seat order runs clockwise from the viewer: left, across, right.
     opponents
       .sort((a, b) => ((a.seat - me + n) % n) - ((b.seat - me + n) % n))
-      .forEach((p, i) => this.regions.set(p.seat, { rect: { x: i * colW, y: 0, w: colW, h: topH }, scale: oppScale, mine: false }));
+      .forEach((p, i) => this.regions.set(p.seat, { rect: { x: i * colW, y: 0, w: colW, h: topH }, scale: oppScale, mine: false, plateW: oppPlateW }));
     const mine = this.regions.get(me)!;
     this.handTop = mine.rect.y + mine.rect.h - CARD_H * mine.scale * 1.1;
   }
@@ -300,7 +305,7 @@ export class Board {
     if (zone === "hand") return { x: r.x + r.w / 2, y: r.y + r.h + CARD_H };
     // New permanents fly in from the player's nameplate.
     const p = this.platePos(region);
-    return { x: p.x + PLATE_W / 2, y: p.y + PLATE_H / 2 };
+    return { x: p.x + region.plateW / 2, y: p.y + PLATE_H / 2 };
   }
 
   private platePos(region: Region): { x: number; y: number } {
@@ -398,7 +403,8 @@ export class Board {
       outline.cursor = count ? "pointer" : "default";
       outline.on("pointertap", () => count && this.openPile(p.seat, zone));
       const label = new Text({
-        text: `${zone === "graveyard" ? "Graveyard" : "Exile"} ${count}`,
+        // Short labels when the two piles are too narrow for the words side by side.
+        text: `${zone === "graveyard" ? (slot.w < 56 ? "GY" : "Graveyard") : (slot.w < 56 ? "Ex" : "Exile")} ${count}`,
         style: { fill: count ? 0xcbd5e1 : 0x64748b, fontFamily: BODY, fontSize: 10, fontWeight: "600" },
       });
       label.anchor.set(0.5, 0);
@@ -439,7 +445,7 @@ export class Board {
     const c = new Container();
     c.position.set(pos.x, pos.y);
     c.addChild(new Graphics()
-      .roundRect(0, 0, PLATE_W, PLATE_H, PLATE_H / 2)
+      .roundRect(0, 0, region.plateW, PLATE_H, PLATE_H / 2)
       .fill({ color: 0x0b1020, alpha: 0.88 })
       .stroke({ width: 1.5, color: deciding && region.mine ? GOLD : color, alpha: deciding ? 1 : 0.55 }));
     // Life orb
@@ -463,8 +469,13 @@ export class Board {
     c.addChild(name);
     const cmd = Math.max(0, ...Object.values(p.commanderDamage));
     const extras = [p.poison ? `Poison ${p.poison}` : "", cmd ? `Cmdr ${cmd}` : ""].filter(Boolean).join("  ");
+    // Narrow plates break the stats over two lines instead of running past the edge.
+    const compact = region.plateW < 200;
+    const piles = `GY ${p.graveyardCount}${p.exileCount ? `  Ex ${p.exileCount}` : ""}`;
     const stats = new Text({
-      text: `Hand ${p.handCount}  Lib ${p.libraryCount}  GY ${p.graveyardCount}${p.exileCount ? `  Ex ${p.exileCount}` : ""}${extras ? `\n${extras}` : ""}`,
+      text: compact
+        ? `Hand ${p.handCount}  Lib ${p.libraryCount}\n${[piles, extras].filter(Boolean).join("  ")}`
+        : `Hand ${p.handCount}  Lib ${p.libraryCount}  ${piles}${extras ? `\n${extras}` : ""}`,
       style: { fill: 0x94a3b8, fontFamily: BODY, fontSize: 11, fontWeight: "500", lineHeight: 14 },
     });
     stats.position.set(PLATE_H + 4, 29);
@@ -483,7 +494,7 @@ export class Board {
       const tagBox = new Container();
       tagBox.addChild(bg, tag);
       tag.position.set(6, mine ? 2 : 1);
-      tagBox.position.set(PLATE_W - tag.width - 22, -8);
+      tagBox.position.set(region.plateW - tag.width - 22, -8);
       c.addChild(tagBox);
     }
     return c;

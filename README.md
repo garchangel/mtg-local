@@ -28,6 +28,8 @@ forces it.
 Optional, for model-assisted opponents (setup works without them; the menu disables what's missing):
 - [Claude Code](https://claude.com/claude-code), signed in: the *Engine + Haiku* brain, using your Claude subscription.
 - [Ollama](https://ollama.com) with `ollama pull qwen3.5:9b`: the local *Qwen* brain and table talk. Free and offline.
+- Or any local server with the OpenAI chat API ([LM Studio](https://lmstudio.ai), llama.cpp `llama-server`): the *Local* brain,
+  using whatever model the server has loaded. Set `OPENAI_BASE_URL` if it is not LM Studio's default port.
 
 ## Getting started
 
@@ -66,6 +68,7 @@ The new-game screen sets three things per AI seat:
   - *Engine + Haiku*: Claude Haiku sees the engine's preferred move and may agree or override.
   - *Qwen (local, independent)*: `qwen3.5:9b` through Ollama decides without seeing the engine's pick.
     Free and offline, about 5 s per decision on an Apple M-series laptop.
+  - *Local model server*: the same, through LM Studio, llama.cpp or another OpenAI-compatible server.
 - **Style**: the persona the model plays to (aggressive, political, controlling, combo).
 - **Skill**: the engine AI level, from Very easy to cEDH.
 
@@ -105,6 +108,8 @@ ollama pull qwen3.5:9b
 | `LLM_BACKEND=off` | | force every AI seat to engine only |
 | `TABLE_TALK=off` | | no background table talk |
 | `OLLAMA_HOST` | `http://127.0.0.1:11434` | Ollama server |
+| `OPENAI_BASE_URL` | `http://127.0.0.1:1234/v1` | OpenAI-compatible local server (LM Studio; llama-server uses `:8080/v1`) |
+| `OPENAI_API_KEY` | | sent as a bearer token if set; local servers usually ignore it |
 | `AI_CONFIG_DIR` | `config/ai` | alternative brains and prompts folder |
 | `AI_DIFFICULTY` | `Medium` | engine AI level when a seat has none |
 | `AI_STEP_MS` | `250` | pause between AI actions while someone is watching |
@@ -137,7 +142,7 @@ server/            Node API + WebSocket server
   index.ts         HTTP routes
   games.ts         game sessions, AI turn loop, sockets
   engine/          engine-neutral adapter (adapter.ts) and the phase.rs worker
-  ai/              model backends (Claude Code CLI, Anthropic API, Ollama) and the config loader
+  ai/              model backends (Claude Code CLI, Anthropic API, Ollama, OpenAI-compatible) and the config loader
   cards/           Scryfall bulk import, name lookup, image cache
   decks/           decklist parser, Commander validation, storage, MTGJSON precons
 src/               browser client

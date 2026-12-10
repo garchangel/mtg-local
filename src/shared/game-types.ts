@@ -8,13 +8,17 @@ export type {
   GameView,
   LogEntry,
   OpeningRoll,
+  PassingMode,
+  PassingRequest,
+  PassingView,
+  PhaseStop,
   PlayerView,
   StackItem,
   WaitingView,
   Zone,
 } from "../../server/engine/adapter";
 
-import type { ActionOption, DieRoll, GameView, LogEntry, OpeningRoll } from "../../server/engine/adapter";
+import type { ActionOption, DieRoll, GameView, LogEntry, OpeningRoll, PassingRequest } from "../../server/engine/adapter";
 
 export type ServerMessage =
   | { type: "state"; view: GameView; actions: ActionOption[]; log: LogEntry[]; opening: OpeningRoll }
@@ -25,4 +29,5 @@ export type ClientMessage =
   | { type: "join"; gameId: string; seat: number | null }
   | { type: "action"; actionId: string }
   | { type: "attack"; revision: number; attacks: [number, number][] }
-  | { type: "block"; revision: number; blocks: [number, number][] };
+  | { type: "block"; revision: number; blocks: [number, number][] }
+  | { type: "passing"; req: PassingRequest };

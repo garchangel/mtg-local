@@ -1,6 +1,15 @@
 # Plan: pass priority by the turn, not by the step
 
-Status: staged, not started.
+Status: done (2026-12-10). Built as planned, with these differences:
+- `first_pass` is `Unconditional`: pressing Pass turn means "I'm done now". `UnlessResponse` would hold
+  the very window the player just chose to leave.
+- The engine refuses `SetAutoPass` from a seat without priority, so the pass buttons and Enter keys only
+  work while you hold priority. Stops, mode and Esc (cancel) work any time.
+- The stop ladder and passing mode live in the Settings popover on the action bar, next to Sound.
+  Default stops: blockers on opponents' turns only (more stops would break "pass whole turns" in 4-player games).
+- Full control is F, not Ctrl+F (that is the browser's find).
+- Code: `server/engine/phase-worker.ts` (`setPassing`, `passingView`), `server/games.ts` (`checkPassing`),
+  `src/ui/passing.ts`. Tests: `phase.test.ts` (pass to my turn), `games.test.ts`, `src/ui/passing.test.ts`.
 
 ## Problem
 Holding an instant or an activated ability makes nearly every priority window "meaningful",

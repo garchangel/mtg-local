@@ -1,4 +1,4 @@
-import type { ClientMessage, ServerMessage } from "../shared/game-types";
+import type { ClientMessage, PassingRequest, ServerMessage } from "../shared/game-types";
 
 export class GameSocket {
   private ws: WebSocket;
@@ -25,6 +25,10 @@ export class GameSocket {
 
   block(revision: number, blocks: [number, number][]): void {
     this.send({ type: "block", revision, blocks });
+  }
+
+  passing(req: PassingRequest): void {
+    this.send({ type: "passing", req });
   }
 
   private send(m: ClientMessage): void {

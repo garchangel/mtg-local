@@ -5,16 +5,23 @@ when a game starts, so edits apply to the next game without a restart.
 
 - `brains.json`
   - `brains`: each choice in the new-game "Brain" menu.
-    - `backend`: `cli` (Claude Code CLI, your subscription), `api` (Anthropic API key), `ollama` (local model) or `off` (engine only).
-    - `model`, `timeoutMs`, `maxCallsPerGame` (seats sharing a brain share the budget, except `ollama` brains which get one each).
+    - `backend`: `cli` (Claude Code CLI, your subscription), `api` (Anthropic API key), `ollama` (local model),
+      `openai` (any local server with the OpenAI chat API: LM Studio, llama.cpp `llama-server`, vLLM) or `off` (engine only).
+    - `baseUrl` (`openai` only): the server, e.g. `http://127.0.0.1:8080/v1` for llama-server. Default `OPENAI_BASE_URL`,
+      else `http://127.0.0.1:1234/v1` (LM Studio). No `model` means whichever model the server has loaded.
+    - `model`, `timeoutMs`, `maxCallsPerGame` (seats sharing a brain share the budget, except local `ollama` and `openai` brains which get one each).
     - `askOn`: decision kinds the model is asked about (`cast`, `attack`, `block`, `target`); the engine decides the rest alone, which is faster and uses fewer tokens.
+      Within `cast`, the model is not asked when only land drops are on offer, when an opponent's turn has nothing
+      on the stack outside the end step, or when the same question repeats in the same step (its last answer is reused).
+      In 26-turn four-seat test games this cut calls from 10 to 17 per turn to 3 to 5.
     - `showEngineChoice`: `true` shows the model the engine's preferred move and lets it agree or override; `false` makes it decide on its own.
     - `options`: passed to Ollama as is (`temperature`, `num_ctx`, ...); `think` turns the model's reasoning mode on or off.
+      For `openai` they go into the request body (`temperature`, `max_tokens`, ...).
     - `prompts`: template files, relative to this folder.
   - `defaultBrain`: used when a game is created without a brain for a seat (`AI_DEFAULT_BRAIN` overrides it).
   - `styles`: the "Style" menu; `persona` is the text the model sees.
   - `tableTalk`: in-character lines for engine-only seats, written in the background by a local model.
-    It is skipped in games with an `ollama` brain seat, since Ollama answers one request at a time.
+    It uses Ollama, and is skipped in games with a local-model seat, since local servers answer one request at a time.
 - `prompts/*.md`: prompt templates. `{{name}}` is replaced with a value:
   - advisor user prompt: `persona`, `seat`, `kind`, `situation`, `options`, `engineChoice` (empty when hidden).
   - table talk user prompt: `persona`, `situation`, `move`.

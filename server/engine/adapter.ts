@@ -91,6 +91,28 @@ export interface AttackChoice {
   attackers: { id: number; targets: number[] }[];
 }
 
+/** CR 117.4 priority-passing preferences, in the engine's own phase and mode names. */
+export type PassingMode = "Standard" | "SkipLowUseWindows" | "AutoPass" | "FullControl";
+export interface PhaseStop {
+  /** Engine phase name: Upkeep, Draw, PreCombatMain, BeginCombat, DeclareAttackers, DeclareBlockers, CombatDamage, EndCombat, PostCombatMain, End. */
+  phase: string;
+  scope: "AllTurns" | "OwnTurn" | "OpponentsTurns";
+}
+export type PassingRequest =
+  | { type: "pass-turn" }
+  | { type: "pass-to-my-turn" }
+  | { type: "resolve" }
+  | { type: "cancel" }
+  | { type: "stops"; stops: PhaseStop[] }
+  | { type: "mode"; mode: PassingMode };
+
+/** The viewer's passing state. `until` is the live auto-pass session, null when none. */
+export interface PassingView {
+  until: "end-of-turn" | "my-turn" | "stack" | null;
+  stops: PhaseStop[];
+  mode: PassingMode;
+}
+
 export interface GameView {
   gameId: string;
   viewer: number | null;
@@ -102,6 +124,8 @@ export interface GameView {
   cards: CardView[];
   stack: StackItem[];
   waiting: WaitingView;
+  /** Viewer only. */
+  passing?: PassingView;
   over: boolean;
   winner: number | null;
 }
@@ -155,6 +179,8 @@ export interface EngineAdapter {
   declareAttacks(seat: number, revision: number, attacks: [number, number][]): Promise<void>;
   /** Declare blockers as [blocker card id, attacker card id] pairs. */
   declareBlocks(seat: number, revision: number, blocks: [number, number][]): Promise<void>;
+  /** Set a priority-passing preference or start/stop an auto-pass session for this seat. */
+  setPassing(seat: number, req: PassingRequest): Promise<void>;
   /** Answer the engine's "who goes first" decision with this seat. False if not at that decision. */
   chooseStartingPlayer(seat: number): Promise<boolean>;
   /** Pass priority for a human seat when the engine recommends it (nothing useful to do). */

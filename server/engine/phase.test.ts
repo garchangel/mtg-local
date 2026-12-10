@@ -138,3 +138,42 @@ test("a built block declaration assigns several blockers at once", { skip: !buil
     await adapter.dispose();
   }
 });
+
+test("pass to my turn skips the opponent's turn without asking", { skip: !built && "engine not built", timeout: 300_000 }, async () => {
+  const adapter = await createPhaseAdapter({ brainFor: () => null, onLog: () => undefined });
+  try {
+    await adapter.newGame({
+      gameId: "pass",
+      seed: 5,
+      seats: [seat("You", "Giada, Font of Hope", "Plains"), { ...seat("AI", "Sai, Master Thopterist", "Island"), controller: "ai" }],
+    });
+    let armedTurn = 0;
+    for (let i = 0; i < 3000; i++) {
+      const v = await adapter.view(0);
+      if (v.over || v.waiting.seat === null) break;
+      const s = v.waiting.seat;
+      if (s === 1) {
+        assert.ok(await adapter.stepAi(1));
+        continue;
+      }
+      if (await adapter.autoPass(0)) continue;
+      if (armedTurn && v.waiting.kind === "Priority") {
+        // Back to us only on our own next turn (or an opponent spell on the stack).
+        assert.ok(v.activePlayer === 0 && v.turn > armedTurn + 1 || v.stack.length > 0, `asked on turn ${v.turn} ${v.phase}`);
+        assert.equal(v.passing?.until, null);
+        return;
+      }
+      if (!armedTurn && v.waiting.kind === "Priority" && v.activePlayer === 0 && v.turn >= 2) {
+        await adapter.setPassing(0, { type: "stops", stops: [] });
+        await adapter.setPassing(0, { type: "pass-to-my-turn" });
+        armedTurn = v.turn;
+        continue;
+      }
+      const opts = await adapter.legalActions(0);
+      await adapter.submit(0, (opts.find((o) => o.kind === "PassPriority") ?? opts[0]!).id);
+    }
+    assert.fail("never got priority back");
+  } finally {
+    await adapter.dispose();
+  }
+});

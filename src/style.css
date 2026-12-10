@@ -323,3 +323,38 @@ kbd { font: 600 11px var(--font-body); padding: 1px 6px; border-radius: 4px; bac
 .ai-profile { display: grid; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 .ai-profile label { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-muted); }
 .ai-profile select { padding: 4px 8px; font-size: 13px; }
+
+/* ---- Pass by turn, settings popover ---- */
+.pass-group { display: flex; gap: 8px; }
+.gear-wrap { position: relative; flex: none; }
+.settings-pop {
+  /* Fixed: the action bar scrolls sideways, which would clip an absolutely placed popover. */
+  position: fixed; right: 12px; bottom: 84px; z-index: 30; width: 520px; max-width: calc(100vw - 24px);
+  padding: 14px; display: grid; gap: 8px; background: rgba(21, 29, 49, 0.98); border: 1px solid var(--border-strong);
+  border-radius: 12px; box-shadow: var(--shadow);
+}
+.settings-pop h4 { font-size: 12px; text-transform: uppercase; letter-spacing: .1em; color: var(--fg-muted); margin-top: 6px; }
+.settings-pop .small { font-size: 12px; }
+.settings-pop .check { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.settings-pop .check input { width: auto; min-height: 0; margin: 0; }
+.settings-pop .segmented { justify-self: start; }
+.ladder { display: grid; gap: 6px; }
+.ladder-row { display: flex; gap: 4px; align-items: center; }
+.ladder-who { width: 76px; flex: none; font-size: 12px; color: var(--fg-muted); }
+.settings-pop .pip-btn { min-height: 32px; min-width: 0; padding: 0 2px; font-size: 11px; flex: 1 1 0; border-radius: 6px; color: var(--fg-muted); }
+.settings-pop .pip-btn.on { background: var(--seat-0); color: #0b1020; border-color: transparent; font-weight: 700; }
+.pass-banner {
+  flex: none; display: flex; gap: 12px; align-items: center; white-space: nowrap;
+  padding: 4px 6px 4px 14px; border-radius: 999px; font-size: 13px; background: rgba(251, 191, 36, 0.08);
+  border: 1px solid var(--seat-0); color: var(--fg);
+}
+.pass-banner.full { border-color: #f59e0b; }
+.pass-banner button.sm { min-height: 28px; padding: 0 10px; }
+
+/* Narrow windows: give the board more of the width. */
+@media (max-width: 1280px) {
+  .game { grid-template-columns: 1fr 260px; }
+  .actions .pass { min-width: 120px; }
+  .pass-group kbd, .pass-banner kbd { display: none; }
+  .feed-tabs .tab { white-space: nowrap; padding: 0 8px; }
+}

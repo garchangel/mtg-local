@@ -36,6 +36,14 @@ export interface PhaseAdapterOptions {
 
 type Logs = { logs: { seat: number | null; text: string }[]; rolls?: DieRoll[] };
 
+/** Where a decision happens, for the rules that skip model calls. `phase` is the engine's name (End, PreCombatMain, ...). */
+export interface DecisionContext {
+  ownTurn: boolean;
+  stack: number;
+  phase: string;
+  turn: number;
+}
+
 interface Preview {
   ok: boolean;
   kind: string;
@@ -43,6 +51,7 @@ interface Preview {
   heuristicId: string | null;
   heuristicLabel: string;
   situation: string;
+  context: DecisionContext;
 }
 
 class Rpc {
@@ -89,13 +98,21 @@ function decisionKind(kind: string): DecisionKind | null {
 }
 
 /** Decides whether a decision is worth an LLM call. Pure; exported for tests. */
-export function worthAsking(kind: string, options: ActionOption[]): boolean {
+export function worthAsking(kind: string, options: ActionOption[], ctx?: DecisionContext): boolean {
   if (options.length < 2 || !decisionKind(kind)) return false;
   if (kind === "Priority") {
     // Only when there is a real spell or ability choice, not just land drops.
-    return options.some((o) => o.kind === "CastSpell" || o.kind === "ActivateAbility");
+    if (!options.some((o) => o.kind === "CastSpell" || o.kind === "ActivateAbility")) return false;
+    // An opponent's turn with nothing on the stack: an instant here is rarely right except in the
+    // end step (CR 513), the classic window. Responses (stack not empty) are still asked.
+    if (ctx && !ctx.ownTurn && ctx.stack === 0 && ctx.phase !== "End") return false;
   }
   return true;
+}
+
+/** Same seat, same step, same stack and the same options: the model already answered this one. */
+export function decisionKey(ctx: DecisionContext, options: ActionOption[]): string {
+  return `${ctx.turn}|${ctx.phase}|${ctx.stack}|${options.map((o) => o.label).sort().join("\n")}`;
 }
 
 /** Trims options to a prompt-sized list that always contains the heuristic pick. */
@@ -117,6 +134,8 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
   const rpc = new Rpc(worker);
   await rpc.ready;
   let personas: (string | undefined)[] = [];
+  // Per seat: the last question asked and the label the model picked, to answer repeats without a call.
+  const answered = new Map<number, { key: string; label: string }>();
   let skills: (string | undefined)[] = [];
 
   const emit = (r: Logs) => {
@@ -166,6 +185,10 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
       emit(await rpc.call<Logs>("declareBlocks", seat, revision, blocks));
     },
 
+    async setPassing(seat, req) {
+      emit(await rpc.call<Logs>("setPassing", seat, req));
+    },
+
     async chooseStartingPlayer(seat) {
       const r = await rpc.call<Logs & { ok: boolean }>("startWith", seat);
       emit(r);
@@ -189,9 +212,14 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
       const kind = decisionKind(pre.kind);
       const brain = opts.brainFor(seat);
       const persona = personas[seat] ?? "Balanced.";
-      if (kind && worthAsking(pre.kind, pre.options) && !brain) {
+      const key = decisionKey(pre.context, pre.options);
+      const repeat = answered.get(seat)?.key === key ? pre.options.find((o) => o.label === answered.get(seat)!.label) : undefined;
+      if (kind && worthAsking(pre.kind, pre.options, pre.context) && !brain) {
         opts.onEngineMove?.(seat, persona, pre.situation, pre.heuristicLabel);
-      } else if (kind && brain && brain.askOn.includes(kind) && worthAsking(pre.kind, pre.options)) {
+      } else if (repeat && brain) {
+        // A repeat of a question the model just answered (the step came round again unchanged).
+        if (repeat.id !== pre.heuristicId) choice = repeat.id;
+      } else if (kind && brain && brain.askOn.includes(kind) && worthAsking(pre.kind, pre.options, pre.context)) {
         const options = pickOptions(pre.options, pre.heuristicId);
         const d = await brain.advisor.decide({
           seat,
@@ -203,6 +231,7 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
         });
         if (d.source === "llm") {
           const label = options.find((o) => o.id === d.choice)?.label ?? d.choice;
+          answered.set(seat, { key, label });
           const overrode = d.choice !== pre.heuristicId;
           opts.onAdvice?.(seat, "llm", overrode);
           opts.onLog(seat, `${brain.label} ${overrode ? "overrides" : "agrees"}: ${label}. ${d.reason}`, "llm");

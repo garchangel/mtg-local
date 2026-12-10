@@ -4,6 +4,7 @@ import { isValidDecision, type Decision, type DecisionRequest, type LlmAdvisor }
 import { createCliAdvisor } from "./claude-cli.ts";
 import { createApiAdvisor } from "./anthropic-api.ts";
 import { createOllamaAdvisor } from "./ollama.ts";
+import { createOpenAiAdvisor, OPENAI_BASE_URL } from "./openai-compat.ts";
 import type { BrainSpec } from "./config.ts";
 
 export * from "./advisor.ts";
@@ -20,6 +21,7 @@ export interface AdvisorConfig {
 export function createAdvisor(b: BrainSpec): LlmAdvisor | null {
   if (b.backend === "off") return null;
   if (b.backend === "ollama") return createOllamaAdvisor(b.prompts, b.model, b.options);
+  if (b.backend === "openai") return createOpenAiAdvisor(b.prompts, b.baseUrl ?? OPENAI_BASE_URL, b.model, b.options);
   return b.backend === "api" ? createApiAdvisor(b.prompts, b.model) : createCliAdvisor(b.prompts, b.model);
 }
 

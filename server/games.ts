@@ -5,11 +5,11 @@ import type { DatabaseSync } from "node:sqlite";
 import type { WebSocket, WebSocketServer } from "ws";
 import type { CardLookup } from "./cards/types.ts";
 import { getDeck } from "./decks/repo.ts";
-import type { DieRoll, EngineAdapter, GameView, LogEntry, OpeningRoll, SeatConfig } from "./engine/adapter.ts";
+import type { DieRoll, EngineAdapter, GameView, LogEntry, OpeningRoll, PassingRequest, SeatConfig } from "./engine/adapter.ts";
 import { tokenArtResolver } from "./cards/tokens.ts";
 import { rollForFirst } from "./opening-roll.ts";
 import { createPhaseAdapter } from "./engine/phase.ts";
-import { advisorFor, loadAiConfig, type AiConfig, type BrainSpec, type TalkSpec } from "./ai/index.ts";
+import { advisorFor, isLocalBackend, loadAiConfig, type AiConfig, type BrainSpec, type TalkSpec } from "./ai/index.ts";
 import { ollamaTalk, warmOllama } from "./ai/ollama.ts";
 import { brainProblems, usableDefault } from "./ai/availability.ts";
 import type { SeatBrain } from "./engine/phase.ts";
@@ -136,12 +136,12 @@ export async function createGame(
   const brains = specs.map((b): SeatBrain | null => {
     if (!b || b.backend === "off") return null;
     const make = (): SeatBrain => ({ label: b.label, advisor: advisorFor(b), askOn: b.askOn });
-    if (b.backend === "ollama") return make();
+    if (isLocalBackend(b.backend)) return make();
     if (!shared.has(b.id)) shared.set(b.id, make());
     return shared.get(b.id)!;
   });
-  // Ollama answers one request at a time, so table talk would make a local-model seat wait.
-  const localSeat = specs.some((b) => b?.backend === "ollama");
+  // Local servers answer one request at a time, so table talk would make a local-model seat wait.
+  const localSeat = specs.some((b) => isLocalBackend(b?.backend));
   const talk = { ...cfg.tableTalk, enabled: cfg.tableTalk.enabled && !localSeat };
   const talks = talk.enabled && specs.some((b) => b?.backend === "off");
   for (const m of new Set([...specs.filter((b) => b?.backend === "ollama").map((b) => b!.model), ...(talks ? [cfg.tableTalk.model] : [])])) warmOllama(m);
@@ -324,6 +324,29 @@ async function drive(s: Session): Promise<void> {
   }
 }
 
+const PHASES = new Set(["Upkeep", "Draw", "PreCombatMain", "BeginCombat", "DeclareAttackers", "DeclareBlockers", "CombatDamage", "EndCombat", "PostCombatMain", "End"]);
+const SCOPES = new Set(["AllTurns", "OwnTurn", "OpponentsTurns"]);
+const MODES = new Set(["Standard", "SkipLowUseWindows", "AutoPass", "FullControl"]);
+
+/** Validates a passing request from a client; rebuilds it so no extra fields reach the engine. */
+export function checkPassing(req: unknown): PassingRequest {
+  const r = (req ?? {}) as Record<string, unknown>;
+  switch (r.type) {
+    case "pass-turn": case "pass-to-my-turn": case "resolve": case "cancel":
+      return { type: r.type };
+    case "mode":
+      if (typeof r.mode === "string" && MODES.has(r.mode)) return { type: "mode", mode: r.mode as never };
+      break;
+    case "stops": {
+      const list = Array.isArray(r.stops) ? r.stops as Record<string, unknown>[] : null;
+      if (list && list.length <= 30 && list.every((x) => PHASES.has(String(x?.phase)) && SCOPES.has(String(x?.scope)))) {
+        return { type: "stops", stops: list.map((x) => ({ phase: String(x.phase), scope: x.scope as never })) };
+      }
+    }
+  }
+  throw new Error("malformed passing request");
+}
+
 export function attachGameSockets(wss: WebSocketServer): void {
   wss.on("connection", (ws) => {
     let session: Session | undefined;
@@ -333,7 +356,8 @@ export function attachGameSockets(wss: WebSocketServer): void {
           | { type: "join"; gameId: string; seat: number | null }
           | { type: "action"; actionId: string }
           | { type: "attack"; revision: number; attacks: [number, number][] }
-          | { type: "block"; revision: number; blocks: [number, number][] };
+          | { type: "block"; revision: number; blocks: [number, number][] }
+          | { type: "passing"; req: PassingRequest };
         if (msg.type === "join") {
           session = sessions.get(msg.gameId);
           if (!session) throw new Error("game not found");
@@ -360,6 +384,13 @@ export function attachGameSockets(wss: WebSocketServer): void {
           }
           if (msg.type === "attack") await session.adapter.declareAttacks(seat, msg.revision, pairs);
           else await session.adapter.declareBlocks(seat, msg.revision, pairs);
+          await broadcast(session);
+          void drive(session);
+        } else if (msg.type === "passing") {
+          if (!session) throw new Error("join a game first");
+          const seat = session.clients.get(ws);
+          if (seat === null || seat === undefined) throw new Error("spectators can't act");
+          await session.adapter.setPassing(seat, checkPassing(msg.req));
           await broadcast(session);
           void drive(session);
         }

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GameAdvisor, type AdvisorConfig, type DecisionRequest, type LlmAdvisor } from "./index.ts";
-import { pickOptions, worthAsking } from "../engine/phase.ts";
+import { decisionKey, pickOptions, worthAsking } from "../engine/phase.ts";
 import type { ActionOption } from "../engine/adapter.ts";
 
 const cfg: AdvisorConfig = { timeoutMs: 50, maxCallsPerGame: 2 };
@@ -67,6 +67,24 @@ test("worthAsking skips priority decisions with only land drops", () => {
   assert.equal(worthAsking("Priority", [opt(0, "PassPriority"), opt(1, "PlayLand")]), false);
   assert.equal(worthAsking("Priority", [opt(0, "PassPriority"), opt(1, "CastSpell")]), true);
   assert.equal(worthAsking("DeclareAttackers", [opt(0, "DeclareAttackers")]), false);
+});
+
+test("worthAsking skips instant-speed windows on an opponent's turn unless there is something to answer", () => {
+  const cast = [opt(0, "PassPriority"), opt(1, "CastSpell")];
+  const ctx = { ownTurn: false, stack: 0, phase: "Upkeep", turn: 5 };
+  assert.equal(worthAsking("Priority", cast, ctx), false);
+  assert.equal(worthAsking("Priority", cast, { ...ctx, phase: "End" }), true);
+  assert.equal(worthAsking("Priority", cast, { ...ctx, stack: 1 }), true);
+  assert.equal(worthAsking("Priority", cast, { ...ctx, ownTurn: true }), true);
+  // Blocks on an opponent's turn are always worth asking.
+  assert.equal(worthAsking("DeclareBlockers", [opt(0, "DeclareBlockers"), opt(1, "DeclareBlockers")], ctx), true);
+});
+
+test("decisionKey ignores option order but not the step", () => {
+  const ctx = { ownTurn: true, stack: 0, phase: "PreCombatMain", turn: 3 };
+  const a = [opt(0, "PassPriority"), opt(1, "CastSpell")];
+  assert.equal(decisionKey(ctx, a), decisionKey(ctx, [...a].reverse()));
+  assert.notEqual(decisionKey(ctx, a), decisionKey({ ...ctx, phase: "PostCombatMain" }, a));
 });
 
 test("independent mode hides the engine's pick from the model but still falls back to it", async () => {

@@ -5,7 +5,7 @@
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { parentPort, workerData } from "node:worker_threads";
-import type { ActionOption, AttackChoice, BlockChoice, CardView, GameView, PlayerView, StackItem, Zone, DieRoll } from "./adapter.ts";
+import type { ActionOption, AttackChoice, BlockChoice, CardView, GameView, PassingView, PlayerView, StackItem, Zone, DieRoll } from "./adapter.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
@@ -268,6 +268,7 @@ function view(viewer: number | null): GameView {
     stack,
     waiting: { seat, kind: wf.type, prompt: promptFor(st, wf), sourceId: decisionSource(wf), attack: viewer !== null && seat === viewer ? attackChoice(st, wf, derived) : undefined,
       block: viewer !== null && seat === viewer ? blockChoice(wf, derived) : undefined },
+    ...(viewer !== null ? { passing: passingView(st, viewer) } : {}),
     over: wf.type === "GameOver",
     winner: wf.type === "GameOver" ? (wf.data?.winner ?? null) : null,
   };
@@ -530,6 +531,7 @@ function aiPreview(seat: number, difficulty: string): Any {
     heuristicId: idx >= 0 && legalCache ? actionId(legalCache.revision, idx) : null,
     heuristicLabel: describe(st, p.action).label,
     situation: situation(st, seat),
+    context: { ownTurn: st.active_player === seat, stack: st.stack?.length ?? 0, phase: String(st.phase), turn: st.turn_number },
   };
 }
 
@@ -610,7 +612,45 @@ function startWith(starter: number): Any {
   return { ...outcome(r), ok: true };
 }
 
-const methods: Record<string, (...args: Any[]) => unknown> = { newGame, view, legal, submit, declareAttacks, declareBlocks, aiPreview, aiAct, startWith };
+/** Priority-passing preferences (CR 117.4 auto-pass, phase stops). Not in the legal list; the engine checks the actor. */
+function setPassing(seat: number, req: Any) {
+  const action = passingAction(req);
+  legalCache = null;
+  const r = w.submit_action(seat, action);
+  const err = rejected(r);
+  if (err) throw new Error(`engine rejected ${req.type}: ${err}`);
+  return { ...outcome(r) };
+}
+
+function passingAction(req: Any): Any {
+  switch (req.type) {
+    case "pass-turn":
+    case "pass-to-my-turn":
+      return { type: "SetAutoPass", data: { mode: { type: "UntilTurnBoundary", until: req.type === "pass-turn" ? "EndOfCurrentTurn" : "MyNextTurnStart", first_pass: "Unconditional" } } };
+    case "resolve": return { type: "SetAutoPass", data: { mode: { type: "UntilStackEmpty" } } };
+    case "cancel": return { type: "CancelAutoPass" };
+    case "stops": return { type: "SetPhaseStops", data: { stops: req.stops } };
+    case "mode": return { type: "SetPriorityPassingMode", data: { mode: req.mode } };
+    default: throw new Error("unknown passing request");
+  }
+}
+
+/** The viewer's live auto-pass session, stops and mode, from engine state. */
+function passingView(st: Any, seat: number): PassingView {
+  const ap = mapGet(st.auto_pass, seat);
+  const until = !ap ? null : ap.type === "UntilStackEmpty" ? "stack" : ap.data?.until === "MyNextTurnStart" || ap.until === "MyNextTurnStart" ? "my-turn" : "end-of-turn";
+  const stops = (mapGet(st.phase_stops, seat) ?? []).map((x: Any) => (typeof x === "string" ? { phase: x, scope: "AllTurns" } : x));
+  return { until, stops, mode: mapGet(st.priority_passing_modes, seat) ?? "Standard" };
+}
+
+/** Engine HashMaps serialize as objects keyed by id, or as [key, value] pairs. */
+function mapGet(m: Any, key: number): Any {
+  if (!m) return undefined;
+  if (Array.isArray(m)) return m.find((e: Any) => e[0] === key)?.[1];
+  return m[String(key)];
+}
+
+const methods: Record<string, (...args: Any[]) => unknown> = { newGame, view, legal, submit, declareAttacks, declareBlocks, setPassing, aiPreview, aiAct, startWith };
 
 parentPort!.on("message", (msg: { id: number; method: string; args: Any[] }) => {
   try {

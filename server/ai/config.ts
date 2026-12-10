@@ -6,8 +6,13 @@ import { fileURLToPath } from "node:url";
 
 export const AI_CONFIG_DIR = resolve(process.env.AI_CONFIG_DIR ?? join(dirname(fileURLToPath(import.meta.url)), "..", "..", "config", "ai"));
 
-export type Backend = "cli" | "api" | "ollama" | "off";
-const BACKENDS: Backend[] = ["cli", "api", "ollama", "off"];
+export type Backend = "cli" | "api" | "ollama" | "openai" | "off";
+const BACKENDS: Backend[] = ["cli", "api", "ollama", "openai", "off"];
+
+/** Backends running on this machine: one request at a time, so each seat gets its own advisor. */
+export function isLocalBackend(b: Backend | undefined): boolean {
+  return b === "ollama" || b === "openai";
+}
 
 /** Prompt templates; `{{name}}` placeholders are filled per call. */
 export interface Prompts {
@@ -21,6 +26,8 @@ export interface BrainSpec {
   description: string;
   backend: Backend;
   model?: string;
+  /** openai backend: server URL, e.g. http://127.0.0.1:1234/v1. Defaults to OPENAI_BASE_URL. */
+  baseUrl?: string;
   showEngineChoice: boolean;
   timeoutMs: number;
   maxCallsPerGame: number;
@@ -104,6 +111,7 @@ export function loadAiConfig(env = process.env): AiConfig {
       description: String(v.description ?? v.label ?? id),
       backend: b,
       ...(typeof v.model === "string" ? { model: v.model } : {}),
+      ...(typeof v.baseUrl === "string" ? { baseUrl: v.baseUrl.replace(/\/$/, "") } : {}),
       showEngineChoice: v.showEngineChoice !== false,
       timeoutMs: Number(v.timeoutMs ?? 15000),
       maxCallsPerGame: Number(v.maxCallsPerGame ?? 120),

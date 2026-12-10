@@ -26,6 +26,7 @@ Unofficial fan project; personal use. Card data/images from Scryfall.
 - `npm run fetch:scryfall [oracle_cards|default_cards]` then `npm run import:cards` load card data into data/app.sqlite (setup defaults to oracle_cards)
 - `npm run build:engine` clone/build phase.rs (commit in engine.version) to engine/build; see docs/engine-phase.md
 - `bash scripts/package-engine.sh` then `gh release create engine-<commit>`: publish the prebuilt engine
+- `bash scripts/release.sh X.Y.Z`: tag and publish an app release (needs a CHANGELOG.md section naming the engine build)
 - `node --stack-size=60000 --import tsx scripts/spike-run.mts [seed] [difficulty]` all-AI engine smoke test
 
 ## Layout
@@ -33,16 +34,16 @@ Unofficial fan project; personal use. Card data/images from Scryfall.
 - src/: Pixi board (render/), DOM menus (ui/), API + socket (net/)
 
 ## AI opponents
-phase.rs heuristic AI plays every seat. Per seat: brain (engine | engine + Haiku | local Qwen via Ollama),
+phase.rs heuristic AI plays every seat. Per seat: brain (engine | engine + Haiku | local Qwen via Ollama | any OpenAI-compatible local server),
 style, skill. Brains, prompts and inference settings live in config/ai/ (brains.json + prompts/*.md),
 never hardcoded in server/ai. Models only pick among the engine's legal options; failures fall back to the engine.
-Env: AI_DEFAULT_BRAIN, LLM_BACKEND=off, TABLE_TALK=off, OLLAMA_HOST, AI_CONFIG_DIR, AI_DIFFICULTY (Medium),
+Env: AI_DEFAULT_BRAIN, LLM_BACKEND=off, TABLE_TALK=off, OLLAMA_HOST, OPENAI_BASE_URL, OPENAI_API_KEY, AI_CONFIG_DIR, AI_DIFFICULTY (Medium),
 AI_STEP_MS (250), GAME_IDLE_MS (600000), ALLOWED_ORIGINS. Findings: docs/llm-local.md.
 
 ## Current step
-Sharing, invite-only (docs/sharing-plan.md). Phase 1 done; local AI overrides and CI engine tests done.
-Remaining: adapter contract doc, OpenAI-compatible local backend, version tags.
-Staged: pass by turn / phase stops (docs/priority-plan.md).
+Sharing, invite-only (docs/sharing-plan.md): phases 1 and 2 done; phase 3 only if asked.
+Done: pass by turn / phase stops (docs/priority-plan.md), optional sound cues (src/ui/sound.ts).
+Engine contract for other rules engines: docs/engine-adapter.md.
 
 ## Style
 Direct, no filler. TypeScript strict. Small modules. No emoji or em dashes in docs or comments.
