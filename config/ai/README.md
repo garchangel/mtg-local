@@ -14,6 +14,7 @@ when a game starts, so edits apply to the next game without a restart.
   - `defaultBrain`: used when a game is created without a brain for a seat (`AI_DEFAULT_BRAIN` overrides it).
   - `styles`: the "Style" menu; `persona` is the text the model sees.
   - `tableTalk`: in-character lines for engine-only seats, written in the background by a local model.
+    It is skipped in games with an `ollama` brain seat, since Ollama answers one request at a time.
 - `prompts/*.md`: prompt templates. `{{name}}` is replaced with a value:
   - advisor user prompt: `persona`, `seat`, `kind`, `situation`, `options`, `engineChoice` (empty when hidden).
   - table talk user prompt: `persona`, `situation`, `move`.

@@ -13,6 +13,11 @@ import { advisorFor, loadAiConfig, type AiConfig, type BrainSpec, type TalkSpec 
 import { ollamaTalk, warmOllama } from "./ai/ollama.ts";
 import type { SeatBrain } from "./engine/phase.ts";
 
+/** Config lookup by a name from a request; ignores inherited keys like "constructor". */
+function own<T>(table: Record<string, T>, key: string | undefined): T | undefined {
+  return key !== undefined && Object.hasOwn(table, key) ? table[key] : undefined;
+}
+
 export const SKILLS = ["VeryEasy", "Easy", "Medium", "Hard", "VeryHard", "CEDH"];
 
 /** Per AI seat settings from the new-game screen; anything missing falls back to config/ai/brains.json. */
@@ -51,6 +56,8 @@ interface Session {
   lastTalk: number[];
   clients: Map<WebSocket, number | null>;
   log: LogEntry[];
+  /** Next log sequence number; the log is trimmed, so its length can't be used. */
+  nextSeq: number;
   opening: OpeningRoll;
   tokens: ReturnType<typeof tokenArtResolver>;
   /** Set when card effects rolled dice, so the AI pauses long enough for the animation. */
@@ -61,15 +68,6 @@ interface Session {
 }
 
 const sessions = new Map<string, Session>();
-
-export function listGames() {
-  return [...sessions.values()].map((s) => ({
-    id: s.id,
-    status: s.status,
-    seats: s.seats.map((x) => ({ name: x.name, deckName: x.deckName, controller: x.controller })),
-    llmCalls: [...new Set(s.brains.filter(Boolean).map((b) => b!.advisor))].reduce((n, a) => n + a.callsUsed, 0),
-  }));
-}
 
 function seatFromDeck(db: DatabaseSync, lookup: CardLookup, deckId: number, i: number, human: boolean, styles: AiConfig["styles"], ai: SeatAi = {}): SeatConfig {
   const deck = getDeck(db, deckId);
@@ -92,7 +90,7 @@ function seatFromDeck(db: DatabaseSync, lookup: CardLookup, deckId: number, i: n
     mainDeck,
     printings,
     controller: human ? "human" : "ai",
-    persona: human ? undefined : (styles[ai.style ?? ""] ?? Object.values(styles)[i % Math.max(1, Object.keys(styles).length)])?.persona,
+    persona: human ? undefined : (own(styles, ai.style) ?? Object.values(styles)[i % Math.max(1, Object.keys(styles).length)])?.persona,
     ...(!human && ai.skill && SKILLS.includes(ai.skill) ? { difficulty: ai.skill } : {}),
   };
 }
@@ -111,7 +109,7 @@ export async function createGame(
   const seats = body.deckIds.map((id, i) => seatFromDeck(db, lookup, Number(id), i, i === humanSeat, cfg.styles, aiCfg(i)));
   const id = randomUUID();
   const specs = seats.map((x, i): BrainSpec | null =>
-    x.controller === "human" ? null : cfg.brains[aiCfg(i).brain ?? ""] ?? cfg.brains[cfg.defaultBrain] ?? null);
+    x.controller === "human" ? null : own(cfg.brains, aiCfg(i).brain) ?? own(cfg.brains, cfg.defaultBrain) ?? null);
   // Seats on a hosted model share one advisor (and its call budget); local models get one each.
   const shared = new Map<string, SeatBrain>();
   const brains = specs.map((b): SeatBrain | null => {
@@ -121,7 +119,10 @@ export async function createGame(
     if (!shared.has(b.id)) shared.set(b.id, make());
     return shared.get(b.id)!;
   });
-  const talks = cfg.tableTalk.enabled && specs.some((b) => b?.backend === "off");
+  // Ollama answers one request at a time, so table talk would make a local-model seat wait.
+  const localSeat = specs.some((b) => b?.backend === "ollama");
+  const talk = { ...cfg.tableTalk, enabled: cfg.tableTalk.enabled && !localSeat };
+  const talks = talk.enabled && specs.some((b) => b?.backend === "off");
   for (const m of new Set([...specs.filter((b) => b?.backend === "ollama").map((b) => b!.model), ...(talks ? [cfg.tableTalk.model] : [])])) warmOllama(m);
   const session: Session = {
     id,
@@ -129,11 +130,12 @@ export async function createGame(
     adapter: undefined as unknown as EngineAdapter,
     brains,
     brainNames: specs.map((b) => b?.label ?? "you"),
-    talk: cfg.tableTalk,
+    talk,
     advice: seats.map(() => ({ asked: 0, llm: 0, overrides: 0 })),
     lastTalk: seats.map(() => 0),
     clients: new Map(),
     log: [],
+    nextSeq: 0,
     opening: rollForFirst(seats.map((_, i) => i)),
     tokens: tokenArtResolver(db),
     rolled: false,
@@ -198,13 +200,11 @@ function maybeEnd(s: Session): void {
   clearTimeout(s.idleTimer);
   if (s.clients.size > 0) return;
   const done = s.status === "over" || s.status === "error";
-  // A game with no human seat keeps playing out; it ends when it finishes.
-  if (!done && s.driving) return;
   s.idleTimer = setTimeout(() => void endSession(s), done ? 0 : IDLE_MS);
 }
 
 function addLog(s: Session, seat: number | null, text: string, source: LogEntry["source"]): void {
-  const entry: LogEntry = { seq: s.log.length, seat, text, source };
+  const entry: LogEntry = { seq: s.nextSeq++, seat, text, source };
   s.log.push(entry);
   if (source !== "engine") console.log(`[game ${s.id.slice(0, 8)}] ${seat === null ? "" : `${s.seats[seat]?.name}: `}${text}`);
   if (s.log.length > 2000) s.log.splice(0, s.log.length - 2000);
@@ -272,6 +272,8 @@ async function drive(s: Session): Promise<void> {
         s.status = "waiting-human";
         break;
       }
+      // Nobody watching: pause instead of spending model calls. Joining resumes the game.
+      if (s.clients.size === 0) break;
       if (unseen || s.rolled) {
         // Dice animations take about two seconds; let them finish before the next AI move.
         const pause = s.rolled ? Math.max(AI_STEP_MS, 2200) : AI_STEP_MS;
@@ -316,6 +318,7 @@ export function attachGameSockets(wss: WebSocketServer): void {
           session.clients.set(ws, seat);
           clearTimeout(session.idleTimer);
           await sendState(session, ws, seat);
+          void drive(session);
         } else if (msg.type === "action") {
           if (!session) throw new Error("join a game first");
           const seat = session.clients.get(ws);

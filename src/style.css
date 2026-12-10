@@ -161,7 +161,7 @@ label.field { display: block; margin: 0 0 14px; font-size: 13px; font-weight: 60
 /* New game seats */
 .seats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
 @media (max-width: 1000px) { .seats { grid-template-columns: repeat(2, 1fr); } }
-.seat-card { padding: 14px; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--border); display: grid; gap: 10px; }
+.seat-card { padding: 14px; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--border); display: grid; gap: 10px; align-content: start; }
 .seat-card.you { border-color: rgba(245, 158, 11, 0.55); box-shadow: 0 0 0 1px rgba(245,158,11,.25), var(--shadow); }
 .seat-card .who { display: flex; align-items: center; gap: 8px; font-family: var(--font-display); font-weight: 700; }
 .seat-card .who .dot { width: 10px; height: 10px; border-radius: 50%; }

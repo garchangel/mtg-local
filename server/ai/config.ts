@@ -91,7 +91,7 @@ export function loadAiConfig(env = process.env): AiConfig {
   const talkOn = t.enabled !== false && env.TABLE_TALK !== "off";
   const defaultBrain = env.LLM_BACKEND === "off" ? "engine" : String(env.AI_DEFAULT_BRAIN ?? raw.defaultBrain ?? "engine");
   return {
-    defaultBrain: brains[defaultBrain] ? defaultBrain : Object.keys(brains)[0] ?? "engine",
+    defaultBrain: Object.hasOwn(brains, defaultBrain) ? defaultBrain : Object.keys(brains)[0] ?? "engine",
     brains,
     styles: (raw.styles ?? {}) as AiConfig["styles"],
     tableTalk: {
