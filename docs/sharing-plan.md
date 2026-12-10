@@ -13,8 +13,8 @@ Goal: invited people can clone the repo and play on their own machine with one s
 
 | # | Item | Status |
 |---|---|---|
-| 1 | Prebuilt engine: `scripts/package-engine.sh` makes a ~60 MB archive with phase.rs's licence files; setup downloads release `engine-<commit>` with `gh` and checks its SHA-256; source build is the fallback | done, release not published yet |
-| 2 | Smaller card data: `oracle_cards` by default, delete the raw download after import | open; needs an image fallback for precon printings missing from oracle_cards |
+| 1 | Prebuilt engine: `scripts/package-engine.sh` makes a ~60 MB archive with phase.rs's licence files; setup downloads release `engine-<commit>` with `gh` and checks its SHA-256; source build is the fallback | done, release `engine-6d2b1e7` published |
+| 2 | Smaller card data: `oracle_cards` by default (26 MB download, ~230 MB database instead of 81 MB and ~750 MB), raw download deleted after import; stored printings missing from the data fall back to the card's default art; `CARD_DATA=default_cards` keeps every printing | done |
 | 3 | AI brains auto-detect: `claude` on PATH, Ollama model pulled; missing ones are disabled in the menu with a reason, and the default falls back to one that works | done |
 | 4 | Windows: WSL only | done (README) |
 | 5 | `npm start`: builds the client and serves it from the API server on one port, no file watching | done |
@@ -24,10 +24,11 @@ Goal: invited people can clone the repo and play on their own machine with one s
 ## Phase 2: reuse and modularity
 
 8. Local AI overrides: a git-ignored `config/ai/brains.local.json` merged over the shipped config, so prompt
-   tuning survives `git pull`.
+   tuning survives `git pull`. Done.
 9. Generic OpenAI-compatible local backend (LM Studio, llama.cpp) next to `server/ai/ollama.ts`.
 10. Document the engine adapter contract (`server/engine/adapter.ts`) so another rules engine can plug in.
-11. CI downloads the released engine and runs the engine integration tests (`ENGINE_DIR` override).
+11. CI downloads the released engine and runs the engine integration tests; `REQUIRE_ENGINE` fails instead
+    of skipping. Done.
 12. Version tags and a short changelog; release notes name the engine build.
 
 ## Phase 3: optional

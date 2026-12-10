@@ -9,6 +9,8 @@ import type { SeatConfig } from "./adapter.ts";
 import { GameAdvisor, type DecisionRequest } from "../ai/index.ts";
 
 const built = existsSync(join(ENGINE_DIR, "build", "engine_wasm.js"));
+// CI sets REQUIRE_ENGINE so a missing engine fails instead of skipping quietly.
+if (process.env.REQUIRE_ENGINE && !built) throw new Error(`REQUIRE_ENGINE set but no engine in ${ENGINE_DIR}`);
 
 const seat = (name: string, commander: string, land: string): SeatConfig => ({
   name,

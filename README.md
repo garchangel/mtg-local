@@ -17,7 +17,7 @@ decks. Free, local, and unofficial.
 | Node.js 22.13 or newer | server, client, built-in `node:sqlite` |
 | git, curl | repository and card-data download |
 | [GitHub CLI](https://cli.github.com), signed in (`gh auth login`) | downloads the prebuilt rules engine (about 60 MB) from this invite-only repo |
-| ~2 GB free disk | card data (~1.4 GB) plus the engine |
+| ~1 GB free disk | card database (~230 MB), engine (~400 MB), image cache |
 
 It runs on macOS and Linux. On Windows, use WSL.
 
@@ -44,6 +44,10 @@ npm start                      # then open http://127.0.0.1:5174
 The first `npm run setup` takes a few minutes, mostly the card data download and import. Rerunning it skips
 steps that are already done. `npm run setup -- --check` checks the prerequisites only. To update later:
 `git pull && npm run setup`.
+
+Card data defaults to Scryfall's `oracle_cards` (one printing per card). For the exact printing art of precons
+and pasted set codes, use every printing instead: `CARD_DATA=default_cards REFRESH=1 npm run setup`
+(81 MB download, ~750 MB database).
 
 In the app:
 
@@ -79,7 +83,8 @@ Everything about how AI seats think lives in `config/ai/` (see `config/ai/README
 - `prompts/*.md`: the system and user prompt templates, with `{{placeholders}}`.
 
 Edits apply to the next game without restarting the server. Add a brain by adding an entry; it shows up
-in the menu.
+in the menu. Keep your own changes in `config/ai/brains.local.json` and `config/ai/prompts/local/`: they are
+git-ignored and merged over the shipped files, so updates never conflict with them.
 
 ### Local model setup (optional)
 
@@ -120,7 +125,7 @@ Example: `LLM_BACKEND=off npm run dev:all`.
 | `npm run typecheck` | TypeScript checks for client and server |
 | `npm test` | unit tests; the engine integration test runs once the engine is built |
 | `npm run build` | production build of the client into `dist/` |
-| `npm run fetch:scryfall` / `npm run import:cards` | refresh card data (`REFRESH=1 npm run setup` does both) |
+| `npm run fetch:scryfall` / `npm run import:cards` | refresh card data (`REFRESH=1 npm run setup` does both; `CARD_DATA=default_cards` for every printing) |
 | `npm run build:engine` | clone and build phase.rs at the commit in `engine.version` (`PHASE_COMMIT` to override) |
 | `bash scripts/package-engine.sh` | package the local engine build for a GitHub Release (maintainers) |
 | `node --stack-size=60000 --import tsx scripts/spike-run.mts [seed]` | headless all-AI game, an engine smoke test |

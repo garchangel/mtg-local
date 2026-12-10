@@ -1,6 +1,6 @@
 // Loads config/ai/brains.json and its prompt templates. Read fresh for each new game,
 // so edits apply to the next game without a server restart. See config/ai/README.md.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -67,8 +67,33 @@ function backend(v: unknown, where: string): Backend {
   return v as Backend;
 }
 
+/**
+ * Your own settings in brains.local.json (git-ignored) win over brains.json, entry by entry:
+ * a brain, style or tableTalk field you set replaces the shipped one; the rest is kept.
+ */
+export function mergeConfig(base: Raw, local: Raw): Raw {
+  const out: Raw = { ...base, ...local };
+  for (const k of ["brains", "styles"]) {
+    const b = (base[k] ?? {}) as Record<string, Raw>;
+    const l = (local[k] ?? {}) as Record<string, Raw>;
+    out[k] = Object.fromEntries([...new Set([...Object.keys(b), ...Object.keys(l)])].map((id) => [id, { ...b[id], ...l[id] }]));
+  }
+  out.tableTalk = { ...(base.tableTalk as Raw), ...(local.tableTalk as Raw) };
+  return out;
+}
+
+function readJson(file: string): Raw {
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as Raw;
+  } catch (e) {
+    throw new Error(`${file}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
 export function loadAiConfig(env = process.env): AiConfig {
-  const raw = JSON.parse(readFileSync(join(AI_CONFIG_DIR, "brains.json"), "utf8")) as Raw;
+  const localFile = join(AI_CONFIG_DIR, "brains.local.json");
+  const shipped = readJson(join(AI_CONFIG_DIR, "brains.json"));
+  const raw = existsSync(localFile) ? mergeConfig(shipped, readJson(localFile)) : shipped;
   const brains: Record<string, BrainSpec> = {};
   for (const [id, v] of Object.entries((raw.brains ?? {}) as Record<string, Raw>)) {
     const where = `brains.${id}`;

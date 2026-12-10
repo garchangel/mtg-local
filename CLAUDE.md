@@ -23,7 +23,7 @@ Unofficial fan project; personal use. Card data/images from Scryfall.
 - `npm run dev:all` start API server (127.0.0.1:5174) and Vite (localhost:5173)
 - `npm run dev` / `npm run dev:server` start either one
 - `npm run typecheck` client + server; `npm test` unit tests (node:test via tsx; engine test skips if not built)
-- `npm run fetch:scryfall [default_cards|oracle_cards]` then `npm run import:cards` load card data into data/app.sqlite
+- `npm run fetch:scryfall [oracle_cards|default_cards]` then `npm run import:cards` load card data into data/app.sqlite (setup defaults to oracle_cards)
 - `npm run build:engine` clone/build phase.rs (commit in engine.version) to engine/build; see docs/engine-phase.md
 - `bash scripts/package-engine.sh` then `gh release create engine-<commit>`: publish the prebuilt engine
 - `node --stack-size=60000 --import tsx scripts/spike-run.mts [seed] [difficulty]` all-AI engine smoke test
@@ -40,8 +40,8 @@ Env: AI_DEFAULT_BRAIN, LLM_BACKEND=off, TABLE_TALK=off, OLLAMA_HOST, AI_CONFIG_D
 AI_STEP_MS (250), GAME_IDLE_MS (600000), ALLOWED_ORIGINS. Findings: docs/llm-local.md.
 
 ## Current step
-Sharing, invite-only (docs/sharing-plan.md). Phase 1 mostly done: prebuilt engine release, brain auto-detect,
-npm start. Next: publish the engine release, slimmer card data, local AI config overrides.
+Sharing, invite-only (docs/sharing-plan.md). Phase 1 done; local AI overrides and CI engine tests done.
+Remaining: adapter contract doc, OpenAI-compatible local backend, version tags.
 
 ## Style
 Direct, no filler. TypeScript strict. Small modules. No emoji or em dashes in docs or comments.

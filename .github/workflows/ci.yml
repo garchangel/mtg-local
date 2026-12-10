@@ -2,6 +2,8 @@ name: CI
 on:
   push:
   pull_request:
+permissions:
+  contents: read
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -16,6 +18,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      # The engine integration test skips itself: CI does not build phase.rs.
+      # Prebuilt engine from this repo's release engine-<engine.version>, so the engine tests run.
+      - run: bash scripts/fetch-engine.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: npm test
+        env:
+          REQUIRE_ENGINE: "1"
       - run: npm run build

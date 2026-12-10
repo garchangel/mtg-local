@@ -1,0 +1,16 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { openDb } from "../db.ts";
+import { getDeck, saveDeck } from "./repo.ts";
+
+test("a stored printing missing from the card data falls back to the card's default", () => {
+  const db = openDb(":memory:");
+  db.prepare("INSERT INTO cards (scryfall_id, oracle_id, name, raw) VALUES (?, ?, ?, '{}')").run("known", "o1", "Sol Ring");
+  // Precons store MTGJSON's exact printing; oracle_cards data may not have it.
+  const id = saveDeck(db, "d", [
+    { oracleId: "o1", name: "Sol Ring", printing: "gone", board: "commander", qty: 1 },
+  ]);
+  const deck = getDeck(db, id)!;
+  assert.equal(deck.cards[0]!.printing, null);
+  assert.deepEqual(deck.commanderImages, ["known"]);
+});

@@ -12,6 +12,10 @@
 # Rules engine checkout and build (recreated by npm run build:engine)
 /engine/
 
+# Your own AI settings and prompts (see config/ai/README.md)
+/config/ai/*.local.json
+/config/ai/prompts/local/
+
 # Local environment and editor state
 .env
 .env.*

@@ -66,7 +66,7 @@ export function toRow(c: ScryfallCard): (string | number | null)[] | null {
 
 async function main(): Promise<void> {
   const arg = process.argv[2];
-  const candidates = arg ? [arg] : ["default_cards", "oracle_cards"];
+  const candidates = arg ? [arg] : ["oracle_cards", "default_cards"];
   const file = candidates.map((t) => join(DATA_DIR, `${t}.jsonl`)).find(existsSync);
   if (!file) throw new Error("No bulk file in data/. Run `npm run fetch:scryfall` first.");
 

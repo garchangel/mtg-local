@@ -19,5 +19,25 @@ when a game starts, so edits apply to the next game without a restart.
   - advisor user prompt: `persona`, `seat`, `kind`, `situation`, `options`, `engineChoice` (empty when hidden).
   - table talk user prompt: `persona`, `situation`, `move`.
 
+## Your own changes
+
+Put them in `brains.local.json` next to `brains.json`, and your own prompt files in `prompts/local/`. Both are
+git-ignored, so `git pull` never conflicts with them. The local file is merged over the shipped one entry by
+entry: set only what you change. Example, a faster local model and a new brain with its own prompt:
+
+```json
+{
+  "defaultBrain": "qwen",
+  "brains": {
+    "qwen": { "model": "qwen3.5:4b" },
+    "haiku-blocks-only": {
+      "label": "Haiku (blocks)", "description": "Engine + Haiku on blocks only", "backend": "cli", "model": "haiku",
+      "askOn": ["block"],
+      "prompts": { "system": "prompts/local/my-system.md", "user": "prompts/advisor-user.md" }
+    }
+  }
+}
+```
+
 The model's answer is always held to a JSON schema of the options actually offered, and an invalid
 or late answer falls back to the engine's move, so a prompt edit can never make a seat play illegally.

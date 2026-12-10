@@ -78,7 +78,7 @@ function summaries(db: DatabaseSync, id?: number): DeckSummary[] {
   const art = new Map<number, { images: string[]; colors: Set<string> }>();
   const cmdRows = db.prepare(
     `SELECT dc.deck_id AS deckId,
-       COALESCE(dc.printing, (SELECT scryfall_id FROM cards WHERE oracle_id = dc.oracle_id
+       COALESCE((SELECT scryfall_id FROM cards WHERE scryfall_id = dc.printing), (SELECT scryfall_id FROM cards WHERE oracle_id = dc.oracle_id
          ORDER BY is_paper DESC, released_at DESC LIMIT 1)) AS img,
        (SELECT color_identity FROM cards WHERE oracle_id = dc.oracle_id LIMIT 1) AS ci
      FROM deck_cards dc WHERE dc.board = 'commander' ${id === undefined ? "" : "AND dc.deck_id = ?"}`,
@@ -104,7 +104,11 @@ export function getDeck(db: DatabaseSync, id: number): Deck | undefined {
   const [summary] = summaries(db, id);
   if (!summary) return undefined;
   const cards = (db.prepare(
-    "SELECT oracle_id, name, printing, board, quantity FROM deck_cards WHERE deck_id = ? ORDER BY board, name",
+    // A stored printing missing from the card data (oracle_cards keeps one per card) reads as null,
+    // so callers fall back to the card's default printing.
+    `SELECT oracle_id, name, board, quantity,
+       (SELECT scryfall_id FROM cards WHERE scryfall_id = deck_cards.printing) AS printing
+     FROM deck_cards WHERE deck_id = ? ORDER BY board, name`,
   ).all(id) as { oracle_id: string; name: string; printing: string | null; board: DeckRow["board"]; quantity: number }[])
     .map((r) => ({ oracleId: r.oracle_id, name: r.name, printing: r.printing, board: r.board, qty: r.quantity }));
   return { ...summary, cards };

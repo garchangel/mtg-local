@@ -48,23 +48,23 @@ echo "[1/4] npm packages"
 [ -d node_modules ] || npm ci
 
 echo
-echo "[2/4] Scryfall card data (about 650 MB download)"
-if [ ! -f data/default_cards.jsonl ] || [ "${REFRESH:-0}" = 1 ]; then
-  npm run fetch:scryfall
-else
-  echo "  data/default_cards.jsonl present; skipping (REFRESH=1 to update)"
-fi
-
-echo
-echo "[3/4] Import cards into data/app.sqlite"
+# oracle_cards: one printing per card (26 MB download, ~230 MB database).
+# CARD_DATA=default_cards keeps every printing for exact precon art (81 MB download, ~750 MB database).
+CARD_DATA="${CARD_DATA:-oracle_cards}"
 cards="$(node -e '
   const { DatabaseSync } = require("node:sqlite");
   try { console.log(new DatabaseSync("data/app.sqlite").prepare("SELECT count(*) n FROM cards").get().n); }
   catch { console.log(0); }' 2>/dev/null || echo 0)"
-if [ "$cards" -lt 1000 ] || [ "${REFRESH:-0}" = 1 ]; then
-  npm run import:cards
+echo "[2/4] Scryfall card data ($CARD_DATA)"
+if [ "$cards" -ge 1000 ] && [ "${REFRESH:-0}" != 1 ]; then
+  echo "  $cards cards already imported; skipping (REFRESH=1 to update)"
 else
-  echo "  $cards cards already imported; skipping (REFRESH=1 to redo)"
+  npm run fetch:scryfall -- "$CARD_DATA"
+  echo
+  echo "[3/4] Import cards into data/app.sqlite"
+  npm run import:cards -- "$CARD_DATA"
+  # The raw download is only needed for the import.
+  rm -f "data/$CARD_DATA.jsonl"
 fi
 
 echo
