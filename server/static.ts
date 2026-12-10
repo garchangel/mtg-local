@@ -20,7 +20,12 @@ const TYPES: Record<string, string> = {
 
 /** Sends a file from dist/; unknown paths get index.html (client-side screens). False when dist/ is missing. */
 export async function serveClient(pathname: string, res: ServerResponse): Promise<boolean> {
-  const rel = normalize(decodeURIComponent(pathname)).replace(/^([/\\])+/, "");
+  let rel: string;
+  try {
+    rel = normalize(decodeURIComponent(pathname)).replace(/^([/\\])+/, "");
+  } catch {
+    return false; // malformed percent-encoding
+  }
   const file = join(CLIENT_DIR, rel);
   if (!file.startsWith(CLIENT_DIR + sep) && file !== CLIENT_DIR) return false;
   const target = rel && extname(rel) ? file : join(CLIENT_DIR, "index.html");

@@ -7,6 +7,10 @@ OUT="$ROOT/engine/build"
 # Pinned: phase.rs moves fast. Bump deliberately and rerun scripts/spike-run.mts.
 PHASE_COMMIT="${PHASE_COMMIT:-$(cat "$ROOT/engine.version")}"
 
+# A prebuilt install (fetch-engine.sh) leaves a plain folder, not a checkout: move it aside.
+if [ -d "$ENGINE" ] && [ ! -d "$ENGINE/.git" ]; then
+  rm -rf "$ENGINE.prebuilt" && mv "$ENGINE" "$ENGINE.prebuilt"
+fi
 if [ ! -d "$ENGINE" ]; then
   git clone https://github.com/phase-rs/phase "$ENGINE"
 fi
