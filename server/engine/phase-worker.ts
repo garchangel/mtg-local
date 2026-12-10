@@ -5,7 +5,7 @@
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { parentPort, workerData } from "node:worker_threads";
-import type { ActionOption, CardView, GameView, PlayerView, StackItem, Zone, DieRoll } from "./adapter.ts";
+import type { ActionOption, AttackChoice, BlockChoice, CardView, GameView, PlayerView, StackItem, Zone, DieRoll } from "./adapter.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
@@ -182,7 +182,33 @@ function promptFor(st: Any, wf: Any): string {
     const card = wf.data?.pending_cast?.object_id;
     return `${card !== undefined ? `${objName(st, card)}: ` : ""}${o.paid ? `paid ${o.name} ${o.paid}x. ` : ""}optional, ${what}?`;
   }
+  const d = wf.data ?? {};
+  const src = (id: number | undefined, shown?: string | null) => shown ?? (id !== undefined ? objName(st, id) : "An effect");
+  if (wf.type === "OptionalEffectChoice") return `${src(d.source_id, d.source_display_name)}: ${d.description ?? "use this optional effect"}?`;
+  if (wf.type === "CommanderZoneChoice") return `${objName(st, d.commander_id)} went to the ${zoneWord(d.current_zone)}. Move it to the command zone?`;
+  if (wf.type === "TributeChoice") return `Tribute: put ${d.count} +1/+1 counter${d.count === 1 ? "" : "s"} on ${objName(st, d.source_id)}?`;
+  if (wf.type === "MiracleReveal") return `Miracle: cast ${objName(st, d.object_id)} for its miracle cost?`;
   return map[wf.type] ?? wf.type.replace(/([a-z])([A-Z])/g, "$1 $2");
+}
+
+function zoneWord(z: Any): string {
+  return String(typeof z === "string" ? z : z?.type ?? "graveyard").toLowerCase();
+}
+
+/** DecideOptionalEffect answers several different yes/no questions; say which. */
+function optionalLabel(st: Any, accept: boolean): string {
+  const wf = st.waiting_for ?? {};
+  const d = wf.data ?? {};
+  switch (wf.type) {
+    case "CommanderZoneChoice": {
+      const name = objName(st, d.commander_id);
+      return accept ? `Move ${name} to the command zone` : `Leave ${name} in the ${zoneWord(d.current_zone)}`;
+    }
+    case "TributeChoice": return accept ? `Pay tribute (${d.count} counters)` : "Refuse tribute";
+    case "MiracleReveal": return accept ? "Cast for miracle cost" : "Don't cast";
+    case "OptionalEffectChoice": return accept ? `Yes${d.description ? `: ${d.description}` : ""}` : "No, skip it";
+    default: return accept ? "Yes" : "No";
+  }
 }
 
 function view(viewer: number | null): GameView {
@@ -240,10 +266,74 @@ function view(viewer: number | null): GameView {
     players,
     cards,
     stack,
-    waiting: { seat, kind: wf.type, prompt: promptFor(st, wf) },
+    waiting: { seat, kind: wf.type, prompt: promptFor(st, wf), sourceId: decisionSource(wf), attack: viewer !== null && seat === viewer ? attackChoice(st, wf, derived) : undefined,
+      block: viewer !== null && seat === viewer ? blockChoice(wf, derived) : undefined },
     over: wf.type === "GameOver",
     winner: wf.type === "GameOver" ? (wf.data?.winner ?? null) : null,
   };
+}
+
+function decisionSource(wf: Any): number | undefined {
+  const d = wf?.data ?? {};
+  const id = d.source_id ?? d.commander_id ?? d.object_id ?? d.pending_cast?.object_id;
+  return typeof id === "number" ? id : undefined;
+}
+
+function attackChoice(st: Any, wf: Any, derived: Any): AttackChoice | undefined {
+  if (wf.type !== "DeclareAttackers") return undefined;
+  const d = wf.data ?? {};
+  const all: Any[] = d.valid_attack_targets ?? [];
+  const keys = all.map(canonical);
+  const byAttacker: Record<string, Any[]> | undefined = d.valid_attack_targets_by_attacker ?? undefined;
+  const seatOf = (t: Any): number | null => (typeof t?.Player === "number" ? t.Player : t?.type === "Player" ? t.data : null);
+  return {
+    revision: derived.state_revision ?? -1,
+    targets: all.map((t) => ({ label: targetName(st, t), seat: seatOf(t) })),
+    attackers: (d.valid_attacker_ids ?? []).map((id: number) => ({
+      id,
+      // No per-attacker map (older states): every target is allowed.
+      targets: byAttacker ? (byAttacker[String(id)] ?? []).map((t) => keys.indexOf(canonical(t))).filter((i) => i >= 0) : all.map((_, i) => i),
+    })),
+  };
+}
+
+function blockChoice(wf: Any, derived: Any): BlockChoice | undefined {
+  if (wf.type !== "DeclareBlockers") return undefined;
+  const d = wf.data ?? {};
+  const targets: Record<string, number[]> = d.valid_block_targets ?? {};
+  return {
+    revision: derived.state_revision ?? -1,
+    blockers: (d.valid_blocker_ids ?? []).map((id: number) => ({ id, attackers: targets[String(id)] ?? [] })),
+  };
+}
+
+/** Submits a client-built combat declaration; the engine validates the whole declaration. */
+function declareCombat(seat: number, revision: number, kind: "DeclareAttackers" | "DeclareBlockers", data: (wf: Any) => Any) {
+  const { st, derived } = state(seat);
+  const wf = st.waiting_for;
+  if (wf?.type !== kind || actorOf(st, derived) !== seat) throw new Error(`not at ${kind}`);
+  if ((derived.state_revision ?? -1) !== revision) throw new Error("stale action: the game moved on, choose again");
+  const action = { type: kind, data: data(wf) };
+  legalCache = null;
+  const r = w.submit_action(seat, action);
+  const err = rejected(r);
+  if (err) throw new Error(`engine rejected declaration: ${err}`);
+  return { ...outcome(r) };
+}
+
+function declareAttacks(seat: number, revision: number, attacks: [number, number][]) {
+  return declareCombat(seat, revision, "DeclareAttackers", (wf) => {
+    const targets: Any[] = wf.data?.valid_attack_targets ?? [];
+    const pairs = attacks.map(([id, i]) => {
+      if (!targets[i]) throw new Error("unknown attack target");
+      return [id, targets[i]];
+    });
+    return { attacks: pairs, bands: [] };
+  });
+}
+
+function declareBlocks(seat: number, revision: number, blocks: [number, number][]) {
+  return declareCombat(seat, revision, "DeclareBlockers", () => ({ assignments: blocks }));
 }
 
 function targetName(st: Any, t: Any): string {
@@ -300,7 +390,7 @@ function describe(st: Any, a: Any): { label: string; cardId?: number } {
       const c: number[] = d.cards ?? [];
       return { label: c.length ? `Choose ${c.map((id) => objName(st, id)).join(", ")}` : "Choose nothing" };
     }
-    case "DecideOptionalEffect": return { label: d.accept ? "Yes" : "No" };
+    case "DecideOptionalEffect": return { label: optionalLabel(st, !!d.accept) };
     case "MulliganDecision": {
       const c = typeof d.choice === "string" ? d.choice : d.choice?.type;
       if (c === "Keep") return { label: "Keep this hand" };
@@ -520,7 +610,7 @@ function startWith(starter: number): Any {
   return { ...outcome(r), ok: true };
 }
 
-const methods: Record<string, (...args: Any[]) => unknown> = { newGame, view, legal, submit, aiPreview, aiAct, startWith };
+const methods: Record<string, (...args: Any[]) => unknown> = { newGame, view, legal, submit, declareAttacks, declareBlocks, aiPreview, aiAct, startWith };
 
 parentPort!.on("message", (msg: { id: number; method: string; args: Any[] }) => {
   try {

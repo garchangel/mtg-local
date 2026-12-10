@@ -16,7 +16,18 @@ export class GameSocket {
   }
 
   act(actionId: string): void {
-    const m: ClientMessage = { type: "action", actionId };
+    this.send({ type: "action", actionId });
+  }
+
+  attack(revision: number, attacks: [number, number][]): void {
+    this.send({ type: "attack", revision, attacks });
+  }
+
+  block(revision: number, blocks: [number, number][]): void {
+    this.send({ type: "block", revision, blocks });
+  }
+
+  private send(m: ClientMessage): void {
     if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m));
     else this.queue.push(m);
   }

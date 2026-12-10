@@ -331,7 +331,9 @@ export function attachGameSockets(wss: WebSocketServer): void {
       try {
         const msg = JSON.parse(String(raw)) as
           | { type: "join"; gameId: string; seat: number | null }
-          | { type: "action"; actionId: string };
+          | { type: "action"; actionId: string }
+          | { type: "attack"; revision: number; attacks: [number, number][] }
+          | { type: "block"; revision: number; blocks: [number, number][] };
         if (msg.type === "join") {
           session = sessions.get(msg.gameId);
           if (!session) throw new Error("game not found");
@@ -346,6 +348,18 @@ export function attachGameSockets(wss: WebSocketServer): void {
           const seat = session.clients.get(ws);
           if (seat === null || seat === undefined) throw new Error("spectators can't act");
           await session.adapter.submit(seat, msg.actionId);
+          await broadcast(session);
+          void drive(session);
+        } else if (msg.type === "attack" || msg.type === "block") {
+          if (!session) throw new Error("join a game first");
+          const seat = session.clients.get(ws);
+          if (seat === null || seat === undefined) throw new Error("spectators can't act");
+          const pairs = msg.type === "attack" ? msg.attacks : msg.blocks;
+          if (!Number.isInteger(msg.revision) || !Array.isArray(pairs) || !pairs.every((a) => Array.isArray(a) && a.length === 2 && a.every(Number.isInteger))) {
+            throw new Error(`malformed ${msg.type}`);
+          }
+          if (msg.type === "attack") await session.adapter.declareAttacks(seat, msg.revision, pairs);
+          else await session.adapter.declareBlocks(seat, msg.revision, pairs);
           await broadcast(session);
           void drive(session);
         }

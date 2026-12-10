@@ -31,7 +31,8 @@ export function step(bodies: Iterable<Body>, deltaTime: number, instant = false)
     b.vy = (b.vy + (b.target.y - v.y) * k * dt) * 0.6;
     v.x += b.vx * dt;
     v.y += b.vy * dt;
-    const tilt = Math.max(-0.35, Math.min(0.35, b.vx * 0.02));
+    // Tilt only under the pointer: layout reflows would otherwise swing whole rows like a tap.
+    const tilt = b.dragging ? Math.max(-0.35, Math.min(0.35, b.vx * 0.02)) : 0;
     v.rotation += (b.target.rotation + tilt - v.rotation) * 0.2 * dt;
     const s = v.scale.x + (b.target.scale - v.scale.x) * 0.25 * dt;
     v.scale.set(s);

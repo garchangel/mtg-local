@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { ENGINE_DIR } from "../config.ts";
 import { createPhaseAdapter } from "./phase.ts";
-import type { SeatConfig } from "./adapter.ts";
+import type { GameView, SeatConfig } from "./adapter.ts";
 import { GameAdvisor, type DecisionRequest } from "../ai/index.ts";
 
 const built = existsSync(join(ENGINE_DIR, "build", "engine_wasm.js"));
@@ -83,6 +83,57 @@ test("the model is told the engine's preferred option", { skip: !built && "engin
     }
     assert.ok(asked.length > 0, "no contested decision reached");
     for (const r of asked) assert.ok(r.heuristicChoice && r.options.some((o) => o.id === r.heuristicChoice), `no engine pick for ${r.kind}`);
+  } finally {
+    await adapter.dispose();
+  }
+});
+
+// Relentless Rats may be run in any number, so the decks are legal and full of creatures.
+const rats = (name: string): SeatConfig => ({
+  ...seat(name, "Sheoldred, Whispering One", "Swamp"),
+  mainDeck: [...Array(50).fill("Swamp"), ...Array(49).fill("Relentless Rats")],
+});
+
+/** Plays 2-player rats games with the engine AI until `stop` returns true for seat 0's view.
+ *  The engine AI is not fully deterministic per seed, so a few seeds are tried. */
+async function playUntil(stop: (v: GameView) => boolean) {
+  for (const seed of [3, 5, 7, 11, 13]) {
+    const adapter = await createPhaseAdapter({ brainFor: () => null, onLog: () => undefined });
+    await adapter.newGame({ gameId: "combat", seed, seats: [rats("You"), rats("P2")] });
+    for (let i = 0; i < 4000; i++) {
+      const v = await adapter.view(0);
+      if (v.over) break;
+      if (stop(v)) return { adapter, v };
+      const s = v.waiting.seat;
+      if (s === null || !(await adapter.stepAi(s))) break;
+    }
+    await adapter.dispose();
+  }
+  throw new Error("no game reached the wanted combat step");
+}
+
+test("a built attack declaration sends several attackers at once", { skip: !built && "engine not built", timeout: 600_000 }, async () => {
+  const { adapter, v } = await playUntil((v) => v.waiting.seat === 0 && (v.waiting.attack?.attackers.length ?? 0) >= 2);
+  try {
+    const atk = v.waiting.attack!;
+    assert.equal(atk.targets[0]?.seat, 1);
+    const picks = atk.attackers.slice(0, 2).map((a): [number, number] => [a.id, 0]);
+    await assert.rejects(adapter.declareAttacks(0, atk.revision - 1, picks), /stale action/);
+    await adapter.declareAttacks(0, atk.revision, picks);
+    const after = await adapter.view(0);
+    assert.deepEqual(after.cards.filter((c) => c.attacking).map((c) => c.id).sort(), picks.map(([id]) => id).sort());
+  } finally {
+    await adapter.dispose();
+  }
+});
+
+test("a built block declaration assigns several blockers at once", { skip: !built && "engine not built", timeout: 600_000 }, async () => {
+  const able = (v: GameView) => v.waiting.block?.blockers.filter((b) => b.attackers.length) ?? [];
+  const { adapter, v } = await playUntil((v) => v.waiting.seat === 0 && able(v).length >= 2);
+  try {
+    const picks = able(v).slice(0, 2).map((b): [number, number] => [b.id, b.attackers[0]!]);
+    await adapter.declareBlocks(0, v.waiting.block!.revision, picks);
+    assert.notEqual((await adapter.view(0)).waiting.kind, "DeclareBlockers");
   } finally {
     await adapter.dispose();
   }

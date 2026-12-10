@@ -112,12 +112,13 @@ export class Board {
       const p = instant ? 1 : 0.5 + 0.5 * Math.sin(this.time / 380);
       for (const s of this.sprites.values()) s.pulse(p);
     });
-    window.addEventListener("resize", this.onResize);
+    // Pixi resizes the canvas a frame after the window event; lay out once it has.
+    app.renderer.on("resize", this.onResize);
   }
 
   /** Detach window listeners and timers; the Pixi app itself is destroyed by the owner. */
   destroy(): void {
-    window.removeEventListener("resize", this.onResize);
+    this.app.renderer.off("resize", this.onResize);
     this.cancelHover();
     this.view = null;
   }

@@ -4,7 +4,7 @@ import { BotMessageSquare, Layers, ScrollText } from "lucide";
 import { Board } from "../render/board";
 import { GameSocket } from "../net/game-socket";
 import { imageUrl } from "../net/api";
-import type { ActionOption, CardView, GameView, LogEntry, ServerMessage } from "../shared/game-types";
+import type { ActionOption, AttackChoice, BlockChoice, CardView, GameView, LogEntry, ServerMessage } from "../shared/game-types";
 import { h } from "./dom";
 import { icon } from "./icons";
 import { showOpeningRoll, showRolls } from "./dice";
@@ -92,7 +92,11 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
 
   const socket = new GameSocket(gameId, seat, onMessage);
   const board = new Board(app, {
-    click: showCardMenu,
+    click: (card, actions, x, y) => {
+      if (attack && attackers.has(card.id)) return toggleAttacker(card.id);
+      if (block && clickBlock(card.id)) return;
+      showCardMenu(card, actions, x, y);
+    },
     drop: (card, actions, x, y) => {
       const plays = actions.filter((a) => PLAY_KINDS.has(a.kind));
       if (plays.length === 1) socket.act(plays[0]!.id);
@@ -104,8 +108,20 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   const logSeqs = new Set<number>();
   let passAction: ActionOption | undefined;
   /** What Space does: pass priority, or the highlighted choice when there is no pass (keep hand, no attack). */
-  let spaceAction: ActionOption | undefined;
+  let spaceAction: (() => void) | undefined;
   let view: GameView | null = null;
+  let lastActions: ActionOption[] = [];
+  // Declare attackers is built here, not picked from the engine's sample declarations:
+  // click creatures to toggle them toward the chosen target, then confirm.
+  let attack: AttackChoice | undefined;
+  let attackers = new Map<number, number[]>();
+  const picked = new Map<number, number>();
+  let attackTarget = 0;
+  // Declare blockers, same idea: click your creature, then the attacker it blocks.
+  let block: BlockChoice | undefined;
+  let blockers = new Map<number, number[]>();
+  const blocks = new Map<number, number>();
+  let pendingBlocker: number | null = null;
 
   function onMessage(m: ServerMessage): void {
     if (m.type === "error") {
@@ -118,13 +134,28 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       return;
     }
     view = m.view;
+    lastActions = m.actions;
+    const next = seat !== null && m.view.waiting.seat === seat ? m.view.waiting.attack : undefined;
+    if (next?.revision !== attack?.revision) {
+      picked.clear();
+      if (!next?.targets[attackTarget]) attackTarget = 0;
+    }
+    attack = next;
+    const nextBlock = seat !== null && m.view.waiting.seat === seat ? m.view.waiting.block : undefined;
+    if (nextBlock?.revision !== block?.revision) {
+      blocks.clear();
+      pendingBlocker = null;
+    }
+    block = nextBlock;
+    blockers = new Map((block?.blockers ?? []).map((b) => [b.id, b.attackers]));
+    attackers = new Map((attack?.attackers ?? []).map((a) => [a.id, a.targets]));
     // Show the opening roll once per game, and only near the start (not when rejoining mid-game).
     const rolledKey = `d20-shown:${gameId}`;
     if (m.view.turn <= 1 && !sessionStorage.getItem(rolledKey)) {
       sessionStorage.setItem(rolledKey, "1");
       void showOpeningRoll(root, m.opening, new Map(m.view.players.map((p) => [p.seat, p.name])));
     }
-    board.render(m.view, m.actions);
+    renderBoard();
     renderTurn(m.view, m.actions);
     renderStack(m.view);
     renderActions(m.actions);
@@ -133,7 +164,19 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
 
   const nameOf = (v: GameView, s: number | null | undefined) => v.players.find((p) => p.seat === s)?.name ?? "?";
 
+  /** The card the current decision is about, else the top of the stack. */
+  function hintCard(): CardView | undefined {
+    if (!view) return undefined;
+    const id = view.waiting.sourceId ?? view.stack[view.stack.length - 1]?.sourceId;
+    return view.cards.find((c) => c.id === id);
+  }
+  const hintZoom = (e: MouseEvent) => { const c = hintCard(); if (c) showZoom(c, e.clientX, e.clientY); };
+  hint.addEventListener("mouseenter", hintZoom);
+  hint.addEventListener("mousemove", hintZoom);
+  hint.addEventListener("mouseleave", () => zoom.classList.add("hidden"));
+
   function renderTurn(v: GameView, actions: ActionOption[]): void {
+    hint.classList.toggle("has-card", !!hintCard());
     const whose = v.activePlayer === seat ? "Your turn" : `${nameOf(v, v.activePlayer)}'s turn`;
     turn.replaceChildren(h("b", {}, `Turn ${v.turn}`), h("span", {}, whose));
     const idx = phaseIndex(v.phase);
@@ -146,12 +189,12 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     const plays = actions.filter((a) => a.cardId !== undefined).length;
     const prompt = /[.?!]$/.test(v.waiting.prompt) ? v.waiting.prompt : `${v.waiting.prompt}.`;
     if (seat !== null && actions.length) {
-      hint.className = "hint active";
+      hint.className = `hint active${hintCard() ? " has-card" : ""}`;
       hint.textContent = plays
         ? `Your move: ${prompt} Drag a glowing card onto the battlefield, or click it.`
         : `Your move: ${prompt}`;
     } else {
-      hint.className = "hint";
+      hint.className = `hint${hintCard() ? " has-card" : ""}`;
       // Plain priority is noise for a non-active player; name the turn owner instead.
       hint.textContent = v.waiting.seat === null
         ? v.phase
@@ -163,7 +206,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     if (!v.stack.length) return void stack.replaceChildren(h("div", { class: "muted", style: "font-size:13px" }, "Empty"));
     stack.replaceChildren(...[...v.stack].reverse().map((s) => {
       const src = v.cards.find((c) => c.id === s.sourceId);
-      return h("div", { class: "item" },
+      return h("div", { class: "item", ...previewOn(src) },
         src?.scryfallId ? h("img", { src: imageUrl(src.scryfallId, "small"), alt: "" }) : null,
         h("div", {},
           h("div", { class: "who", style: `color:var(--seat-${s.controller})` }, nameOf(v, s.controller)),
@@ -171,7 +214,112 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     }));
   }
 
+  /** Hover handlers that show the large card preview, so stack and prompt text can be checked against the card. */
+  function previewOn(card: CardView | undefined): Record<string, unknown> {
+    if (!card) return {};
+    return {
+      onmouseenter: (e: MouseEvent) => showZoom(card, e.clientX, e.clientY),
+      onmousemove: (e: MouseEvent) => showZoom(card, e.clientX, e.clientY),
+      onmouseleave: () => zoom.classList.add("hidden"),
+    };
+  }
+
+  /** Picked attackers render as attacking; attack-capable creatures glow like playable cards. */
+  function renderBoard(): void {
+    if (!view) return;
+    if (!attack && !block) return board.render(view, lastActions);
+    const inCombat = (id: number) => picked.has(id) || blocks.has(id) || id === pendingBlocker;
+    const cards = view.cards.map((c) => (inCombat(c.id) ? { ...c, attacking: true } : c));
+    const glow = [...attackers.keys(), ...blockers.keys()].map((id): ActionOption => ({ id: `cmb${id}`, kind: "Combat", label: "Combat", cardId: id }));
+    board.render({ ...view, cards }, [...lastActions, ...glow]);
+  }
+
+  function toggleAttacker(id: number): void {
+    const allowed = attackers.get(id) ?? [];
+    if (picked.get(id) === attackTarget || !allowed.length) picked.delete(id);
+    else picked.set(id, allowed.includes(attackTarget) ? attackTarget : allowed[0]!);
+    renderBoard();
+    renderActions(lastActions);
+  }
+
+  /** Returns false when the click was not part of building blocks. */
+  function clickBlock(id: number): boolean {
+    const can = blockers.get(id);
+    if (can) {
+      if (blocks.has(id) || pendingBlocker === id) { blocks.delete(id); pendingBlocker = null; }
+      else if (can.length === 1) blocks.set(id, can[0]!);
+      else pendingBlocker = id;
+    } else if (pendingBlocker !== null && blockers.get(pendingBlocker)?.includes(id)) {
+      blocks.set(pendingBlocker, id);
+      pendingBlocker = null;
+    } else return false;
+    renderBoard();
+    renderActions(lastActions);
+    return true;
+  }
+
+  function blockControls(noBlock: ActionOption | undefined): HTMLElement[] {
+    const b = block!;
+    const name = (id: number) => view?.cards.find((c) => c.id === id)?.name ?? "?";
+    const confirm = () => socket.block(b.revision, [...blocks]);
+    spaceAction = blocks.size ? confirm : noBlock && (() => socket.act(noBlock.id));
+    const summary = pendingBlocker !== null
+      ? `${name(pendingBlocker)} blocks... click an attacker`
+      : blocks.size ? [...blocks].map(([bl, at]) => `${name(bl)} blocks ${name(at)}`).join(", ") : "Click your creatures to block";
+    return [
+      blocks.size || pendingBlocker !== null
+        ? h("button", { class: "ghost", onclick: () => { blocks.clear(); pendingBlocker = null; renderBoard(); renderActions(lastActions); } }, "Clear")
+        : null,
+      h("span", { class: "attack-summary", title: summary }, summary),
+      blocks.size
+        ? h("button", { class: "primary", onclick: confirm }, `Block with ${blocks.size}`, h("kbd", {}, "Space"))
+        : noBlock ? h("button", { class: "primary", onclick: () => socket.act(noBlock.id) }, "No blocks", h("kbd", {}, "Space")) : null,
+    ].filter((e): e is HTMLElement => e !== null);
+  }
+
+  function attackControls(noAttack: ActionOption | undefined): HTMLElement[] {
+    const a = attack!;
+    const name = (id: number) => view?.cards.find((c) => c.id === id)?.name ?? "?";
+    const confirm = () => socket.attack(a.revision, [...picked]);
+    const all = () => {
+      for (const [id, allowed] of attackers) if (allowed.includes(attackTarget)) picked.set(id, attackTarget);
+      renderBoard();
+      renderActions(lastActions);
+    };
+    spaceAction = picked.size ? confirm : noAttack && (() => socket.act(noAttack.id));
+    const targets = a.targets.length > 1
+      ? h("div", { class: "segmented", role: "group", "aria-label": "Attack target" },
+          ...a.targets.map((t, i) => h("button", {
+            class: i === attackTarget ? "on" : "",
+            "aria-pressed": String(i === attackTarget),
+            style: t.seat !== null ? `color:var(--seat-${t.seat})` : "",
+            onclick: () => { attackTarget = i; renderActions(lastActions); },
+          }, t.label)))
+      : null;
+    const summary = picked.size
+      ? [...picked].map(([id, t]) => `${name(id)} -> ${a.targets[t]?.label}`).join(", ")
+      : "Click creatures to attack";
+    return [
+      ...(targets ? [targets] : []),
+      h("button", { onclick: all }, "All attack"),
+      picked.size ? h("button", { class: "ghost", onclick: () => { picked.clear(); renderBoard(); renderActions(lastActions); } }, "Clear") : null,
+      h("span", { class: "attack-summary", title: summary }, summary),
+      picked.size
+        ? h("button", { class: "primary", onclick: confirm }, `Attack with ${picked.size}`, h("kbd", {}, "Space"))
+        : noAttack ? h("button", { class: "primary", onclick: () => socket.act(noAttack.id) }, "No attack", h("kbd", {}, "Space")) : null,
+    ].filter((e): e is HTMLElement => e !== null);
+  }
+
   function renderActions(actions: ActionOption[]): void {
+    if (attack || block) {
+      const kind = attack ? "DeclareAttackers" : "DeclareBlockers";
+      const none = actions.find((a) => a.kind === kind && /^No (attack|blocks)$/.test(a.label));
+      const others = actions.filter((a) => a.kind !== kind);
+      options.replaceChildren(...(attack ? attackControls(none) : blockControls(none)),
+        ...others.map((a) => h("button", { class: a.id === "ai" ? "ghost" : "", onclick: () => socket.act(a.id) }, a.label)));
+      passBtn.classList.add("hidden");
+      return;
+    }
     // Card actions live on the board (click or drag the glowing card); the bar holds the rest.
     const cardPlays = actions.filter((a) => a.cardId !== undefined).length;
     passAction = actions.find((a) => a.kind === "PassPriority");
@@ -179,7 +327,8 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     // With no pass available the first real choice is the expected one; give it the primary style.
     // Never make a backing-out choice (cancel) the highlighted one that Space triggers.
     const lead = passAction ? undefined : rest.find((a) => a.id !== "ai" && a.kind !== "CancelCast");
-    spaceAction = passAction ?? lead;
+    const space = passAction ?? lead;
+    spaceAction = space && (() => socket.act(space.id));
     options.replaceChildren(...rest.map((a) =>
       h("button", { class: a.id === "ai" ? "ghost" : a === lead ? "primary" : "", onclick: () => socket.act(a.id) },
         a.label, a === lead ? h("kbd", {}, "Space") : null)));
@@ -309,9 +458,9 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     // Space on a focused button would also click it natively; handle it once, here.
     e.preventDefault();
     if (e.repeat || !spaceAction) return;
-    const id = spaceAction.id;
+    const run = spaceAction;
     spaceAction = undefined; // one press, one action, until the next state arrives
-    socket.act(id);
+    run();
   };
   window.addEventListener("keydown", onKey);
 

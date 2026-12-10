@@ -71,6 +71,24 @@ export interface WaitingView {
   seat: number | null;
   kind: string;
   prompt: string;
+  /** Card the decision is about (trigger source, commander, spell being cast), for hover previews. */
+  sourceId?: number;
+  /** Declare attackers, viewer only: who can attack what, so the client can build a declaration. */
+  attack?: AttackChoice;
+  /** Declare blockers, viewer only: which attackers each of the viewer's creatures may block. */
+  block?: BlockChoice;
+}
+
+export interface BlockChoice {
+  revision: number;
+  blockers: { id: number; attackers: number[] }[];
+}
+
+/** Attack targets are indexes into `targets`; `revision` guards against a stale declaration. */
+export interface AttackChoice {
+  revision: number;
+  targets: { label: string; seat: number | null }[];
+  attackers: { id: number; targets: number[] }[];
 }
 
 export interface GameView {
@@ -133,6 +151,10 @@ export interface EngineAdapter {
   view(viewer: number | null): Promise<GameView>;
   legalActions(seat: number): Promise<ActionOption[]>;
   submit(seat: number, actionId: string): Promise<void>;
+  /** Declare attackers as [attacker card id, AttackChoice target index] pairs. */
+  declareAttacks(seat: number, revision: number, attacks: [number, number][]): Promise<void>;
+  /** Declare blockers as [blocker card id, attacker card id] pairs. */
+  declareBlocks(seat: number, revision: number, blocks: [number, number][]): Promise<void>;
   /** Answer the engine's "who goes first" decision with this seat. False if not at that decision. */
   chooseStartingPlayer(seat: number): Promise<boolean>;
   /** Pass priority for a human seat when the engine recommends it (nothing useful to do). */

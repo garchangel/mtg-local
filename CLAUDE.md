@@ -42,6 +42,7 @@ AI_STEP_MS (250), GAME_IDLE_MS (600000), ALLOWED_ORIGINS. Findings: docs/llm-loc
 ## Current step
 Sharing, invite-only (docs/sharing-plan.md). Phase 1 done; local AI overrides and CI engine tests done.
 Remaining: adapter contract doc, OpenAI-compatible local backend, version tags.
+Staged: pass by turn / phase stops (docs/priority-plan.md).
 
 ## Style
 Direct, no filler. TypeScript strict. Small modules. No emoji or em dashes in docs or comments.

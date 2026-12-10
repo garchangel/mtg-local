@@ -1,6 +1,8 @@
 // The client sees only the engine-neutral model defined by the server adapter.
 export type {
   ActionOption,
+  AttackChoice,
+  BlockChoice,
   CardView,
   DieRoll,
   GameView,
@@ -21,4 +23,6 @@ export type ServerMessage =
 
 export type ClientMessage =
   | { type: "join"; gameId: string; seat: number | null }
-  | { type: "action"; actionId: string };
+  | { type: "action"; actionId: string }
+  | { type: "attack"; revision: number; attacks: [number, number][] }
+  | { type: "block"; revision: number; blocks: [number, number][] };

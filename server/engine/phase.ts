@@ -158,6 +158,14 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
       emit(await rpc.call<Logs>("submit", seat, actionId));
     },
 
+    async declareAttacks(seat, revision, attacks) {
+      emit(await rpc.call<Logs>("declareAttacks", seat, revision, attacks));
+    },
+
+    async declareBlocks(seat, revision, blocks) {
+      emit(await rpc.call<Logs>("declareBlocks", seat, revision, blocks));
+    },
+
     async chooseStartingPlayer(seat) {
       const r = await rpc.call<Logs & { ok: boolean }>("startWith", seat);
       emit(r);
