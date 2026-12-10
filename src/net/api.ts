@@ -74,7 +74,8 @@ export interface SeatAi {
 }
 
 export interface AiChoices {
-  brains: { id: string; label: string }[];
+  /** `problem` says why a brain can't run on this machine (null when it can). */
+  brains: { id: string; label: string; problem: string | null }[];
   styles: { id: string; label: string }[];
   skills: string[];
   defaultBrain: string;

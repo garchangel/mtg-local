@@ -18,12 +18,14 @@ Unofficial fan project; personal use. Card data/images from Scryfall.
 - EDHREC has no official API: wrap in one module, cache hard, expect breakage.
 
 ## Commands (full list in README.md)
-- `npm run setup` first-time setup on a fresh clone (prereq check, packages, card data, engine build)
+- `npm run setup` first-time setup on a fresh clone (prereq check, packages, card data, prebuilt engine via gh, else source build)
+- `npm start` build client and serve app + API on 127.0.0.1:5174 (no watch)
 - `npm run dev:all` start API server (127.0.0.1:5174) and Vite (localhost:5173)
 - `npm run dev` / `npm run dev:server` start either one
 - `npm run typecheck` client + server; `npm test` unit tests (node:test via tsx; engine test skips if not built)
 - `npm run fetch:scryfall [default_cards|oracle_cards]` then `npm run import:cards` load card data into data/app.sqlite
-- `npm run build:engine` clone/build phase.rs (pinned commit) to engine/build; see docs/engine-phase.md
+- `npm run build:engine` clone/build phase.rs (commit in engine.version) to engine/build; see docs/engine-phase.md
+- `bash scripts/package-engine.sh` then `gh release create engine-<commit>`: publish the prebuilt engine
 - `node --stack-size=60000 --import tsx scripts/spike-run.mts [seed] [difficulty]` all-AI engine smoke test
 
 ## Layout
@@ -38,9 +40,8 @@ Env: AI_DEFAULT_BRAIN, LLM_BACKEND=off, TABLE_TALK=off, OLLAMA_HOST, AI_CONFIG_D
 AI_STEP_MS (250), GAME_IDLE_MS (600000), ALLOWED_ORIGINS. Findings: docs/llm-local.md.
 
 ## Current step
-Per-seat AI brains with externalized prompts are in. Next: compare Qwen-independent vs Haiku seats over
-several games, tune `askOn` and heuristics so models are only called where they change outcomes,
-then Arena-style interactions (auto-tap preview, stack panel, zoom).
+Sharing, invite-only (docs/sharing-plan.md). Phase 1 mostly done: prebuilt engine release, brain auto-detect,
+npm start. Next: publish the engine release, slimmer card data, local AI config overrides.
 
 ## Style
 Direct, no filler. TypeScript strict. Small modules. No emoji or em dashes in docs or comments.

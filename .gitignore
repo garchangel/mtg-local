@@ -1,6 +1,7 @@
 # Dependencies and build output
 /node_modules/
 /dist/
+/dist-engine/
 
 # Local data: card database, Scryfall bulk files, cached images (recreated by npm run setup)
 /data/*

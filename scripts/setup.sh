@@ -25,9 +25,10 @@ need node "Node.js 22.13 or newer: https://nodejs.org"
 need npm "ships with Node.js"
 need git "https://git-scm.com"
 need curl "usually preinstalled"
-need jq "brew install jq / apt install jq"
-need rustup "https://rustup.rs (the engine's pinned nightly toolchain installs itself)"
-need cargo "installed by rustup"
+# The engine normally comes prebuilt (GitHub CLI); Rust and jq are only needed to build it yourself.
+for opt in gh rustup jq; do
+  command -v "$opt" >/dev/null 2>&1 && printf '  ok       %s\n' "$opt" || printf '  optional %s\n' "$opt"
+done
 
 if command -v node >/dev/null 2>&1; then
   # node:sqlite is available without flags from Node 22.13.
@@ -67,12 +68,18 @@ else
 fi
 
 echo
-echo "[4/4] Build the phase.rs rules engine (first build: 20+ minutes, ~15 GB disk)"
-if [ -f engine/build/engine_wasm.js ] && [ -f engine/phase/client/public/card-data.json ]; then
-  echo "  engine/build present; skipping (rm -rf engine/build to rebuild)"
+echo "[4/4] phase.rs rules engine"
+want="$(cat engine.version)"
+have="$(cat engine/build/VERSION 2>/dev/null || git -C engine/phase rev-parse --short=7 HEAD 2>/dev/null || true)"
+if [ -f engine/build/engine_wasm.js ] && [ -f engine/phase/client/public/card-data.json ] && [ "$have" = "$want" ]; then
+  echo "  engine $want present; skipping (rm -rf engine to reinstall)"
+elif [ "${BUILD_ENGINE:-0}" != 1 ] && bash scripts/fetch-engine.sh; then
+  :
 else
+  echo "  Building from source instead (20+ minutes, ~15 GB disk; needs rustup and jq)."
+  command -v rustup >/dev/null && command -v jq >/dev/null || { echo "  Install rustup (https://rustup.rs) and jq, or sign in with gh auth login, then rerun."; exit 1; }
   npm run build:engine
 fi
 
 echo
-echo "Setup done. Start the app with: npm run dev:all   then open http://localhost:5173"
+echo "Setup done. Start the app with: npm start   then open http://127.0.0.1:5174"

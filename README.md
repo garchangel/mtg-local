@@ -15,28 +15,35 @@ decks. Free, local, and unofficial.
 | Tool | Why |
 |---|---|
 | Node.js 22.13 or newer | server, client, built-in `node:sqlite` |
-| git, curl, jq | engine checkout and card-data download |
-| [rustup](https://rustup.rs) | builds the rules engine; its pinned nightly toolchain installs itself |
-| ~16 GB free disk | engine build (~15 GB) plus card data (~1.4 GB) |
+| git, curl | repository and card-data download |
+| [GitHub CLI](https://cli.github.com), signed in (`gh auth login`) | downloads the prebuilt rules engine (about 60 MB) from this invite-only repo |
+| ~2 GB free disk | card data (~1.4 GB) plus the engine |
 
 It runs on macOS and Linux. On Windows, use WSL.
 
-Optional, for LLM-assisted opponents:
-- [Claude Code](https://claude.com/claude-code), signed in. This is the default backend and uses your Claude subscription.
-- Or an Anthropic API account (`ant auth login`, or set `ANTHROPIC_API_KEY`).
+Without the GitHub CLI, setup builds the engine from source instead. That needs
+[rustup](https://rustup.rs) and `jq`, 20 minutes or more, and ~15 GB of disk. `BUILD_ENGINE=1 npm run setup`
+forces it.
+
+Optional, for model-assisted opponents (setup works without them; the menu disables what's missing):
+- [Claude Code](https://claude.com/claude-code), signed in: the *Engine + Haiku* brain, using your Claude subscription.
+- [Ollama](https://ollama.com) with `ollama pull qwen3.5:9b`: the local *Qwen* brain and table talk. Free and offline.
 
 ## Getting started
 
+You need access to the repository on GitHub first (it is invite-only).
+
 ```sh
-git clone <this repo> mtg-commander-sim
+gh auth login                  # once, if you haven't
+gh repo clone garchangel/mtg-local mtg-commander-sim
 cd mtg-commander-sim
-npm run setup      # checks tools, installs packages, downloads card data, builds the engine
-npm run dev:all    # API on 127.0.0.1:5174, app on http://localhost:5173
+npm run setup                  # checks tools, installs packages, downloads card data and the engine
+npm start                      # then open http://127.0.0.1:5174
 ```
 
-The first `npm run setup` takes a while. Most of the time goes into compiling the engine, which takes
-20 minutes or more depending on the machine. Rerunning it skips the steps that are already done.
-Run `npm run setup -- --check` to check the prerequisites only.
+The first `npm run setup` takes a few minutes, mostly the card data download and import. Rerunning it skips
+steps that are already done. `npm run setup -- --check` checks the prerequisites only. To update later:
+`git pull && npm run setup`.
 
 In the app:
 
@@ -107,13 +114,15 @@ Example: `LLM_BACKEND=off npm run dev:all`.
 | Command | What it does |
 |---|---|
 | `npm run setup` | first-time setup (see above) |
-| `npm run dev:all` | API server and Vite dev server together |
+| `npm start` | build the app and serve it with the API on http://127.0.0.1:5174 |
+| `npm run dev:all` | development: API server (restarts on edits) and Vite with hot reload on :5173 |
 | `npm run dev` / `npm run dev:server` | either one alone |
 | `npm run typecheck` | TypeScript checks for client and server |
 | `npm test` | unit tests; the engine integration test runs once the engine is built |
 | `npm run build` | production build of the client into `dist/` |
 | `npm run fetch:scryfall` / `npm run import:cards` | refresh card data (`REFRESH=1 npm run setup` does both) |
-| `npm run build:engine` | clone and build phase.rs at the pinned commit (`PHASE_COMMIT` to override) |
+| `npm run build:engine` | clone and build phase.rs at the commit in `engine.version` (`PHASE_COMMIT` to override) |
+| `bash scripts/package-engine.sh` | package the local engine build for a GitHub Release (maintainers) |
 | `node --stack-size=60000 --import tsx scripts/spike-run.mts [seed]` | headless all-AI game, an engine smoke test |
 
 ## Project layout
@@ -131,7 +140,8 @@ src/               browser client
   ui/              DOM screens (decks, precons, new game, game panel)
 config/ai/         AI brains, play styles, prompt templates (editable)
 db/schema.sql      SQLite schema (applied on startup)
-scripts/           setup, data download, engine build, smoke test
+scripts/           setup, data download, engine build, package and fetch, smoke test
+engine.version     the phase.rs commit this project is pinned to
 docs/              research notes and the engine decision record
 data/, engine/     created by setup; not committed
 ```
@@ -141,7 +151,8 @@ physics is cosmetic only.
 
 ## Troubleshooting
 
-- **"phase.rs engine not built"**: run `npm run build:engine`.
+- **"Rules engine not installed"**: run `npm run setup`. If the download fails, check `gh auth status`
+  and that you can see the repository's Releases page.
 - **Precons list is empty or fails**: it comes from MTGJSON and is cached for a day. Offline, the last
   cached copy is used.
 - **Opponents never consult the LLM**: for Haiku, check `claude -p "hi"` works in a terminal, or set
@@ -161,6 +172,18 @@ physics is cosmetic only.
 This is unofficial Fan Content permitted under the Wizards of the Coast Fan Content Policy. It is not
 approved or endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast.
 ©Wizards of the Coast LLC. Magic: The Gathering is a trademark of Wizards of the Coast.
+
+## Maintainers: publishing a new engine build
+
+After changing `engine.version` and running `npm run build:engine` and the tests:
+
+```sh
+bash scripts/package-engine.sh
+gh release create "engine-$(cat engine.version)" dist-engine/* \
+  --title "phase.rs engine $(cat engine.version)" --notes "Prebuilt phase.rs (MIT OR Apache-2.0)."
+```
+
+Setup downloads the release named `engine-<commit>` and checks its SHA-256.
 
 ## License
 

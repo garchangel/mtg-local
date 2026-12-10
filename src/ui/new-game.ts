@@ -7,8 +7,12 @@ const SEAT_COLORS = ["var(--seat-0)", "var(--seat-1)", "var(--seat-2)", "var(--s
 
 const SKILL_LABEL: Record<string, string> = { VeryEasy: "Very easy", VeryHard: "Very hard", CEDH: "cEDH" };
 
-function choice(label: string, items: { id: string; label: string }[], value: string): HTMLSelectElement {
-  const sel = h("select", { "aria-label": label }, ...items.map((o) => h("option", { value: o.id }, o.label)));
+function choice(label: string, items: { id: string; label: string; problem?: string | null }[], value: string): HTMLSelectElement {
+  const sel = h("select", { "aria-label": label }, ...items.map((o) => {
+    const opt = h("option", { value: o.id }, o.problem ? `${o.label} (${o.problem})` : o.label);
+    opt.disabled = !!o.problem;
+    return opt;
+  }));
   sel.value = value;
   return sel;
 }

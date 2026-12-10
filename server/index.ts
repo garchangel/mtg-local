@@ -2,6 +2,8 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { WebSocketServer } from "ws";
 import { ALLOWED_ORIGINS, PORT } from "./config.ts";
+import { CLIENT_DIR, serveClient } from "./static.ts";
+import { existsSync } from "node:fs";
 import { getDb } from "./db.ts";
 import { createLookup } from "./cards/lookup.ts";
 import { contentType, getImage, SIZES, type ImageSize } from "./cards/images.ts";
@@ -114,7 +116,7 @@ const routes: [string, RegExp, Handler][] = [
     send(res, 201, { id, unmapped, ...validateStored(id) });
   }],
 
-  ["GET", /^\/api\/ai-choices$/, async (_q, res) => send(res, 200, aiChoices())],
+  ["GET", /^\/api\/ai-choices$/, async (_q, res) => send(res, 200, await aiChoices())],
   ["POST", /^\/api\/games$/, async (req, res) => {
     const body = await readJson<Parameters<typeof createGame>[2]>(req);
     send(res, 201, await createGame(db, lookup, body));
@@ -138,6 +140,7 @@ const server = createServer(async (req, res) => {
       const m = url.pathname.match(re);
       if (m && req.method === method) return await handler(req, res, m);
     }
+    if (req.method === "GET" && !url.pathname.startsWith("/api/") && (await serveClient(url.pathname, res))) return;
     throw new HttpError(404, "not found");
   } catch (e) {
     const status = e instanceof HttpError ? e.status : 500;
@@ -150,5 +153,5 @@ attachGameSockets(new WebSocketServer({ server, path: "/ws", verifyClient: ({ or
 
 // Bind to loopback only: this is a personal local server.
 server.listen(PORT, "127.0.0.1", () => {
-  console.log(`API on http://127.0.0.1:${PORT}`);
+  console.log(`API on http://127.0.0.1:${PORT}${existsSync(CLIENT_DIR) ? ` (app: open http://127.0.0.1:${PORT})` : ""}`);
 });

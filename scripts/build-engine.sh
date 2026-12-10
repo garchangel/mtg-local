@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENGINE="$ROOT/engine/phase"
 OUT="$ROOT/engine/build"
 # Pinned: phase.rs moves fast. Bump deliberately and rerun scripts/spike-run.mts.
-PHASE_COMMIT="${PHASE_COMMIT:-6d2b1e7}"
+PHASE_COMMIT="${PHASE_COMMIT:-$(cat "$ROOT/engine.version")}"
 
 if [ ! -d "$ENGINE" ]; then
   git clone https://github.com/phase-rs/phase "$ENGINE"

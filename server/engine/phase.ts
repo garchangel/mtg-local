@@ -108,7 +108,7 @@ export function pickOptions(options: ActionOption[], heuristicId: string | null)
 }
 
 export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<EngineAdapter> {
-  if (!existsSync(WASM)) throw new Error("phase.rs engine not built. Run `npm run build:engine`.");
+  if (!existsSync(WASM)) throw new Error("Rules engine not installed. Run `npm run setup`.");
   const worker = new Worker(new URL("./phase-worker.ts", import.meta.url), {
     workerData: { wasmPath: WASM, cardDataPath: CARD_DATA },
     // AI search recurses deeply; phase.rs runs its own games on a 32 MB stack.

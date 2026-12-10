@@ -11,6 +11,7 @@ import { rollForFirst } from "./opening-roll.ts";
 import { createPhaseAdapter } from "./engine/phase.ts";
 import { advisorFor, loadAiConfig, type AiConfig, type BrainSpec, type TalkSpec } from "./ai/index.ts";
 import { ollamaTalk, warmOllama } from "./ai/ollama.ts";
+import { brainProblems, usableDefault } from "./ai/availability.ts";
 import type { SeatBrain } from "./engine/phase.ts";
 
 /** Config lookup by a name from a request; ignores inherited keys like "constructor". */
@@ -27,14 +28,23 @@ export interface SeatAi {
   skill?: string;
 }
 
-/** Menu choices for the new-game screen, from config/ai/brains.json. */
-export function aiChoices(): { brains: { id: string; label: string }[]; styles: { id: string; label: string }[]; skills: string[]; defaultBrain: string } {
+export interface BrainChoice {
+  id: string;
+  label: string;
+  /** Why this brain can't run here, or null when it can. */
+  problem: string | null;
+}
+
+/** Menu choices for the new-game screen, from config/ai/brains.json and what this machine can run. */
+export async function aiChoices(): Promise<{ brains: BrainChoice[]; styles: { id: string; label: string }[]; skills: string[]; defaultBrain: string }> {
   const c = loadAiConfig();
+  const list = Object.values(c.brains);
+  const problems = await brainProblems(list);
   return {
-    brains: Object.values(c.brains).map((b) => ({ id: b.id, label: b.description })),
+    brains: list.map((b) => ({ id: b.id, label: b.description, problem: problems[b.id] ?? null })),
     styles: Object.entries(c.styles).map(([id, v]) => ({ id, label: v.label })),
     skills: SKILLS,
-    defaultBrain: c.defaultBrain,
+    defaultBrain: usableDefault(c.defaultBrain, list, problems),
   };
 }
 
@@ -108,8 +118,19 @@ export async function createGame(
   const aiCfg = (i: number): SeatAi => body.ai?.[i] ?? {};
   const seats = body.deckIds.map((id, i) => seatFromDeck(db, lookup, Number(id), i, i === humanSeat, cfg.styles, aiCfg(i)));
   const id = randomUUID();
-  const specs = seats.map((x, i): BrainSpec | null =>
-    x.controller === "human" ? null : own(cfg.brains, aiCfg(i).brain) ?? own(cfg.brains, cfg.defaultBrain) ?? null);
+  const list = Object.values(cfg.brains);
+  const problems = await brainProblems(list);
+  const fallback = own(cfg.brains, usableDefault(cfg.defaultBrain, list, problems)) ?? null;
+  const notes: string[] = [];
+  const specs = seats.map((x, i): BrainSpec | null => {
+    if (x.controller === "human") return null;
+    const asked = own(cfg.brains, aiCfg(i).brain);
+    if (!asked) return fallback;
+    const problem = problems[asked.id];
+    if (!problem) return asked;
+    notes.push(`${x.name}: ${asked.label} unavailable (${problem}), using ${fallback?.label ?? "engine"}.`);
+    return fallback;
+  });
   // Seats on a hosted model share one advisor (and its call budget); local models get one each.
   const shared = new Map<string, SeatBrain>();
   const brains = specs.map((b): SeatBrain | null => {
@@ -162,6 +183,7 @@ export async function createGame(
   }
   sessions.set(id, session);
   addLog(session, null, `Game started. ${seats.map((x, i) => x.controller === "human" ? `${x.name}: you` : `${x.name}: ${session.brainNames[i]}, ${x.difficulty ?? process.env.AI_DIFFICULTY ?? "Medium"}, ${(x.persona ?? "").split(":")[0]}`).join("; ")}.`, "system");
+  for (const n of notes) addLog(session, null, n, "system");
   void drive(session);
   return { id };
 }
