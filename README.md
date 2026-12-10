@@ -7,8 +7,8 @@ decks. Free, local, and unofficial.
 - The table is drawn with PixiJS in the spirit of MTG Arena's match screen. Drag cards to play them and hover to zoom.
 - Rules are enforced by the [phase.rs](https://github.com/phase-rs/phase) engine. This project does not
   implement its own rules.
-- AI seats use the engine's heuristic AI. On big decisions they can ask Claude Haiku to pick among the
-  engine's legal options.
+- Each AI seat gets its own brain (engine only, engine + Claude Haiku, or a local Qwen model through
+  Ollama), play style and skill level. Brains and prompts are plain files in `config/ai/`.
 
 ## Requirements
 
@@ -47,17 +47,54 @@ In the app:
 
 ## AI opponents
 
-The engine's AI plays every AI seat. For casting, attacking, blocking and targeting decisions it can
-also ask Claude, which may only choose among the engine's legal options. If Claude is unavailable or
-slow, the engine's choice is used.
+The new-game screen sets three things per AI seat:
+
+- **Brain**: who makes the contested decisions (casting, attacking, blocking, targeting).
+  - *Engine only*: the phase.rs heuristic AI. Fastest, no model calls. A local model writes occasional
+    table talk in the background if Ollama is running; the moves never wait for it.
+  - *Engine + Haiku*: Claude Haiku sees the engine's preferred move and may agree or override.
+  - *Qwen (local, independent)*: `qwen3.5:9b` through Ollama decides without seeing the engine's pick.
+    Free and offline, about 5 s per decision on an Apple M-series laptop.
+- **Style**: the persona the model plays to (aggressive, political, controlling, combo).
+- **Skill**: the engine AI level, from Very easy to cEDH.
+
+A model can only choose among the engine's legal options. A bad, late or missing answer falls back to the
+engine's move, so AI seats never play illegally. When the game ends, the log sums up how often each brain was
+asked and how often it overrode the engine.
+
+### Customizing brains and prompts
+
+Everything about how AI seats think lives in `config/ai/` (see `config/ai/README.md`):
+
+- `brains.json`: each brain's backend (`cli`, `api`, `ollama`, `off`), model, timeout, call budget,
+  sampling options, whether it sees the engine's pick, and which decision kinds it is asked about
+  (`askOn`). Fewer kinds means faster games and fewer tokens.
+- `prompts/*.md`: the system and user prompt templates, with `{{placeholders}}`.
+
+Edits apply to the next game without restarting the server. Add a brain by adding an entry; it shows up
+in the menu.
+
+### Local model setup (optional)
+
+```
+brew install ollama
+brew services start ollama
+ollama pull qwen3.5:9b
+```
+
+`qwen3.5:9b` is the default; `qwen3.5:4b` is a faster fallback (set `model` in
+`brains.json`). Leave thinking off (`"think": false`): with it on, one decision took minutes.
+
+### Environment
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `LLM_BACKEND` | `cli` | `cli` uses the local `claude` CLI (subscription), `api` uses the Anthropic API, `off` uses the engine AI only |
-| `LLM_MODEL` | `haiku` / `claude-haiku-5-5` | model for the chosen backend |
-| `LLM_MAX_CALLS_PER_GAME` | `120` | budget per game; after that the engine decides alone |
-| `LLM_TIMEOUT_MS` | `15000` | per-decision timeout |
-| `AI_DIFFICULTY` | `Medium` | phase.rs AI level |
+| `AI_DEFAULT_BRAIN` | `defaultBrain` in brains.json | brain for seats the request leaves unset |
+| `LLM_BACKEND=off` | | force every AI seat to engine only |
+| `TABLE_TALK=off` | | no background table talk |
+| `OLLAMA_HOST` | `http://127.0.0.1:11434` | Ollama server |
+| `AI_CONFIG_DIR` | `config/ai` | alternative brains and prompts folder |
+| `AI_DIFFICULTY` | `Medium` | engine AI level when a seat has none |
 | `AI_STEP_MS` | `250` | pause between AI actions while someone is watching |
 | `GAME_IDLE_MS` | `600000` | how long an abandoned game is kept before its engine is freed |
 | `PORT` | `5174` | API port (Vite proxies `/api` and `/ws` to it) |
@@ -86,12 +123,13 @@ server/            Node API + WebSocket server
   index.ts         HTTP routes
   games.ts         game sessions, AI turn loop, sockets
   engine/          engine-neutral adapter (adapter.ts) and the phase.rs worker
-  ai/              LLM advisor backends (Claude Code CLI, Anthropic API)
+  ai/              model backends (Claude Code CLI, Anthropic API, Ollama) and the config loader
   cards/           Scryfall bulk import, name lookup, image cache
   decks/           decklist parser, Commander validation, storage, MTGJSON precons
 src/               browser client
   render/          PixiJS board, card sprites, cosmetic physics
   ui/              DOM screens (decks, precons, new game, game panel)
+config/ai/         AI brains, play styles, prompt templates (editable)
 db/schema.sql      SQLite schema (applied on startup)
 scripts/           setup, data download, engine build, smoke test
 docs/              research notes and the engine decision record
@@ -106,8 +144,9 @@ physics is cosmetic only.
 - **"phase.rs engine not built"**: run `npm run build:engine`.
 - **Precons list is empty or fails**: it comes from MTGJSON and is cached for a day. Offline, the last
   cached copy is used.
-- **Opponents never consult the LLM**: check `claude -p "hi"` works in a terminal, or use
-  `LLM_BACKEND=api`. The game log shows "LLM unavailable" when a call fails.
+- **Opponents never consult the LLM**: for Haiku, check `claude -p "hi"` works in a terminal, or set
+  `"backend": "api"` in `config/ai/brains.json`. For Qwen, check `ollama list` shows the model. The Table
+  talk tab shows "LLM unavailable" when a call fails.
 - **"origin not allowed"**: you opened the app from a host or port that isn't in `ALLOWED_ORIGINS`.
 - **Engine build fails on wasm-bindgen**: the script installs the exact `wasm-bindgen-cli` version
   from the engine's `Cargo.lock`. Make sure `~/.cargo/bin` is on your `PATH`.

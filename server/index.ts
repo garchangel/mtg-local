@@ -9,7 +9,7 @@ import { parseDeckText, resolve } from "./decks/parse.ts";
 import { validateDeck, type DeckCard } from "./decks/validate.ts";
 import { deleteDeck, getDeck, listDecks, saveDeck, toDeckCards, type DeckRow } from "./decks/repo.ts";
 import { fetchPrecon, listRecentPrecons, mtgjsonToRows } from "./decks/precons.ts";
-import { attachGameSockets, createGame, listGames } from "./games.ts";
+import { aiChoices, attachGameSockets, createGame, listGames } from "./games.ts";
 
 const db = getDb();
 const lookup = createLookup(db);
@@ -115,8 +115,9 @@ const routes: [string, RegExp, Handler][] = [
   }],
 
   ["GET", /^\/api\/games$/, async (_q, res) => send(res, 200, listGames())],
+  ["GET", /^\/api\/ai-choices$/, async (_q, res) => send(res, 200, aiChoices())],
   ["POST", /^\/api\/games$/, async (req, res) => {
-    const body = await readJson<{ deckIds: number[]; humanSeat?: number | null }>(req);
+    const body = await readJson<Parameters<typeof createGame>[2]>(req);
     send(res, 201, await createGame(db, lookup, body));
   }],
 ];

@@ -228,7 +228,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     const verb = notice ? "advisor" : speech ? "says" : "thinks";
     talk.prepend(h("div", { class: `entry ${kind}${seatCls}` },
       h("span", { class: "who", style: e.seat !== null ? `color:var(--seat-${e.seat % 4})` : "" }, `${who} ${verb}`),
-      h("span", {}, speech ? text.trim() : text.replace(/^LLM (agrees|overrides): /, (_, v: string) => (v === "agrees" ? "Agrees: " : "Overrides: ")))));
+      h("span", {}, text.trim())));
     bump("talk");
   }
 

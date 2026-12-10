@@ -415,8 +415,15 @@ function submit(seat: number, id: string): { logs: { seat: number | null; text: 
   return { ...outcome(r) };
 }
 
+/** Key order differs between the engine's legal list and its AI proposal, so compare canonically. */
+function canonical(v: Any): string {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
+  if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(",")}}`;
+  return JSON.stringify(v);
+}
+
 function sameAction(a: Any, b: Any): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+  return canonical(a) === canonical(b);
 }
 
 /** Heuristic AI's choice plus the labelled legal options, for the LLM advisor. */

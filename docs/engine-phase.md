@@ -41,11 +41,15 @@ Calls used (see `engine/phase/client/src/wasm/engine_wasm.d.ts` for full docs):
 ## LLM augmentation
 
 phase.rs ships its own LLM path (`phase_llm`, raw provider HTTP with an API key). We don't use it because it
-can't run through the Claude Code CLI. Instead:
+can't run through the Claude Code CLI or a local Ollama model. Instead:
 
-1. `get_ai_scored_candidates` gives the heuristic AI's ranked legal actions.
-2. For non-trivial decisions (more than one materially different candidate), `server/ai` asks Haiku to pick
-   among the top few, with a board summary and the seat's persona.
-3. The chosen candidate's score is raised to the top and the list goes back through
-   `get_ai_action_proposal_from_scores`, which re-validates every action against live state. A bad, slow or
-   missing LLM answer falls back to the heuristic choice; it can never produce an illegal action.
+1. `get_ai_action_proposal` gives the engine AI's move at the seat's skill level.
+2. If the seat has a model brain and the decision kind is in its `askOn` list (cast, attack, block,
+   target) with more than one real option, `server/ai` asks the model to pick among the legal options,
+   with a board summary and the seat's persona. Brains with `showEngineChoice` see the engine's move.
+3. The pick is submitted as that legal action. A bad, slow or missing answer falls back to the engine's
+   move; it can never produce an illegal action.
+
+The engine's proposal and its legal-action list serialize the same action with keys in a different order,
+so `phase-worker.ts` compares actions canonically (sorted keys). Before that fix the model was never told
+the engine's move, and every answer was logged as an override.

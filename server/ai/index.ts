@@ -1,38 +1,31 @@
-// Picks the advisor backend from the environment and wraps it with a timeout,
+// Builds an advisor from a brain spec (config/ai/brains.json) and wraps it with a timeout,
 // a per-game call budget, and fallback to the heuristic choice.
-//
-//   LLM_BACKEND = cli (default) | api | off
-//   LLM_MODEL   = model alias/id (cli default "haiku", api default "claude-haiku-5-5")
-//   LLM_TIMEOUT_MS (default 15000), LLM_MAX_CALLS_PER_GAME (default 120)
 import { isValidDecision, type Decision, type DecisionRequest, type LlmAdvisor } from "./advisor.ts";
 import { createCliAdvisor } from "./claude-cli.ts";
 import { createApiAdvisor } from "./anthropic-api.ts";
+import { createOllamaAdvisor } from "./ollama.ts";
+import type { BrainSpec } from "./config.ts";
 
 export * from "./advisor.ts";
+export * from "./config.ts";
 
-export type Backend = "cli" | "api" | "off";
-
+/** What GameAdvisor needs from a brain spec. */
 export interface AdvisorConfig {
-  backend: Backend;
-  model?: string;
   timeoutMs: number;
   maxCallsPerGame: number;
+  /** Independent play: the model is not shown the engine's preferred option (it is still the fallback). */
+  hideHeuristic?: boolean;
 }
 
-export function configFromEnv(env = process.env): AdvisorConfig {
-  const backend = (env.LLM_BACKEND ?? "cli") as Backend;
-  if (!["cli", "api", "off"].includes(backend)) throw new Error(`Bad LLM_BACKEND: ${backend}`);
-  return {
-    backend,
-    ...(env.LLM_MODEL ? { model: env.LLM_MODEL } : {}),
-    timeoutMs: Number(env.LLM_TIMEOUT_MS ?? 15000),
-    maxCallsPerGame: Number(env.LLM_MAX_CALLS_PER_GAME ?? 120),
-  };
+export function createAdvisor(b: BrainSpec): LlmAdvisor | null {
+  if (b.backend === "off") return null;
+  if (b.backend === "ollama") return createOllamaAdvisor(b.prompts, b.model, b.options);
+  return b.backend === "api" ? createApiAdvisor(b.prompts, b.model) : createCliAdvisor(b.prompts, b.model);
 }
 
-export function createAdvisor(cfg: AdvisorConfig): LlmAdvisor | null {
-  if (cfg.backend === "off") return null;
-  return cfg.backend === "api" ? createApiAdvisor(cfg.model) : createCliAdvisor(cfg.model);
+/** A GameAdvisor for one brain spec. */
+export function advisorFor(b: BrainSpec): GameAdvisor {
+  return new GameAdvisor(createAdvisor(b), { timeoutMs: b.timeoutMs, maxCallsPerGame: b.maxCallsPerGame, hideHeuristic: !b.showEngineChoice });
 }
 
 export interface AdvisedDecision extends Decision {
@@ -64,7 +57,9 @@ export class GameAdvisor {
     if (this.calls >= this.cfg.maxCallsPerGame) return heuristic("call budget exhausted");
     this.calls++;
     try {
-      const d = await this.advisor.decide(req, AbortSignal.timeout(this.cfg.timeoutMs));
+      const { heuristicChoice: _hidden, ...blind } = req;
+      const asked = this.cfg.hideHeuristic ? blind : req;
+      const d = await this.advisor.decide(asked, AbortSignal.timeout(this.cfg.timeoutMs));
       // Backends validate too; checked again here so a bad id can never reach the engine.
       if (!isValidDecision(d, req)) return heuristic("advisor chose an option that was not offered");
       return { ...d, source: "llm" };

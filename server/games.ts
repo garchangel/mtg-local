@@ -9,14 +9,29 @@ import type { DieRoll, EngineAdapter, GameView, LogEntry, OpeningRoll, SeatConfi
 import { tokenArtResolver } from "./cards/tokens.ts";
 import { rollForFirst } from "./opening-roll.ts";
 import { createPhaseAdapter } from "./engine/phase.ts";
-import { configFromEnv, createAdvisor, GameAdvisor } from "./ai/index.ts";
+import { advisorFor, loadAiConfig, type AiConfig, type BrainSpec, type TalkSpec } from "./ai/index.ts";
+import { ollamaTalk, warmOllama } from "./ai/ollama.ts";
+import type { SeatBrain } from "./engine/phase.ts";
 
-const PERSONAS = [
-  "Aggressive: pressures the weakest opponent, attacks whenever it is favorable.",
-  "Political: targets whoever is ahead, avoids becoming the archenemy, makes deals in table talk.",
-  "Controlling: holds up interaction, removes the biggest threat, wins late.",
-  "Combo-minded: protects its engine, races to assemble its win condition.",
-];
+export const SKILLS = ["VeryEasy", "Easy", "Medium", "Hard", "VeryHard", "CEDH"];
+
+/** Per AI seat settings from the new-game screen; anything missing falls back to config/ai/brains.json. */
+export interface SeatAi {
+  brain?: string;
+  style?: string;
+  skill?: string;
+}
+
+/** Menu choices for the new-game screen, from config/ai/brains.json. */
+export function aiChoices(): { brains: { id: string; label: string }[]; styles: { id: string; label: string }[]; skills: string[]; defaultBrain: string } {
+  const c = loadAiConfig();
+  return {
+    brains: Object.values(c.brains).map((b) => ({ id: b.id, label: b.description })),
+    styles: Object.entries(c.styles).map(([id, v]) => ({ id, label: v.label })),
+    skills: SKILLS,
+    defaultBrain: c.defaultBrain,
+  };
+}
 
 /** Delay between AI actions so a human can follow along. */
 const AI_STEP_MS = Number(process.env.AI_STEP_MS ?? 250);
@@ -27,7 +42,13 @@ interface Session {
   id: string;
   seats: SeatConfig[];
   adapter: EngineAdapter;
-  advisor: GameAdvisor;
+  brains: (SeatBrain | null)[];
+  /** Brain label per seat ("you" for the human). */
+  brainNames: string[];
+  talk: TalkSpec;
+  /** Per seat: advised decisions, LLM answers, overrides of the engine's pick. */
+  advice: { asked: number; llm: number; overrides: number }[];
+  lastTalk: number[];
   clients: Map<WebSocket, number | null>;
   log: LogEntry[];
   opening: OpeningRoll;
@@ -46,11 +67,11 @@ export function listGames() {
     id: s.id,
     status: s.status,
     seats: s.seats.map((x) => ({ name: x.name, deckName: x.deckName, controller: x.controller })),
-    llmCalls: s.advisor.callsUsed,
+    llmCalls: [...new Set(s.brains.filter(Boolean).map((b) => b!.advisor))].reduce((n, a) => n + a.callsUsed, 0),
   }));
 }
 
-function seatFromDeck(db: DatabaseSync, lookup: CardLookup, deckId: number, i: number, human: boolean): SeatConfig {
+function seatFromDeck(db: DatabaseSync, lookup: CardLookup, deckId: number, i: number, human: boolean, styles: AiConfig["styles"], ai: SeatAi = {}): SeatConfig {
   const deck = getDeck(db, deckId);
   if (!deck) throw new Error(`deck ${deckId} not found`);
   const commander: string[] = [];
@@ -71,28 +92,46 @@ function seatFromDeck(db: DatabaseSync, lookup: CardLookup, deckId: number, i: n
     mainDeck,
     printings,
     controller: human ? "human" : "ai",
-    persona: human ? undefined : PERSONAS[i % PERSONAS.length],
+    persona: human ? undefined : (styles[ai.style ?? ""] ?? Object.values(styles)[i % Math.max(1, Object.keys(styles).length)])?.persona,
+    ...(!human && ai.skill && SKILLS.includes(ai.skill) ? { difficulty: ai.skill } : {}),
   };
 }
 
 export async function createGame(
   db: DatabaseSync,
   lookup: CardLookup,
-  body: { deckIds: number[]; humanSeat?: number | null },
+  body: { deckIds: number[]; humanSeat?: number | null; ai?: (SeatAi | null)[] },
 ): Promise<{ id: string }> {
   if (!Array.isArray(body.deckIds) || body.deckIds.length < 2 || body.deckIds.length > 4) {
     throw new Error("choose 2 to 4 decks");
   }
   const humanSeat = body.humanSeat ?? null;
-  const seats = body.deckIds.map((id, i) => seatFromDeck(db, lookup, Number(id), i, i === humanSeat));
+  const cfg = loadAiConfig();
+  const aiCfg = (i: number): SeatAi => body.ai?.[i] ?? {};
+  const seats = body.deckIds.map((id, i) => seatFromDeck(db, lookup, Number(id), i, i === humanSeat, cfg.styles, aiCfg(i)));
   const id = randomUUID();
-  const cfg = configFromEnv();
-  const advisor = new GameAdvisor(createAdvisor(cfg), cfg);
+  const specs = seats.map((x, i): BrainSpec | null =>
+    x.controller === "human" ? null : cfg.brains[aiCfg(i).brain ?? ""] ?? cfg.brains[cfg.defaultBrain] ?? null);
+  // Seats on a hosted model share one advisor (and its call budget); local models get one each.
+  const shared = new Map<string, SeatBrain>();
+  const brains = specs.map((b): SeatBrain | null => {
+    if (!b || b.backend === "off") return null;
+    const make = (): SeatBrain => ({ label: b.label, advisor: advisorFor(b), askOn: b.askOn });
+    if (b.backend === "ollama") return make();
+    if (!shared.has(b.id)) shared.set(b.id, make());
+    return shared.get(b.id)!;
+  });
+  const talks = cfg.tableTalk.enabled && specs.some((b) => b?.backend === "off");
+  for (const m of new Set([...specs.filter((b) => b?.backend === "ollama").map((b) => b!.model), ...(talks ? [cfg.tableTalk.model] : [])])) warmOllama(m);
   const session: Session = {
     id,
     seats,
     adapter: undefined as unknown as EngineAdapter,
-    advisor,
+    brains,
+    brainNames: specs.map((b) => b?.label ?? "you"),
+    talk: cfg.tableTalk,
+    advice: seats.map(() => ({ asked: 0, llm: 0, overrides: 0 })),
+    lastTalk: seats.map(() => 0),
     clients: new Map(),
     log: [],
     opening: rollForFirst(seats.map((_, i) => i)),
@@ -102,7 +141,14 @@ export async function createGame(
     driving: false,
   };
   session.adapter = await createPhaseAdapter({
-    advisor,
+    brainFor: (seat) => session.brains[seat] ?? null,
+    onAdvice: (seat, source, overrode) => {
+      const a = session.advice[seat]!;
+      a.asked++;
+      if (source === "llm") a.llm++;
+      if (overrode) a.overrides++;
+    },
+    onEngineMove: (seat, persona, situation, move) => engineTalk(session, seat, persona, situation, move),
     onLog: (seat, text, source) => addLog(session, seat, text, source),
     onDice: (rolls) => sendDice(session, rolls),
   });
@@ -113,9 +159,29 @@ export async function createGame(
     throw e;
   }
   sessions.set(id, session);
-  addLog(session, null, `Game started. LLM advisor: ${cfg.backend}${cfg.model ? ` (${cfg.model})` : ""}.`, "system");
+  addLog(session, null, `Game started. ${seats.map((x, i) => x.controller === "human" ? `${x.name}: you` : `${x.name}: ${session.brainNames[i]}, ${x.difficulty ?? process.env.AI_DIFFICULTY ?? "Medium"}, ${(x.persona ?? "").split(":")[0]}`).join("; ")}.`, "system");
   void drive(session);
   return { id };
+}
+
+/** One fire-and-forget line of table talk from the local model, at most one per seat per cooldown. */
+function engineTalk(s: Session, seat: number, persona: string, situation: string, move: string): void {
+  if (!s.talk.enabled || s.talk.backend !== "ollama" || s.clients.size === 0 || Date.now() - s.lastTalk[seat]! < s.talk.cooldownMs) return;
+  s.lastTalk[seat] = Date.now();
+  ollamaTalk(s.talk, { persona, situation, move }, AbortSignal.timeout(s.talk.timeoutMs))
+    .then((line) => sessions.has(s.id) && addLog(s, seat, `"${line}"`, "llm"))
+    .catch(() => undefined); // table talk is optional; the move already happened
+}
+
+/** End-of-game comparison of how each AI seat's brain played. */
+function brainSummary(s: Session, winner: number | null): string {
+  const rows = s.seats.map((x, i) => {
+    if (x.controller === "human") return `${x.name} (you)`;
+    const a = s.advice[i]!;
+    const brain = s.brainNames[i];
+    return a.asked ? `${x.name} (${brain}): ${a.llm}/${a.asked} decisions answered, ${a.overrides} overrode the engine` : `${x.name} (${brain})`;
+  });
+  return `Result: ${winner === null ? "draw" : `${s.seats[winner]!.name} wins`}. ${rows.join("; ")}.`;
 }
 
 /** Each game owns an engine worker (hundreds of MB); free it once nobody needs the game. */
@@ -189,6 +255,7 @@ async function drive(s: Session): Promise<void> {
       if (mark !== last) unseen ||= last !== "";
       last = mark;
       if (view.over) {
+        if (s.status !== "over") addLog(s, null, brainSummary(s, view.winner), "system");
         s.status = "over";
         break;
       }

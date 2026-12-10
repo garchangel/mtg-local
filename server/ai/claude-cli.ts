@@ -4,7 +4,6 @@
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import {
-  SYSTEM_PROMPT,
   decisionSchema,
   isValidDecision,
   userPrompt,
@@ -12,6 +11,7 @@ import {
   type DecisionRequest,
   type LlmAdvisor,
 } from "./advisor.ts";
+import type { Prompts } from "./config.ts";
 
 interface CliResult {
   is_error?: boolean;
@@ -20,7 +20,7 @@ interface CliResult {
   result?: string;
 }
 
-export function createCliAdvisor(model = "haiku", bin = "claude"): LlmAdvisor {
+export function createCliAdvisor(prompts: Prompts, model = "haiku", bin = "claude"): LlmAdvisor {
   return {
     name: `claude-cli:${model}`,
     decide(req, signal) {
@@ -30,12 +30,12 @@ export function createCliAdvisor(model = "haiku", bin = "claude"): LlmAdvisor {
         "--output-format", "json",
         "--tools", "",
         "--no-session-persistence",
-        "--system-prompt", SYSTEM_PROMPT,
+        "--system-prompt", prompts.system,
         "--json-schema", JSON.stringify(decisionSchema(req.options.map((o) => o.id))),
       ];
       // Run outside the project so no CLAUDE.md or project settings load.
       const child = spawn(bin, args, { cwd: tmpdir(), signal, stdio: ["pipe", "pipe", "pipe"] });
-      child.stdin.end(userPrompt(req));
+      child.stdin.end(userPrompt(prompts.user, req));
 
       return new Promise<Decision>((resolve, reject) => {
         let out = "";

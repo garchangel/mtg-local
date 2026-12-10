@@ -31,14 +31,16 @@ Unofficial fan project; personal use. Card data/images from Scryfall.
 - src/: Pixi board (render/), DOM menus (ui/), API + socket (net/)
 
 ## AI opponents
-phase.rs heuristic AI plays every seat; on contested decisions Haiku picks among the engine's legal options.
-Env: LLM_BACKEND=cli (default, `claude -p`, uses the Claude subscription) | api (Anthropic API, claude-haiku-5-5) | off;
-LLM_MODEL, LLM_MAX_CALLS_PER_GAME (120), LLM_TIMEOUT_MS (15000), AI_DIFFICULTY (Medium), AI_STEP_MS (250),
-GAME_IDLE_MS (600000, abandoned games free their engine worker), ALLOWED_ORIGINS (API refuses other browser origins).
+phase.rs heuristic AI plays every seat. Per seat: brain (engine | engine + Haiku | local Qwen via Ollama),
+style, skill. Brains, prompts and inference settings live in config/ai/ (brains.json + prompts/*.md),
+never hardcoded in server/ai. Models only pick among the engine's legal options; failures fall back to the engine.
+Env: AI_DEFAULT_BRAIN, LLM_BACKEND=off, TABLE_TALK=off, OLLAMA_HOST, AI_CONFIG_DIR, AI_DIFFICULTY (Medium),
+AI_STEP_MS (250), GAME_IDLE_MS (600000), ALLOWED_ORIGINS. Findings: docs/llm-local.md.
 
 ## Current step
-Engine chosen: phase.rs (docs/decision.md). Initial build done; next: visual check of the board in a browser,
-run the user's own decks through scripts/spike-run.mts, then Arena-style interactions (auto-tap preview, stack panel, zoom).
+Per-seat AI brains with externalized prompts are in. Next: compare Qwen-independent vs Haiku seats over
+several games, tune `askOn` and heuristics so models are only called where they change outcomes,
+then Arena-style interactions (auto-tap preview, stack panel, zoom).
 
 ## Style
 Direct, no filler. TypeScript strict. Small modules. No emoji or em dashes in docs or comments.

@@ -13,8 +13,22 @@ const DIFFICULTY = process.env.AI_DIFFICULTY ?? "Medium";
 /** Options shown to the LLM per decision; keeps prompts small. */
 const MAX_LLM_OPTIONS = 12;
 
-export interface PhaseAdapterOptions {
+/** How one AI seat decides: the engine alone, or the engine plus an LLM advisor. */
+export interface SeatBrain {
+  /** Shown in the log, e.g. "Haiku" or "Qwen". */
+  label: string;
   advisor: GameAdvisor;
+  /** Decision kinds worth a model call; others go straight to the engine (faster, fewer tokens). */
+  askOn: DecisionKind[];
+}
+
+export interface PhaseAdapterOptions {
+  /** The advisor for an AI seat, or null for engine-only play. */
+  brainFor: (seat: number) => SeatBrain | null;
+  /** Engine-only seats: called after a contested move so table talk can be written in the background. */
+  onEngineMove?: (seat: number, persona: string, situation: string, move: string) => void;
+  /** Each advised decision, for the end-of-game comparison. */
+  onAdvice?: (seat: number, source: "llm" | "heuristic", overrode: boolean) => void;
   onLog: (seat: number | null, text: string, source: "engine" | "llm" | "system") => void;
   /** Dice rolled by card effects, for the roll animation. */
   onDice?: (rolls: DieRoll[]) => void;
@@ -103,6 +117,7 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
   const rpc = new Rpc(worker);
   await rpc.ready;
   let personas: (string | undefined)[] = [];
+  let skills: (string | undefined)[] = [];
 
   const emit = (r: Logs) => {
     for (const l of r.logs) opts.onLog(l.seat, l.text, "engine");
@@ -112,6 +127,7 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
   return {
     async newGame(cfg: NewGameConfig) {
       personas = cfg.seats.map((s) => s.persona);
+      skills = cfg.seats.map((s) => s.difficulty);
       // Printings keyed by oracle id so engine objects map to images.
       const printings: Record<string, string> = {};
       for (const s of cfg.seats) Object.assign(printings, s.printings);
@@ -158,15 +174,20 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
     },
 
     async stepAi(seat) {
-      const pre = await rpc.call<Preview>("aiPreview", seat, DIFFICULTY);
+      const skill = skills[seat] ?? DIFFICULTY;
+      const pre = await rpc.call<Preview>("aiPreview", seat, skill);
       if (!pre.ok) return null;
       let choice: string | null = null;
       const kind = decisionKind(pre.kind);
-      if (kind && worthAsking(pre.kind, pre.options)) {
+      const brain = opts.brainFor(seat);
+      const persona = personas[seat] ?? "Balanced.";
+      if (kind && worthAsking(pre.kind, pre.options) && !brain) {
+        opts.onEngineMove?.(seat, persona, pre.situation, pre.heuristicLabel);
+      } else if (kind && brain && brain.askOn.includes(kind) && worthAsking(pre.kind, pre.options)) {
         const options = pickOptions(pre.options, pre.heuristicId);
-        const d = await opts.advisor.decide({
+        const d = await brain.advisor.decide({
           seat,
-          persona: personas[seat] ?? "Balanced.",
+          persona,
           kind,
           situation: pre.situation,
           options: options.map((o) => ({ id: o.id, label: o.label })),
@@ -175,14 +196,16 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
         if (d.source === "llm") {
           const label = options.find((o) => o.id === d.choice)?.label ?? d.choice;
           const overrode = d.choice !== pre.heuristicId;
-          opts.onLog(seat, `${overrode ? "LLM overrides" : "LLM agrees"}: ${label}. ${d.reason}`, "llm");
+          opts.onAdvice?.(seat, "llm", overrode);
+          opts.onLog(seat, `${brain.label} ${overrode ? "overrides" : "agrees"}: ${label}. ${d.reason}`, "llm");
           if (d.say) opts.onLog(seat, `"${d.say}"`, "llm");
           if (overrode) choice = d.choice;
         } else if (d.error && d.error !== "call budget exhausted") {
-          opts.onLog(seat, `LLM unavailable (${d.error}); using heuristic.`, "system");
+          opts.onLog(seat, `LLM unavailable (${brain.label}: ${d.error}); using heuristic.`, "system");
         }
+        if (d.source === "heuristic") opts.onAdvice?.(seat, "heuristic", false);
       }
-      const r = await rpc.call<Logs & { acted?: boolean; passed?: boolean }>("aiAct", seat, DIFFICULTY, choice);
+      const r = await rpc.call<Logs & { acted?: boolean; passed?: boolean }>("aiAct", seat, skill, choice);
       emit(r);
       if (r.acted === false) return null;
       return r.passed ? "passed" : "acted";

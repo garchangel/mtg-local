@@ -313,3 +313,8 @@ kbd { font: 600 11px var(--font-body); padding: 1px 6px; border-radius: 4px; bac
 .pile-card { padding: 0; border: 0; background: none; border-radius: 6px; cursor: zoom-in; aspect-ratio: 488 / 680; }
 .pile-card img { width: 100%; height: 100%; border-radius: 6px; display: block; }
 .pile-card span { display: grid; place-items: center; height: 100%; padding: 6px; border-radius: 6px; background: var(--surface); font-size: 12px; }
+
+/* ---- AI profile on new-game seat cards ---- */
+.ai-profile { display: grid; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.ai-profile label { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-muted); }
+.ai-profile select { padding: 4px 8px; font-size: 13px; }

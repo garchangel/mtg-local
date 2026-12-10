@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { ENGINE_DIR } from "../config.ts";
-import { GameAdvisor } from "../ai/index.ts";
 import { createPhaseAdapter } from "./phase.ts";
 import type { SeatConfig } from "./adapter.ts";
 
@@ -21,7 +20,7 @@ const seat = (name: string, commander: string, land: string): SeatConfig => ({
 
 test("an outdated action id is refused instead of applying a different action", { skip: !built && "engine not built", timeout: 120_000 }, async () => {
   const adapter = await createPhaseAdapter({
-    advisor: new GameAdvisor(null, { backend: "off", timeoutMs: 1000, maxCallsPerGame: 0 }),
+    brainFor: () => null,
     onLog: () => undefined,
   });
   try {

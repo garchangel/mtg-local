@@ -4,7 +4,7 @@ import { GameAdvisor, type AdvisorConfig, type DecisionRequest, type LlmAdvisor 
 import { pickOptions, worthAsking } from "../engine/phase.ts";
 import type { ActionOption } from "../engine/adapter.ts";
 
-const cfg: AdvisorConfig = { backend: "cli", timeoutMs: 50, maxCallsPerGame: 2 };
+const cfg: AdvisorConfig = { timeoutMs: 50, maxCallsPerGame: 2 };
 const req: DecisionRequest = {
   seat: 1,
   persona: "Aggressive.",
@@ -50,7 +50,7 @@ test("stops calling once the per-game budget is spent", async () => {
 });
 
 test("no advisor means heuristic without an error", async () => {
-  const d = await new GameAdvisor(null, { ...cfg, backend: "off" }).decide(req);
+  const d = await new GameAdvisor(null, cfg).decide(req);
   assert.deepEqual([d.source, d.choice, d.error], ["heuristic", "a0", undefined]);
 });
 
@@ -67,4 +67,13 @@ test("worthAsking skips priority decisions with only land drops", () => {
   assert.equal(worthAsking("Priority", [opt(0, "PassPriority"), opt(1, "PlayLand")]), false);
   assert.equal(worthAsking("Priority", [opt(0, "PassPriority"), opt(1, "CastSpell")]), true);
   assert.equal(worthAsking("DeclareAttackers", [opt(0, "DeclareAttackers")]), false);
+});
+
+test("independent mode hides the engine's pick from the model but still falls back to it", async () => {
+  let seen: DecisionRequest | undefined;
+  const blind = { ...cfg, hideHeuristic: true };
+  await new GameAdvisor(fake(async (r) => ((seen = r), { choice: "a1", reason: "own call" })), blind).decide(req);
+  assert.equal(seen?.heuristicChoice, undefined);
+  const d = await new GameAdvisor(fake(async () => { throw new Error("down"); }), blind).decide(req);
+  assert.deepEqual([d.source, d.choice], ["heuristic", "a0"]);
 });

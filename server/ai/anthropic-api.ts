@@ -3,15 +3,15 @@
 // Console account, not a claude.ai subscription.
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  SYSTEM_PROMPT,
   decisionSchema,
   isValidDecision,
   userPrompt,
   type Decision,
   type LlmAdvisor,
 } from "./advisor.ts";
+import type { Prompts } from "./config.ts";
 
-export function createApiAdvisor(model = "claude-haiku-5-5"): LlmAdvisor {
+export function createApiAdvisor(prompts: Prompts, model = "claude-haiku-5-5"): LlmAdvisor {
   const client = new Anthropic();
   return {
     name: `anthropic-api:${model}`,
@@ -27,8 +27,8 @@ export function createApiAdvisor(model = "claude-haiku-5-5"): LlmAdvisor {
               schema: decisionSchema(req.options.map((o) => o.id)),
             },
           },
-          system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
-          messages: [{ role: "user", content: userPrompt(req) }],
+          system: [{ type: "text", text: prompts.system, cache_control: { type: "ephemeral" } }],
+          messages: [{ role: "user", content: userPrompt(prompts.user, req) }],
         },
         { signal },
       );

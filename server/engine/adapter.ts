@@ -112,6 +112,8 @@ export interface SeatConfig {
   printings: Record<string, string>;
   controller: "human" | "ai";
   persona?: string;
+  /** Engine AI skill for this seat: VeryEasy, Easy, Medium, Hard, VeryHard or CEDH. */
+  difficulty?: string;
 }
 
 export interface NewGameConfig {

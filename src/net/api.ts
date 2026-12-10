@@ -57,10 +57,25 @@ export const api = {
   deleteDeck: (id: number) => req<null>("DELETE", `/api/decks/${id}`),
   precons: () => req<Precon[]>("GET", "/api/precons"),
   importPrecon: (fileName: string) => req<{ id: number }>("POST", `/api/precons/${fileName}/import`),
-  newGame: (deckIds: number[], humanSeat: number | null) =>
-    req<{ id: string }>("POST", "/api/games", { deckIds, humanSeat }),
+  aiChoices: () => req<AiChoices>("GET", "/api/ai-choices"),
+  newGame: (deckIds: number[], humanSeat: number | null, ai: SeatAi[]) =>
+    req<{ id: string }>("POST", "/api/games", { deckIds, humanSeat, ai }),
 };
 
 export function imageUrl(scryfallId: string, size: "small" | "normal" | "large" = "normal"): string {
   return `/api/img/${scryfallId}/${size}`;
+}
+
+/** Per AI seat settings: who decides (a brain id from config/ai/brains.json), how it plays, and engine skill. */
+export interface SeatAi {
+  brain: string;
+  style: string;
+  skill: string;
+}
+
+export interface AiChoices {
+  brains: { id: string; label: string }[];
+  styles: { id: string; label: string }[];
+  skills: string[];
+  defaultBrain: string;
 }
