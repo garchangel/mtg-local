@@ -1,5 +1,5 @@
-import { CircleAlert, CircleCheck, Plus, Swords, Trash2 } from "lucide";
-import { api, imageUrl, type DeckSummary, type ParsePreview } from "../net/api";
+import { CircleAlert, CircleCheck, Download, Lightbulb, Pencil, Plus, Swords, Trash2 } from "lucide";
+import { api, BRACKET_NUMBER, deckText, imageUrl, type Combo, type DeckSummary, type ParsePreview } from "../net/api";
 import { errorText, h, pips } from "./dom";
 import { icon } from "./icons";
 
@@ -13,7 +13,41 @@ export async function decksScreen(root: HTMLElement): Promise<void> {
   });
   const preview = h("div", { class: "preview", "aria-live": "polite" });
   const save = h("button", { class: "primary lg" }, icon(Plus), "Save deck");
+  const cancelEdit = h("button", { class: "ghost hidden" }, "Cancel edit");
+  const formTitle = h("h3", { style: "margin-bottom:14px" }, "Add a deck");
+  const link = h("input", { id: "deck-link", placeholder: "https://archidekt.com/decks/..." });
+  const fetchBtn = h("button", {}, icon(Download), "Fetch");
+  const details = h("section", { class: "panel deck-details hidden", "aria-live": "polite" });
+  /** The deck being edited; null when adding a new one. */
+  let editing: number | null = null;
   let timer: number | undefined;
+
+  const setEditing = (id: number | null) => {
+    editing = id;
+    formTitle.textContent = id === null ? "Add a deck" : "Edit deck";
+    save.replaceChildren(icon(Plus), id === null ? "Save deck" : "Update deck");
+    cancelEdit.classList.toggle("hidden", id === null);
+    if (id === null) { name.value = ""; text.value = ""; preview.replaceChildren(); }
+  };
+  cancelEdit.addEventListener("click", () => setEditing(null));
+  const fill = (n: string, t: string) => {
+    name.value = n;
+    text.value = t;
+    text.dispatchEvent(new Event("input"));
+  };
+  fetchBtn.addEventListener("click", async () => {
+    fetchBtn.disabled = true;
+    try {
+      const d = await api.archidekt(link.value);
+      setEditing(null);
+      fill(d.name, d.text);
+      link.value = "";
+    } catch (e) {
+      preview.replaceChildren(h("div", { class: "bad" }, errorText(e)));
+    } finally {
+      fetchBtn.disabled = false;
+    }
+  });
 
   const renderPreview = (p: ParsePreview) => {
     const v = p.validation;
@@ -41,6 +75,48 @@ export async function decksScreen(root: HTMLElement): Promise<void> {
     }, 300);
   });
 
+  const edit = async (d: DeckSummary) => {
+    const { deck } = await api.deck(d.id);
+    setEditing(d.id);
+    fill(deck.name, deckText(deck.cards));
+    name.focus();
+  };
+
+  const comboRow = (c: Combo) => h("li", {},
+    h("b", {}, c.uses.join(" + ")), h("span", { class: "muted" }, ` : ${c.produces.join(", ")}`),
+    c.missing.length ? h("span", { class: "warn" }, ` (add ${c.missing.join(", ")})`) : null);
+
+  const showDetails = async (d: DeckSummary) => {
+    details.classList.remove("hidden");
+    const bracket = h("div", { class: "muted" }, "Estimating bracket...");
+    const sugg = h("div", { class: "muted" }, "Loading suggestions from EDHREC and Commander Spellbook...");
+    details.replaceChildren(
+      h("div", { class: "details-head" }, h("h3", {}, d.name), h("button", { class: "ghost", onclick: () => details.classList.add("hidden") }, "Close")),
+      bracket, sugg);
+    details.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    api.bracket(d.id).then((b) => {
+      if (!b) return void (bracket.textContent = "No bracket estimate (the engine needs a commander).");
+      const fired = b.checks.filter((c) => c.outcome.kind === "fired");
+      bracket.className = "bracket-box";
+      bracket.replaceChildren(h("div", { class: "bracket-tier" }, `Bracket ${BRACKET_NUMBER[b.tier]}`, h("span", { class: "muted" }, ` ${b.tier} (engine estimate)`)),
+        ...fired.map((c) => h("div", { class: "small" }, c.official_line, c.evidence.length ? h("span", { class: "muted" }, ` ${c.evidence.join(", ")}`) : null)));
+    }).catch((e) => (bracket.textContent = errorText(e)));
+    try {
+      const s = await api.suggestions(d.id);
+      sugg.className = "suggestions";
+      sugg.replaceChildren(
+        h("h4", {}, "Popular with this commander (EDHREC)"),
+        s.cards ? h("ul", { class: "sugg-list" }, ...s.cards.map((c) => h("li", { title: c.list },
+          c.name, h("span", { class: "muted" }, ` ${Math.round(c.inclusion * 100)}% of decks, synergy ${Math.round(c.synergy * 100)}%`)))) : h("p", { class: "muted" }, "EDHREC unavailable."),
+        h("h4", {}, "Combos in this deck (Commander Spellbook)"),
+        s.combos ? (s.combos.included.length ? h("ul", { class: "combo-list" }, ...s.combos.included.map(comboRow)) : h("p", { class: "muted" }, "None found.")) : h("p", { class: "muted" }, "Commander Spellbook unavailable."),
+        ...(s.combos?.almost.length ? [h("h4", {}, "One card away"), h("ul", { class: "combo-list" }, ...s.combos.almost.map(comboRow))] : []),
+        ...s.errors.map((e) => h("p", { class: "warn small" }, e)));
+    } catch (e) {
+      sugg.textContent = errorText(e);
+    }
+  };
+
   const tile = (d: DeckSummary) => {
     const del = h("button", { class: "ghost danger", "aria-label": `Delete ${d.name}` }, icon(Trash2));
     del.addEventListener("click", async () => {
@@ -67,6 +143,8 @@ export async function decksScreen(root: HTMLElement): Promise<void> {
         h("div", { class: "meta" },
           h("span", { class: d.cardCount === 100 ? "" : "warn" }, `${d.cardCount} cards`),
           h("span", { class: "tile-actions" },
+            h("button", { class: "ghost", "aria-label": `Suggestions for ${d.name}`, title: "Bracket, suggestions and combos", onclick: () => void showDetails(d) }, icon(Lightbulb)),
+            h("button", { class: "ghost", "aria-label": `Edit ${d.name}`, title: "Edit", onclick: () => void edit(d) }, icon(Pencil)),
             h("a", { class: "btn ghost", href: "#new", "aria-label": "Play" }, icon(Swords)),
             del))));
   };
@@ -82,12 +160,11 @@ export async function decksScreen(root: HTMLElement): Promise<void> {
   save.addEventListener("click", async () => {
     save.disabled = true;
     try {
-      const r = await api.saveDeck(name.value, text.value);
+      const r = editing === null ? await api.saveDeck(name.value, text.value) : await api.updateDeck(editing, name.value, text.value);
+      setEditing(null);
       preview.replaceChildren(h("div", { class: `summary ${r.validation.ok ? "ok" : "warn"}` },
         icon(r.validation.ok ? CircleCheck : CircleAlert),
         r.validation.ok ? "Saved." : `Saved with problems: ${r.validation.errors.join("; ")}`));
-      name.value = "";
-      text.value = "";
       await refresh();
     } catch (e) {
       preview.replaceChildren(h("div", { class: "bad" }, errorText(e)));
@@ -101,11 +178,12 @@ export async function decksScreen(root: HTMLElement): Promise<void> {
       h("div", {}, h("h2", {}, "Your decks"), h("p", {}, "Paste a decklist to add it. Precons you import show up here too."))),
     h("div", { class: "two-col" },
       h("section", { class: "panel" },
-        h("h3", { style: "margin-bottom:14px" }, "Add a deck"),
+        formTitle,
+        h("label", { class: "field", for: "deck-link" }, "Archidekt link (optional)", h("div", { class: "row" }, link, fetchBtn)),
         h("label", { class: "field", for: "deck-name" }, "Name", name),
         h("label", { class: "field", for: "deck-text" }, "Decklist", text,
-          h("div", { class: "help" }, "Moxfield, Arena, MTGO or Archidekt text. Mark the commander with *CMDR* or a Commander section.")),
-        save, preview),
-      h("section", {}, grid))));
+          h("div", { class: "help" }, "Moxfield, Arena, MTGO or Archidekt text. Mark the commander with *CMDR* or a Commander section. A Maybeboard section is kept but not played.")),
+        h("div", { class: "row" }, save, cancelEdit), preview),
+      h("section", {}, details, grid))));
   await refresh();
 }

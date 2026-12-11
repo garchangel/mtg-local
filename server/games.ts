@@ -73,6 +73,9 @@ interface Session {
   /** Set when card effects rolled dice, so the AI pauses long enough for the animation. */
   rolled: boolean;
   status: "running" | "waiting-human" | "over" | "error";
+  /** Pause between shown AI moves; the player can change it in settings. */
+  stepMs: number;
+  db: DatabaseSync;
   driving: boolean;
   idleTimer?: ReturnType<typeof setTimeout>;
 }
@@ -161,6 +164,8 @@ export async function createGame(
     tokens: tokenArtResolver(db),
     rolled: false,
     status: "running",
+    stepMs: AI_STEP_MS,
+    db,
     driving: false,
   };
   session.adapter = await createPhaseAdapter({
@@ -182,6 +187,9 @@ export async function createGame(
     throw e;
   }
   sessions.set(id, session);
+  db.prepare("INSERT INTO games (id, setup, players) VALUES (?, ?, ?)").run(id,
+    JSON.stringify({ deckIds: body.deckIds, humanSeat, ai: body.ai ?? null }),
+    JSON.stringify(seats.map((x) => ({ name: x.name, deck: x.deckName, human: x.controller === "human" }))));
   addLog(session, null, `Game started. ${seats.map((x, i) => x.controller === "human" ? `${x.name}: you` : `${x.name}: ${session.brainNames[i]}, ${x.difficulty ?? process.env.AI_DIFFICULTY ?? "Medium"}, ${(x.persona ?? "").split(":")[0]}`).join("; ")}.`, "system");
   for (const n of notes) addLog(session, null, n, "system");
   void drive(session);
@@ -277,7 +285,11 @@ async function drive(s: Session): Promise<void> {
       if (mark !== last) unseen ||= last !== "";
       last = mark;
       if (view.over) {
-        if (s.status !== "over") addLog(s, null, brainSummary(s, view.winner), "system");
+        if (s.status !== "over") {
+          addLog(s, null, brainSummary(s, view.winner), "system");
+          s.db.prepare("UPDATE games SET ended_at = CURRENT_TIMESTAMP, winner = ?, turns = ? WHERE id = ?")
+            .run(view.winner === null ? null : s.seats[view.winner]!.name, view.turn, s.id);
+        }
         s.status = "over";
         break;
       }
@@ -298,7 +310,7 @@ async function drive(s: Session): Promise<void> {
       if (s.clients.size === 0) break;
       if (unseen || s.rolled) {
         // Dice animations take about two seconds; let them finish before the next AI move.
-        const pause = s.rolled ? Math.max(AI_STEP_MS, 2200) : AI_STEP_MS;
+        const pause = s.rolled ? Math.max(s.stepMs, 2200) : s.stepMs;
         unseen = false;
         s.rolled = false;
         await broadcast(s);
@@ -347,6 +359,32 @@ export function checkPassing(req: unknown): PassingRequest {
   throw new Error("malformed passing request");
 }
 
+export interface GameRecord {
+  id: string;
+  startedAt: string;
+  endedAt: string | null;
+  players: { name: string; deck: string; human: boolean }[];
+  winner: string | null;
+  turns: number | null;
+}
+
+/** The latest games, newest first. */
+export function listGames(db: DatabaseSync, limit = 50): GameRecord[] {
+  const rows = db.prepare("SELECT id, started_at, ended_at, players, winner, turns FROM games ORDER BY started_at DESC, rowid DESC LIMIT ?").all(limit) as Record<string, string | number | null>[];
+  return rows.map((r) => ({
+    id: String(r.id), startedAt: String(r.started_at), endedAt: r.ended_at === null ? null : String(r.ended_at),
+    players: JSON.parse(String(r.players)), winner: r.winner === null ? null : String(r.winner), turns: r.turns === null ? null : Number(r.turns),
+  }));
+}
+
+/** A new game with the same decks, seats and AI settings as an earlier one. */
+export async function rematch(db: DatabaseSync, lookup: CardLookup, gameId: string): Promise<{ id: string; humanSeat: number | null }> {
+  const row = db.prepare("SELECT setup FROM games WHERE id = ?").get(gameId) as { setup: string } | undefined;
+  if (!row) throw new Error("game not found");
+  const setup = JSON.parse(row.setup) as Parameters<typeof createGame>[2];
+  return { ...(await createGame(db, lookup, setup)), humanSeat: setup.humanSeat ?? null };
+}
+
 export function attachGameSockets(wss: WebSocketServer): void {
   wss.on("connection", (ws) => {
     let session: Session | undefined;
@@ -357,7 +395,9 @@ export function attachGameSockets(wss: WebSocketServer): void {
           | { type: "action"; actionId: string }
           | { type: "attack"; revision: number; attacks: [number, number][] }
           | { type: "block"; revision: number; blocks: [number, number][] }
-          | { type: "passing"; req: PassingRequest };
+          | { type: "passing"; req: PassingRequest }
+          | { type: "undo" }
+          | { type: "pace"; ms: number };
         if (msg.type === "join") {
           session = sessions.get(msg.gameId);
           if (!session) throw new Error("game not found");
@@ -393,6 +433,18 @@ export function attachGameSockets(wss: WebSocketServer): void {
           await session.adapter.setPassing(seat, checkPassing(msg.req));
           await broadcast(session);
           void drive(session);
+        } else if (msg.type === "undo") {
+          if (!session) throw new Error("join a game first");
+          const seat = session.clients.get(ws);
+          if (seat === null || seat === undefined) throw new Error("spectators can't act");
+          await session.adapter.undo(seat);
+          await broadcast(session);
+          void drive(session);
+        } else if (msg.type === "pace") {
+          // Spectators may set it too: watching four AIs is where pace matters most.
+          if (!session) throw new Error("join a game first");
+          if (!Number.isFinite(msg.ms)) throw new Error("malformed pace");
+          session.stepMs = Math.min(3000, Math.max(0, Math.round(msg.ms)));
         }
       } catch (e) {
         ws.send(JSON.stringify({ type: "error", message: e instanceof Error ? e.message : String(e) }));

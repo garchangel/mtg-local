@@ -27,10 +27,17 @@ export interface Deck extends DeckSummary {
   cards: DeckRow[];
 }
 
-export function saveDeck(db: DatabaseSync, name: string, rows: DeckRow[], notes: string | null = null): number {
+/** Inserts a deck, or with `id` replaces that deck's name and card list (notes are kept). */
+export function saveDeck(db: DatabaseSync, name: string, rows: DeckRow[], notes: string | null = null, id?: number): number {
   db.exec("BEGIN");
   try {
-    const deckId = Number(db.prepare("INSERT INTO decks (name, notes) VALUES (?, ?)").run(name, notes).lastInsertRowid);
+    let deckId: number;
+    if (id === undefined) deckId = Number(db.prepare("INSERT INTO decks (name, notes) VALUES (?, ?)").run(name, notes).lastInsertRowid);
+    else {
+      if (db.prepare("UPDATE decks SET name = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(name, id).changes === 0) throw new Error("deck not found");
+      db.prepare("DELETE FROM deck_cards WHERE deck_id = ?").run(id);
+      deckId = id;
+    }
     const ins = db.prepare(
       `INSERT INTO deck_cards (deck_id, oracle_id, name, printing, board, quantity)
        VALUES (?, ?, ?, ?, ?, ?)

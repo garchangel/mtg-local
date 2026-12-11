@@ -366,3 +366,26 @@ kbd { font: 600 11px var(--font-body); padding: 1px 6px; border-radius: 4px; bac
 .effect-row .title { font-family: var(--font-display); font-weight: 700; margin-bottom: 4px; }
 .effect-row p { margin: 0; color: var(--fg); line-height: 1.45; }
 .zoom .text-card .effect-art { width: 96px; border-radius: 6px; float: right; margin: 0 0 8px 10px; }
+
+/* Deck details: bracket, suggestions, combos. */
+.row { display: flex; gap: 8px; align-items: center; }
+.row input { flex: 1; }
+.small { font-size: 12px; }
+.deck-details { margin-bottom: 16px; display: grid; gap: 12px; }
+.deck-details .details-head { display: flex; justify-content: space-between; align-items: center; }
+.deck-details h4 { margin: 10px 0 6px; font-size: 13px; color: var(--fg-muted); text-transform: uppercase; letter-spacing: .06em; }
+.bracket-box { display: grid; gap: 4px; }
+.bracket-tier { font-family: var(--font-display); font-weight: 700; font-size: 18px; color: var(--gold, #f59e0b); }
+.sugg-list { columns: 2; column-gap: 24px; margin: 0; padding-left: 18px; font-size: 13px; }
+.sugg-list li { break-inside: avoid; margin-bottom: 3px; }
+.combo-list { margin: 0; padding-left: 18px; font-size: 13px; display: grid; gap: 4px; }
+.bracket-chip { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; border: 1px solid rgba(245, 158, 11, .5); color: #fbbf24; }
+.history { margin-top: 28px; }
+.history table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.history td, .history th { padding: 6px 8px; text-align: left; border-bottom: 1px solid rgba(255,255,255,.06); }
+.zoom .zoom-facts { margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: rgba(5, 8, 18, .92); font-size: 12px; line-height: 1.5; display: grid; gap: 2px; }
+.picker { display: grid; gap: 12px; }
+.picker-foot { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
+.pile-card.pick { cursor: pointer; outline: 2px solid transparent; outline-offset: 2px; transition: outline-color 120ms, transform 120ms; }
+.pile-card.pick.on { outline-color: var(--gold, #f59e0b); transform: translateY(-3px); }
+.pile-card.pick:focus-visible { outline-color: #fff; }

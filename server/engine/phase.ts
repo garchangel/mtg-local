@@ -132,14 +132,29 @@ export function pickOptions(options: ActionOption[], heuristicId: string | null)
   return head;
 }
 
-export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<EngineAdapter> {
+function startWorker(): { worker: Worker; rpc: Rpc } {
   if (!existsSync(WASM)) throw new Error("Rules engine not installed. Run `npm run setup`.");
   const worker = new Worker(new URL("./phase-worker.ts", import.meta.url), {
     workerData: { wasmPath: WASM, cardDataPath: CARD_DATA },
     // AI search recurses deeply; phase.rs runs its own games on a 32 MB stack.
     resourceLimits: { stackSizeMb: 64 },
   });
-  const rpc = new Rpc(worker);
+  return { worker, rpc: new Rpc(worker) };
+}
+
+/** The engine's Commander bracket estimate (1-4) for a deck, by card names. Null without a commander. */
+export async function estimateBracket(commander: string[], mainDeck: string[]): Promise<unknown> {
+  const { worker, rpc } = startWorker();
+  try {
+    await rpc.ready;
+    return await rpc.call("bracket", commander, mainDeck);
+  } finally {
+    await worker.terminate();
+  }
+}
+
+export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<EngineAdapter> {
+  const { worker, rpc } = startWorker();
   await rpc.ready;
   let personas: (string | undefined)[] = [];
   // Per seat: the last question asked and the label the model picked, to answer repeats without a call.
@@ -197,6 +212,10 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
       emit(await rpc.call<Logs>("setPassing", seat, req));
     },
 
+    async undo(seat) {
+      emit(await rpc.call<Logs>("undo", seat));
+    },
+
     async chooseStartingPlayer(seat) {
       const r = await rpc.call<Logs & { ok: boolean }>("startWith", seat);
       emit(r);
@@ -233,14 +252,14 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
     const pass = options.find((o) => o.kind === "PassPriority");
     const onlyPass = options.length === 1 && pass;
     if (pass && (autoPass || onlyPass)) {
-      emit(await rpc.call<Logs>("submit", seat, pass.id));
+      emit(await rpc.call<Logs>("submit", seat, pass.id, false));
       return true;
     }
     // A Declare Blockers phase stop makes the engine ask even with nothing able to block (CR 509.1);
     // that is no choice, so declare no blocks. The stop's priority window in the step still follows.
     const noBlocks = options.find((o) => o.kind === "DeclareBlockers" && o.label === "No blocks");
     if (!noBlocks || ((await rpc.call<GameView>("view", seat)).waiting.block?.blockers.length ?? 1) > 0) return false;
-    emit(await rpc.call<Logs>("submit", seat, noBlocks.id));
+    emit(await rpc.call<Logs>("submit", seat, noBlocks.id, false));
     return true;
   }
 

@@ -11,9 +11,14 @@ import { parseDeckText, resolve } from "./decks/parse.ts";
 import { validateDeck, type DeckCard } from "./decks/validate.ts";
 import { deleteDeck, getDeck, listDecks, saveDeck, toDeckCards, type DeckRow } from "./decks/repo.ts";
 import { fetchPrecon, listRecentPrecons, mtgjsonToRows } from "./decks/precons.ts";
-import { aiChoices, attachGameSockets, createGame } from "./games.ts";
+import { aiChoices, attachGameSockets, createGame, listGames, rematch } from "./games.ts";
+import { fetchArchidekt } from "./decks/archidekt.ts";
+import { edhrecSuggestions, spellbookCombos } from "./suggest/index.ts";
+import { estimateBracket } from "./engine/phase.ts";
 
 const db = getDb();
+/** Bracket estimates per deck id (each spins up an engine worker); dropped when the deck is edited. */
+const brackets = new Map<number, Promise<unknown>>();
 const lookup = createLookup(db);
 
 class HttpError extends Error {
@@ -96,8 +101,48 @@ const routes: [string, RegExp, Handler][] = [
     send(res, 201, { id, validation: p.validation });
   }],
   ["GET", /^\/api\/decks\/(\d+)$/, async (_q, res, m) => send(res, 200, validateStored(Number(m[1])))],
+  ["PUT", /^\/api\/decks\/(\d+)$/, async (req, res, m) => {
+    const { name, text } = await readJson<{ name: string; text: string }>(req);
+    if (!name?.trim()) throw new HttpError(400, "name required");
+    if (!getDeck(db, Number(m[1]))) throw new HttpError(404, "deck not found");
+    const p = previewDeck(String(text ?? ""));
+    if (p.unresolved.length) return send(res, 422, { error: "unresolved cards", ...p });
+    saveDeck(db, name.trim(), p.rows, null, Number(m[1]));
+    brackets.delete(Number(m[1]));
+    send(res, 200, { id: Number(m[1]), validation: p.validation });
+  }],
+  ["POST", /^\/api\/decks\/archidekt$/, async (req, res) => {
+    const { link } = await readJson<{ link: string }>(req);
+    send(res, 200, await fetchArchidekt(db, String(link ?? "")).catch((e: Error) => { throw new HttpError(400, e.message); }));
+  }],
+  ["GET", /^\/api\/decks\/(\d+)\/suggestions$/, async (_q, res, m) => {
+    const deck = getDeck(db, Number(m[1]));
+    if (!deck) throw new HttpError(404, "deck not found");
+    const commanders = deck.cards.filter((c) => c.board === "commander").map((c) => c.name);
+    const main = deck.cards.filter((c) => c.board === "main").map((c) => c.name);
+    if (!commanders.length) throw new HttpError(400, "the deck has no commander");
+    const have = new Set([...commanders, ...main].map((n) => n.toLowerCase()));
+    // Each source fails on its own; one being down should not hide the other.
+    const [cards, combos] = await Promise.allSettled([edhrecSuggestions(db, commanders[0]!, have), spellbookCombos(db, commanders, main)]);
+    send(res, 200, {
+      cards: cards.status === "fulfilled" ? cards.value : null,
+      combos: combos.status === "fulfilled" ? combos.value : null,
+      errors: [cards, combos].flatMap((r) => (r.status === "rejected" ? [String(r.reason?.message ?? r.reason)] : [])),
+    });
+  }],
+  ["GET", /^\/api\/decks\/(\d+)\/bracket$/, async (_q, res, m) => {
+    const id = Number(m[1]);
+    const deck = getDeck(db, id);
+    if (!deck) throw new HttpError(404, "deck not found");
+    if (!brackets.has(id)) {
+      const names = (b: string) => deck.cards.filter((c) => c.board === b).flatMap((c) => Array<string>(c.qty).fill(c.name));
+      brackets.set(id, estimateBracket(names("commander"), names("main")).catch((e) => { brackets.delete(id); throw e; }));
+    }
+    send(res, 200, await brackets.get(id));
+  }],
   ["DELETE", /^\/api\/decks\/(\d+)$/, async (_q, res, m) => {
     if (!deleteDeck(db, Number(m[1]))) throw new HttpError(404, "deck not found");
+    brackets.delete(Number(m[1]));
     send(res, 204, null);
   }],
 
@@ -121,6 +166,8 @@ const routes: [string, RegExp, Handler][] = [
     const body = await readJson<Parameters<typeof createGame>[2]>(req);
     send(res, 201, await createGame(db, lookup, body));
   }],
+  ["GET", /^\/api\/games$/, async (_q, res) => send(res, 200, listGames(db))],
+  ["POST", /^\/api\/games\/([0-9a-f-]{36})\/rematch$/, async (_q, res, m) => send(res, 201, await rematch(db, lookup, m[1]!))],
 ];
 
 /**

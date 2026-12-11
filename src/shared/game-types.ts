@@ -15,6 +15,7 @@ export type {
   PlayerEffect,
   PlayerView,
   StackItem,
+  Target,
   WaitingView,
   Zone,
 } from "../../server/engine/adapter";
@@ -31,4 +32,6 @@ export type ClientMessage =
   | { type: "action"; actionId: string }
   | { type: "attack"; revision: number; attacks: [number, number][] }
   | { type: "block"; revision: number; blocks: [number, number][] }
-  | { type: "passing"; req: PassingRequest };
+  | { type: "passing"; req: PassingRequest }
+  | { type: "undo" }
+  | { type: "pace"; ms: number };

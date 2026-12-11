@@ -41,6 +41,8 @@ Env: AI_DEFAULT_BRAIN, LLM_BACKEND=off, TABLE_TALK=off, OLLAMA_HOST, OPENAI_BASE
 AI_STEP_MS (250), GAME_IDLE_MS (600000), ALLOWED_ORIGINS. Findings: docs/llm-local.md.
 
 ## Current step
+0.2.0 released: undo, card picker, hotkeys, combat and target arrows, settings, rematch and history,
+deck editing, Archidekt links, bracket estimate, suggestions (server/suggest/: EDHREC + Commander Spellbook).
 Sharing, invite-only (docs/sharing-plan.md): phases 1 and 2 done; phase 3 only if asked.
 Done: pass by turn / phase stops (docs/priority-plan.md), optional sound cues (src/ui/sound.ts).
 Engine contract for other rules engines: docs/engine-adapter.md.

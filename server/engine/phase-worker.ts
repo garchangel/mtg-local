@@ -8,7 +8,7 @@ import { parentPort, workerData } from "node:worker_threads";
 import { blockProblem } from "./blocks.ts";
 import { mapGet, playerEffects, RING_LEVELS } from "./effects.ts";
 import { effectText, triggerOrderLabel, triggerText } from "./triggers.ts";
-import type { ActionOption, AttackChoice, BlockChoice, CardView, GameView, PassingView, PlayerView, StackItem, Zone, DieRoll } from "./adapter.ts";
+import type { ActionOption, AttackChoice, BlockChoice, CardView, GameView, PassingView, PlayerView, StackItem, Target, Zone, DieRoll } from "./adapter.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
@@ -34,6 +34,8 @@ let seats: SeatMeta[] = [];
 let printings: Record<string, string> = {}; // oracle id -> Scryfall printing id
 let gameId = "";
 let legalCache: { seat: number; revision: number; actions: Any[] } | null = null;
+/** The engine checkpoint taken before a human's last own action, for undo. Cleared once another seat acts. */
+let checkpoint: { seat: number; json: string; scope: string } | null = null;
 
 const ZONES: Record<string, Zone> = {
   Battlefield: "battlefield", Hand: "hand", Library: "library", Graveyard: "graveyard",
@@ -273,8 +275,25 @@ function view(viewer: number | null): GameView {
   for (const p of st.players) for (const id of p.graveyard ?? []) add(id);
   for (const id of st.exile ?? []) add(id);
   if (viewer !== null) for (const id of st.players[viewer]?.hand ?? []) add(id);
-  const attackers = new Set<number>((st.combat?.attackers ?? []).map((a: Any) => a.object_id ?? a.attacker ?? a[0]));
-  for (const c of cards) if (attackers.has(c.id)) c.attacking = true;
+  const byId = new Map(cards.map((c) => [c.id, c]));
+  for (const a of st.combat?.attackers ?? []) {
+    const c = byId.get(a.object_id);
+    if (!c) continue;
+    c.attacking = true;
+    const t = toTarget(a.attack_target);
+    if (t) c.attackTarget = t;
+  }
+  // blocker_assignments: attacker -> blockers.
+  for (const [attacker, blockers] of entries(st.combat?.blocker_assignments)) {
+    for (const b of (blockers as number[]) ?? []) {
+      const c = byId.get(b);
+      if (c) (c.blocking ??= []).push(Number(attacker));
+    }
+  }
+  for (const c of cards) {
+    const t = toTarget(st.objects[c.id]?.attached_to);
+    if (t) c.attachedTo = t;
+  }
   const bearers = new Set(st.players.map((p: Any) => mapGet(st.ring_bearer, p.id)).filter((id: Any) => typeof id === "number"));
   for (const c of cards) if (bearers.has(c.id)) c.ringBearer = true;
 
@@ -288,6 +307,7 @@ function view(viewer: number | null): GameView {
         ? triggerText({ source_name: objName(st, src), description: e.kind?.data?.description })
         : kind === "Spell" ? objName(st, src) : `${objName(st, src)} (${kind === "ActivatedAbility" ? "ability" : kind.toLowerCase()})`,
       ...(typeof src === "number" ? { sourceId: src } : {}),
+      targets: abilityTargets(e.kind?.data?.ability),
     };
   });
 
@@ -307,8 +327,38 @@ function view(viewer: number | null): GameView {
     ...(viewer !== null ? { passing: passingView(st, viewer) } : {}),
     over: wf.type === "GameOver",
     winner: wf.type === "GameOver" ? (wf.data?.winner ?? null) : null,
+    ...(viewer !== null && checkpoint?.seat === viewer && wf.type !== "GameOver" ? { canUndo: true } : {}),
+    ...(viewer !== null && seat === viewer && wf.type !== "Priority" ? pickCards(st, viewer) : {}),
     ...(st.day_night === "Day" || st.day_night === "Night" ? { dayNight: st.day_night === "Day" ? "day" as const : "night" as const } : {}),
   };
+}
+
+/** Engine maps (HashMap) as [key, value] pairs, whether serialized as an object or a pair list. */
+function entries(m: Any): [string, Any][] {
+  if (!m) return [];
+  return Array.isArray(m) ? m.map((e: Any) => [String(e[0]), e[1]]) : Object.entries(m);
+}
+
+/** TargetRef ({Object}/{Player}), AttackTarget and AttachTarget ({type, data}) as a neutral Target. */
+function toTarget(t: Any): Target | null {
+  if (!t) return null;
+  if (typeof t.Player === "number") return { seat: t.Player };
+  if (typeof t.Object === "number") return { card: t.Object };
+  if (t.type === "Player" && typeof t.data === "number") return { seat: t.data };
+  if (typeof t.data === "number") return { card: t.data };
+  return null;
+}
+
+/** A stack entry's targets, including those of chained sub-abilities ("deal 2 damage to X and 1 to Y"). */
+function abilityTargets(ability: Any): Target[] {
+  const out: Target[] = [];
+  for (let a = ability, depth = 0; a && depth < 8; a = a.sub_ability, depth++) {
+    for (const t of a.targets ?? []) {
+      const x = toTarget(t);
+      if (x && !out.some((o) => JSON.stringify(o) === JSON.stringify(x))) out.push(x);
+    }
+  }
+  return out;
 }
 
 function decisionSource(wf: Any): number | undefined {
@@ -353,6 +403,7 @@ function declareCombat(seat: number, revision: number, kind: "DeclareAttackers" 
   if ((derived.state_revision ?? -1) !== revision) throw new Error("stale action: the game moved on, choose again");
   const action = { type: kind, data: data(wf) };
   legalCache = null;
+  capture_(seat);
   const r = w.submit_action(seat, action);
   const err = rejected(r);
   if (err) {
@@ -402,7 +453,7 @@ function genericLabel(st: Any, type: string, d: Any): string {
   return parts.length ? `${words}: ${parts.join(", ")}` : words;
 }
 
-function describe(st: Any, a: Any): { label: string; cardId?: number } {
+function describe(st: Any, a: Any): { label: string; cardId?: number; cardIds?: number[] } {
   const d = a.data ?? {};
   switch (a.type) {
     case "PassPriority": return { label: st.stack?.length ? "Pass (let it resolve)" : "Pass priority" };
@@ -426,11 +477,14 @@ function describe(st: Any, a: Any): { label: string; cardId?: number } {
       if (!asg.length) return { label: "No blocks" };
       return { label: `Block: ${asg.map(([b, at]: Any) => `${objName(st, b)} blocks ${objName(st, at)}`).join(", ")}` };
     }
-    case "ChooseTarget": return { label: `Target ${targetName(st, d.target)}` };
+    case "ChooseTarget": {
+      const t = toTarget(d.target);
+      return { label: `Target ${targetName(st, d.target)}`, ...(t && "card" in t ? { cardId: t.card } : {}) };
+    }
     case "SelectTargets": return { label: `Targets: ${(d.targets ?? []).map((t: Any) => targetName(st, t)).join(", ")}` };
     case "SelectCards": {
       const c: number[] = d.cards ?? [];
-      return { label: c.length ? `Choose ${c.map((id) => objName(st, id)).join(", ")}` : "Choose nothing" };
+      return { label: c.length ? `Choose ${c.map((id) => objName(st, id)).join(", ")}` : "Choose nothing", cardIds: c };
     }
     case "DecideOptionalEffect": return { label: optionalLabel(st, !!d.accept) };
     case "DecideOptionalEffectAndRemember":
@@ -494,7 +548,22 @@ function legal(seat: number): { options: ActionOption[]; autoPass: boolean } {
   // Ids carry the state revision so a click on an outdated option can never
   // be applied to a different option list.
   const options = actions.map((a, i): ActionOption => ({ id: actionId(revision, i), kind: a.type, ...describe(st, a) }));
-  return { options, autoPass: !!la.autoPassRecommended };
+  return { options, autoPass: !!la.autoPassRecommended && !targetedBy(st, seat) };
+}
+
+/** Cards offered by a choose-cards prompt (they may be in a library or hand), for the picker. */
+function pickCards(st: Any, seat: number): { pick?: CardView[] } {
+  const ids = new Set(legal(seat).options.flatMap((o) => o.cardIds ?? []));
+  const cards = [...ids].map((id) => st.objects[id]).filter(Boolean).map(cardView);
+  return cards.length ? { pick: cards } : {};
+}
+
+/** An opponent's spell or ability on top of the stack targets this player or something they control. */
+function targetedBy(st: Any, seat: number): boolean {
+  const top = (st.stack ?? [])[(st.stack ?? []).length - 1];
+  if (!top || top.controller === seat) return false;
+  return abilityTargets(top.kind?.data?.ability).some((t) =>
+    "seat" in t ? t.seat === seat : st.objects[t.card]?.controller === seat);
 }
 
 function entryText(e: Any): string {
@@ -553,7 +622,8 @@ function actionId(revision: number, index: number): string {
   return `r${revision}a${index}`;
 }
 
-function submit(seat: number, id: string): { logs: { seat: number | null; text: string }[] } {
+/** `capture`: a human's own choice, which undo can take back. Auto-passes and AI picks don't capture. */
+function submit(seat: number, id: string, capture = true): { logs: { seat: number | null; text: string }[] } {
   const m = /^r(-?\d+)a(\d+)$/.exec(id);
   if (!m) throw new Error("malformed action id");
   legal(seat);
@@ -563,6 +633,7 @@ function submit(seat: number, id: string): { logs: { seat: number | null; text: 
   const action = legalCache.actions[Number(m[2])];
   if (!action) throw new Error("unknown action");
   legalCache = null;
+  if (capture) capture_(seat);
   const r = w.submit_action(seat, action);
   const err = rejected(r);
   if (err) throw new Error(`engine rejected action: ${err}`);
@@ -603,8 +674,10 @@ function aiAct(seat: number, difficulty: string, optionId: string | null): Any {
   if (optionId) {
     const m = /a(\d+)$/.exec(optionId);
     const chosen = m ? legal(seat) && legalCache?.actions[Number(m[1])] : undefined;
-    return { ...submit(seat, optionId), acted: true, passed: chosen?.type === "PassPriority" };
+    checkpoint = null;
+    return { ...submit(seat, optionId, false), acted: true, passed: chosen?.type === "PassPriority" };
   }
+  checkpoint = null;
   const p = w.get_ai_action_proposal(difficulty, seat);
   if (!p) return { logs: [], acted: false };
   const r = w.submit_ai_action_proposal(p.token, seat, p.action);
@@ -708,7 +781,29 @@ function passingView(st: Any, seat: number): PassingView {
 
 /** Engine HashMaps serialize as objects keyed by id, or as [key, value] pairs. */
 
-const methods: Record<string, (...args: Any[]) => unknown> = { newGame, view, legal, submit, declareAttacks, declareBlocks, setPassing, aiPreview, aiAct, startWith };
+/** Saves the engine's checkpoint before a human's own action, for undo. */
+function capture_(seat: number): void {
+  const c = w.capture_local_checkpoint(null);
+  checkpoint = c?.kind === "captured" && typeof c.json === "string" ? { seat, json: c.json, scope: c.context?.scope ?? "" } : null;
+}
+
+/** Take back the seat's last own action. The engine decides whether that is still allowed. */
+function undo(seat: number) {
+  const cp = checkpoint;
+  if (!cp || cp.seat !== seat) throw new Error("Nothing to take back");
+  checkpoint = null;
+  legalCache = null;
+  const r = w.undo_to_checkpoint(cp.json, cp.scope);
+  if (r?.status !== "restored") throw new Error(`Can't take that back${r?.reason ? `: ${r.reason}` : ""}`);
+  return { logs: [{ seat, text: `${seatName(seat)} took back their last action` }] };
+}
+
+/** The engine's Commander bracket estimate for one deck; null without a commander. */
+function bracket(commander: string[], mainDeck: string[]): Any {
+  return w.estimate_bracket_for_deck({ deck: { commander, main_deck: mainDeck } }) ?? null;
+}
+
+const methods: Record<string, (...args: Any[]) => unknown> = { newGame, view, legal, submit, declareAttacks, declareBlocks, setPassing, aiPreview, aiAct, startWith, undo, bracket };
 
 parentPort!.on("message", (msg: { id: number; method: string; args: Any[] }) => {
   try {

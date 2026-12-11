@@ -1,6 +1,6 @@
 // Game screen: Pixi board plus a DOM side panel (turn, stack, log) and action bar.
 import { Application } from "pixi.js";
-import { BotMessageSquare, Layers, ScrollText } from "lucide";
+import { BotMessageSquare, Layers, RotateCcw, ScrollText, Undo2 } from "lucide";
 import { Board } from "../render/board";
 import { GameSocket } from "../net/game-socket";
 import { imageUrl } from "../net/api";
@@ -10,6 +10,8 @@ import { icon } from "./icons";
 import { showOpeningRoll, showRolls } from "./dice";
 import { createPassing } from "./passing";
 import { cuesFor, play, soundSettings } from "./sound";
+import { tablePrefs, tableSettings, type TablePrefs } from "./settings";
+import { api } from "../net/api";
 
 /** Engine log lines that only name a step; the phase tracker already shows these. */
 const STEP_ONLY = /^(untap|upkeep|draw|first main|second main|beginning of combat|declare (attackers|blockers)|combat damage|end of combat|end|cleanup)( step| phase)?$/i;
@@ -66,7 +68,8 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   const passBtn = h("button", { class: "primary lg pass hidden" });
   const menu = h("div", { class: "menu hidden", role: "menu" });
   const zoom = h("div", { class: "zoom hidden" });
-  const passing = createPassing((req) => socket.passing(req), soundSettings);
+  const passing = createPassing((req) => socket.passing(req), () => [...soundSettings(), ...tableSettings(applyPrefs)]);
+  const undoBtn = h("button", { class: "ghost hidden", title: "Take back your last action (Z)", onclick: () => socket.undo() }, icon(Undo2), "Undo");
   root.replaceChildren(
     h("div", { class: "game" },
       canvasHost,
@@ -76,7 +79,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
         h("div", { class: "side-section log-wrap" },
           h("div", { class: "feed-tabs", role: "tablist", "aria-label": "Game feeds" }, tabs.play, tabs.talk),
           log, talk)),
-      h("div", { class: "actions" }, options, passing.banner, passing.buttons, passBtn, passing.gear),
+      h("div", { class: "actions" }, undoBtn, options, passing.banner, passing.buttons, passBtn, passing.gear),
       menu, zoom),
   );
 
@@ -111,6 +114,11 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     effects: showEffects,
     effectActions: (e, actions, x, y) => showCardMenu({ name: e.label }, actions, x, y),
   });
+  function applyPrefs(p: TablePrefs): void {
+    board.setPrefs(p);
+    socket.pace(p.aiPace);
+  }
+  applyPrefs(tablePrefs());
   const logSeqs = new Set<number>();
   let passAction: ActionOption | undefined;
   /** What Space does: pass priority, or the highlighted choice when there is no pass (keep hand, no attack). */
@@ -177,6 +185,73 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     renderStack(m.view);
     renderActions(m.actions);
     appendLog(m.log);
+    undoBtn.classList.toggle("hidden", !m.view.canUndo);
+    if (m.view.over) showGameOver();
+  }
+
+  let overShown = false;
+  /** Rematch (same decks, seats and AI) or a new game, once the game ends. */
+  function showGameOver(): void {
+    if (overShown) return;
+    overShown = true;
+    const btn = h("button", { class: "primary" }, icon(RotateCcw), "Rematch");
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        const r = await api.rematch(gameId);
+        location.hash = `game/${r.id}/${r.humanSeat ?? "watch"}`;
+      } catch (e) {
+        hint.textContent = e instanceof Error ? e.message : String(e);
+        btn.disabled = false;
+      }
+    });
+    options.replaceChildren(btn, h("a", { class: "btn ghost", href: "#new" }, "New game"));
+  }
+
+  /** Card choices (discard, choose N): one picker instead of a button per combination. */
+  let pickSel = new Set<number>();
+  let pickKey = "";
+  let closePick: (() => void) | null = null;
+  function cardChoices(actions: ActionOption[]): ActionOption[] {
+    return view?.pick?.length ? actions.filter((a) => a.cardIds) : [];
+  }
+  function openPicker(choices: ActionOption[]): void {
+    const cards = view?.pick ?? [];
+    const sizes = [...new Set(choices.map((a) => a.cardIds!.length))].sort((a, b) => a - b);
+    const need = sizes.length === 1 ? `${sizes[0]}` : `${sizes[0]} to ${sizes[sizes.length - 1]}`;
+    const match = () => choices.find((a) => a.cardIds!.length === pickSel.size && a.cardIds!.every((id) => pickSel.has(id)));
+    const confirm = h("button", { class: "primary" }, "Confirm");
+    const count = h("span", { class: "muted" });
+    const refresh = () => {
+      const m = match();
+      confirm.disabled = !m;
+      count.textContent = `${pickSel.size} selected, choose ${need}.`;
+      for (const t of Array.from(grid.children)) t.classList.toggle("on", pickSel.has(Number((t as HTMLElement).dataset.id)));
+    };
+    const grid = h("div", { class: "pile-grid" }, ...cards.map((c) => {
+      const tile = h("button", { class: "pile-card pick", title: c.name, "data-id": String(c.id), "aria-label": c.name },
+        c.scryfallId ? h("img", { src: imageUrl(c.scryfallId, "small"), alt: c.name }) : h("span", {}, c.name));
+      tile.addEventListener("click", () => {
+        if (pickSel.has(c.id)) pickSel.delete(c.id);
+        else {
+          // At the single size, a full selection swaps out the oldest pick instead of refusing the click.
+          if (sizes.length === 1 && pickSel.size >= sizes[0]! && sizes[0]! > 0) pickSel.delete(pickSel.values().next().value!);
+          pickSel.add(c.id);
+        }
+        refresh();
+      });
+      tile.addEventListener("mouseenter", (e) => showZoom(c, e.clientX, e.clientY));
+      tile.addEventListener("mouseleave", () => zoom.classList.add("hidden"));
+      return tile;
+    }));
+    confirm.addEventListener("click", () => {
+      const m = match();
+      if (!m) return;
+      closePick?.();
+      socket.act(m.id);
+    });
+    closePick = openPanel(view?.waiting.prompt ?? "Choose cards", h("div", { class: "picker" }, grid, h("div", { class: "picker-foot" }, count, confirm)));
+    refresh();
   }
 
   const nameOf = (v: GameView, s: number | null | undefined) => v.players.find((p) => p.seat === s)?.name ?? "?";
@@ -340,14 +415,27 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     // Card actions live on the board (click or drag the glowing card); the bar holds the rest.
     const cardPlays = actions.filter((a) => a.cardId !== undefined).length;
     passAction = actions.find((a) => a.kind === "PassPriority");
-    const rest = actions.filter((a) => a.cardId === undefined && a !== passAction);
+    const choices = cardChoices(actions);
+    const key = choices.map((a) => a.id).join();
+    if (key !== pickKey) {
+      pickKey = key;
+      pickSel = new Set();
+      closePick?.();
+      closePick = null;
+      if (choices.length) openPicker(choices);
+    }
+    const rest = actions.filter((a) => a.cardId === undefined && a !== passAction && !choices.includes(a));
+    if (choices.length) {
+      const reopen: ActionOption = { id: "pick", kind: "Pick", label: "Choose cards..." };
+      rest.unshift(reopen);
+    }
     // With no pass available the first real choice is the expected one; give it the primary style.
     // Never make a backing-out choice (cancel) the highlighted one that Space triggers.
     const lead = passAction ? undefined : rest.find((a) => a.id !== "ai" && a.kind !== "CancelCast");
     const space = passAction ?? lead;
-    spaceAction = space && (() => socket.act(space.id));
+    spaceAction = space && (() => (space.id === "pick" ? openPicker(choices) : socket.act(space.id)));
     options.replaceChildren(...rest.map((a) =>
-      h("button", { class: a.id === "ai" ? "ghost" : a === lead ? "primary" : "", onclick: () => socket.act(a.id) },
+      h("button", { class: a.id === "ai" ? "ghost" : a === lead ? "primary" : "", onclick: () => (a.id === "pick" ? openPicker(choices) : socket.act(a.id)) },
         a.label, a === lead ? h("kbd", {}, "Space") : null)));
     passBtn.classList.toggle("hidden", !passAction);
     if (passAction) {
@@ -421,7 +509,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   }
 
   /** A modal panel over the board; Esc, Close or a click outside closes it. */
-  function openPanel(title: string, body: HTMLElement): void {
+  function openPanel(title: string, body: HTMLElement): () => void {
     zoom.classList.add("hidden");
     const close = () => {
       overlay.remove();
@@ -436,6 +524,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     overlay.addEventListener("click", (e) => e.target === overlay && close());
     addEventListener("keydown", onEsc);
     root.append(overlay);
+    return close;
   }
 
   /** Every player-wide effect of one player: the Ring, emblems, designations, counters. */
@@ -460,13 +549,36 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   function showZoom(card: CardView | null, x: number, y: number): void {
     if (!card || card.faceDown || !menu.classList.contains("hidden")) return void zoom.classList.add("hidden");
     const pt = card.power !== undefined && card.toughness !== undefined ? `${card.power}/${card.toughness}` : "";
+    const facts = view ? cardFacts(card, view) : [];
     zoom.replaceChildren(card.scryfallId
       ? h("img", { src: imageUrl(card.scryfallId, "large"), alt: card.name })
       : h("div", { class: "text-card" },
           h("div", { class: "title" }, card.name),
           h("div", { class: "muted" }, card.types.join(" ")),
-          pt ? h("div", {}, pt) : null));
-    placeZoom(x, y, 336, 468);
+          pt ? h("div", {}, pt) : null),
+      ...(facts.length ? [h("div", { class: "zoom-facts" }, ...facts.map((f) => h("div", {}, f)))] : []));
+    placeZoom(x, y, 336, 468 + facts.length * 20);
+  }
+
+  /** What the image can't show: current P/T against printed, counters, damage, attachments, controller. */
+  function cardFacts(c: CardView, v: GameView): string[] {
+    const out: string[] = [];
+    const name = (id: number) => v.cards.find((x) => x.id === id)?.name ?? "a card";
+    const target = (t: NonNullable<CardView["attachedTo"]>) => ("seat" in t ? nameOf(v, t.seat) : name(t.card));
+    if (c.zone === "battlefield" && c.power !== undefined && c.toughness !== undefined) {
+      const changed = c.basePower !== undefined && (c.power !== c.basePower || c.toughness !== c.baseToughness);
+      out.push(`Power/toughness ${c.power}/${c.toughness}${changed ? ` (printed ${c.basePower}/${c.baseToughness})` : ""}`);
+    }
+    if (c.damage) out.push(`${c.damage} damage marked`);
+    const counters = Object.entries(c.counters).map(([k, n]) => `${n} ${k.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()}`);
+    if (counters.length) out.push(`Counters: ${counters.join(", ")}`);
+    if (c.attachedTo) out.push(`Attached to ${target(c.attachedTo)}`);
+    const gear = v.cards.filter((x) => x.attachedTo && "card" in x.attachedTo && x.attachedTo.card === c.id);
+    if (gear.length) out.push(`Wearing ${gear.map((x) => x.name).join(", ")}`);
+    if (c.attackTarget) out.push(`Attacking ${target(c.attackTarget)}`);
+    if (c.blocking?.length) out.push(`Blocking ${c.blocking.map(name).join(", ")}`);
+    if (c.zone === "battlefield" && c.controller !== c.owner) out.push(`Controlled by ${nameOf(v, c.controller)}, owned by ${nameOf(v, c.owner)}`);
+    return out;
   }
 
   /** Place the preview box beside the pointer, kept inside the window. */
@@ -498,7 +610,28 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   const onKey = (e: KeyboardEvent) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
     if (menu.classList.contains("hidden") && !e.repeat && passing.key(e)) return void e.preventDefault();
-    if (e.key === "Escape") hideMenu();
+    if (e.repeat || e.altKey) return;
+    // Z or Cmd/Ctrl+Z: take back your last action.
+    if (e.key.toLowerCase() === "z" && !e.shiftKey && view?.canUndo) return void (e.preventDefault(), socket.undo());
+    // 1-9 pick the nth menu entry, or the nth button in the action bar.
+    if (/^[1-9]$/.test(e.key) && !e.metaKey && !e.ctrlKey) {
+      const scope = menu.classList.contains("hidden") ? options : menu;
+      const btn = scope.querySelectorAll<HTMLButtonElement>("button:not(.ghost)")[Number(e.key) - 1];
+      if (btn) return void (e.preventDefault(), btn.click());
+    }
+    // Enter confirms attackers or blockers, like Space.
+    if (e.key === "Enter" && (attack || block) && spaceAction) {
+      e.preventDefault();
+      const run = spaceAction;
+      spaceAction = undefined;
+      return void run();
+    }
+    if (e.key === "Escape") {
+      if (!menu.classList.contains("hidden")) return hideMenu();
+      // Esc backs out of a half-built attack or block.
+      if (attack && picked.size) { picked.clear(); renderBoard(); renderActions(lastActions); }
+      if (block && (blocks.size || pendingBlocker !== null)) { blocks.clear(); pendingBlocker = null; renderBoard(); renderActions(lastActions); }
+    }
     // An open card menu keeps normal keyboard behavior (Space clicks its focused button).
     if (e.code !== "Space" || !menu.classList.contains("hidden")) return;
     // Space on a focused button would also click it natively; handle it once, here.

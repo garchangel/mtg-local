@@ -28,6 +28,12 @@ export interface CardView {
   commanderTax?: number;
   /** CR 701.54: the creature the Ring is on. */
   ringBearer?: boolean;
+  /** CR 508.1b: what this attacking creature attacks. */
+  attackTarget?: Target;
+  /** CR 509.1a: the attackers this creature blocks. */
+  blocking?: number[];
+  /** CR 301.5 / CR 303.4: the permanent or player an Aura or Equipment is attached to. */
+  attachedTo?: Target;
   /** Tokens without an exact printed token id: what to match Scryfall token art against. */
   tokenArt?: TokenArt;
 }
@@ -84,7 +90,12 @@ export interface StackItem {
   label: string;
   controller: number;
   sourceId?: number;
+  /** CR 115.1: chosen targets, for arrows on the board. */
+  targets?: Target[];
 }
+
+/** A player or an object on the board. */
+export type Target = { seat: number } | { card: number };
 
 export interface WaitingView {
   seat: number | null;
@@ -147,6 +158,10 @@ export interface GameView {
   passing?: PassingView;
   over: boolean;
   winner: number | null;
+  /** Cards a choose-cards prompt offers the viewer (some may be hidden elsewhere), for the card picker. */
+  pick?: CardView[];
+  /** The viewer can take back their last action. */
+  canUndo?: boolean;
   /** CR 731: set once day/night has started. */
   dayNight?: "day" | "night";
 }
@@ -157,6 +172,8 @@ export interface ActionOption {
   kind: string;
   /** Card the action is about, for click-to-act on the board. */
   cardId?: number;
+  /** Every card in a card choice (SelectCards), so the client can offer one picker. */
+  cardIds?: number[];
 }
 
 export interface LogEntry {
@@ -202,6 +219,8 @@ export interface EngineAdapter {
   declareBlocks(seat: number, revision: number, blocks: [number, number][]): Promise<void>;
   /** Set a priority-passing preference or start/stop an auto-pass session for this seat. */
   setPassing(seat: number, req: PassingRequest): Promise<void>;
+  /** Take back the seat's last action, if the engine admits it (no other player acted since). */
+  undo(seat: number): Promise<void>;
   /** Answer the engine's "who goes first" decision with this seat. False if not at that decision. */
   chooseStartingPlayer(seat: number): Promise<boolean>;
   /** Pass priority for a human seat when the engine recommends it (nothing useful to do). */

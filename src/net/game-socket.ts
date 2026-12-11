@@ -49,6 +49,15 @@ export class GameSocket {
     this.send({ type: "passing", req });
   }
 
+  undo(): void {
+    this.send({ type: "undo" });
+  }
+
+  /** Pause between shown AI moves, in ms. */
+  pace(ms: number): void {
+    this.send({ type: "pace", ms });
+  }
+
   private send(m: ClientMessage): void {
     if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m));
     else if (!this.dropped) this.queue.push(m);

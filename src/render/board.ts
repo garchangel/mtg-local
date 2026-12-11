@@ -2,7 +2,7 @@
 // the bottom; opponents share the top band. Each snapshot only moves spring
 // targets: positions are cosmetic, the engine view is the source of truth.
 import { Application, Container, FillGradient, Graphics, Text, type FederatedPointerEvent } from "pixi.js";
-import type { ActionOption, CardView, GameView, PlayerEffect, PlayerView } from "../shared/game-types";
+import type { ActionOption, CardView, GameView, PlayerEffect, PlayerView, Target } from "../shared/game-types";
 import { CARD_H, CARD_W, CardSprite } from "./card-view";
 import { step } from "./physics";
 import { pileUp } from "./piles";
@@ -78,6 +78,16 @@ interface DragState {
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
+/** Arrow colours: attacks, blocks, the top stack item's targets, older stack items' targets. */
+const ARROW = { attack: 0xf87171, block: 0x60a5fa, target: 0xfbbf24, older: 0x94a3b8 };
+
+interface Arrow {
+  from: number;
+  to: Target;
+  color: number;
+  alpha: number;
+}
+
 export class Board {
   private sprites = new Map<number, CardSprite>();
   private backdrop = new Graphics();
@@ -85,6 +95,11 @@ export class Board {
   private cardLayer = new Container();
   /** Player-effect chips, above the cards so a full row never hides them. */
   private hud = new Container();
+  /** Combat and targeting arrows, redrawn each frame while any exist so they follow the springs. */
+  private arrows = new Graphics();
+  private arrowList: Arrow[] = [];
+  private cardSize = 1;
+  private speed = 1;
   private view: GameView | null = null;
   private actions: ActionOption[] = [];
   private regions = new Map<number, Region>();
@@ -119,7 +134,8 @@ export class Board {
     private app: Application,
     private handlers: BoardHandlers,
   ) {
-    app.stage.addChild(this.backdrop, this.chrome, this.cardLayer, this.hud);
+    app.stage.addChild(this.backdrop, this.chrome, this.cardLayer, this.arrows, this.hud);
+    this.arrows.eventMode = "none";
     this.cardLayer.sortableChildren = true;
     app.stage.eventMode = "static";
     app.stage.hitArea = app.screen;
@@ -127,8 +143,9 @@ export class Board {
     app.stage.on("pointerup", (e) => this.onUp(e));
     app.stage.on("pointerupoutside", (e) => this.onUp(e));
     app.ticker.add((t) => {
-      const instant = reducedMotion.matches;
-      step([...this.sprites.values()].map((s) => s.body), t.deltaTime, instant);
+      const instant = reducedMotion.matches || this.speed === 0;
+      step([...this.sprites.values()].map((s) => s.body), t.deltaTime * this.speed, instant);
+      if (this.arrowList.length) this.drawArrows();
       this.time += t.deltaMS;
       const p = instant ? 1 : 0.5 + 0.5 * Math.sin(this.time / 380);
       for (const s of this.sprites.values()) s.pulse(p);
@@ -150,6 +167,55 @@ export class Board {
     this.layoutRegions(view);
     this.drawChrome(view);
     this.layoutCards();
+    this.arrowList = arrowsFor(view);
+    this.drawArrows();
+  }
+
+  /** Table settings: card size multiplier and animation speed (0 snaps). */
+  setPrefs(p: { cardSize: number; animSpeed: number }): void {
+    this.cardSize = p.cardSize;
+    this.speed = p.animSpeed;
+    if (this.view) this.render(this.view, this.actions);
+  }
+
+  private drawArrows(): void {
+    const g = this.arrows.clear();
+    for (const a of this.arrowList) {
+      const s = this.sprites.get(a.from);
+      const end = this.targetPoint(a.to);
+      if (!s || !end || s.scale.x < 0.05) continue;
+      const dx = end.x - s.x;
+      const dy = end.y - s.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 20) continue;
+      // Bow the line sideways so arrows between the same rows don't overlap exactly.
+      const cx = (s.x + end.x) / 2 - (dy / len) * len * 0.12;
+      const cy = (s.y + end.y) / 2 + (dx / len) * len * 0.12;
+      // Stop short of the target's centre so the head stays visible.
+      const tx = end.x - ((end.x - cx) / Math.hypot(end.x - cx, end.y - cy)) * 14;
+      const ty = end.y - ((end.y - cy) / Math.hypot(end.x - cx, end.y - cy)) * 14;
+      g.moveTo(s.x, s.y).quadraticCurveTo(cx, cy, tx, ty).stroke({ width: 4, color: a.color, alpha: a.alpha, cap: "round" });
+      const ang = Math.atan2(ty - cy, tx - cx);
+      const head = 13;
+      g.poly([
+        tx + Math.cos(ang) * head * 0.6, ty + Math.sin(ang) * head * 0.6,
+        tx + Math.cos(ang + 2.5) * head, ty + Math.sin(ang + 2.5) * head,
+        tx + Math.cos(ang - 2.5) * head, ty + Math.sin(ang - 2.5) * head,
+      ]).fill({ color: a.color, alpha: a.alpha });
+      g.circle(s.x, s.y, 5).fill({ color: a.color, alpha: a.alpha });
+    }
+  }
+
+  /** A card's sprite centre, or a player's life orb. */
+  private targetPoint(t: Target): { x: number; y: number } | null {
+    if ("card" in t) {
+      const s = this.sprites.get(t.card);
+      return s && s.scale.x > 0.05 ? { x: s.x, y: s.y } : null;
+    }
+    const region = this.regions.get(t.seat);
+    if (!region) return null;
+    const p = this.platePos(region);
+    return { x: p.x + PLATE_H / 2, y: p.y + PLATE_H / 2 };
   }
 
   // ---- interaction ----
@@ -245,9 +311,9 @@ export class Board {
     const topH = Math.round(H * 0.42);
     const opponents = view.players.filter((p) => p.seat !== me);
     const colW = W / Math.max(1, opponents.length);
-    const oppScale = Math.min(0.62, Math.max(0.35, (topH - PLATE_H - 34) / (2 * CARD_H)));
+    const oppScale = Math.min(0.62, Math.max(0.35, (topH - PLATE_H - 34) / (2 * CARD_H))) * this.cardSize;
     const myH = H - topH;
-    const myScale = Math.min(1, Math.max(0.5, (myH - 40) / (2.75 * CARD_H)));
+    const myScale = Math.min(1, Math.max(0.5, (myH - 40) / (2.75 * CARD_H))) * this.cardSize;
     this.regions.clear();
     this.regions.set(me, { rect: { x: 0, y: topH, w: W, h: myH }, scale: myScale, mine: true, plateW: PLATE_W });
     // Plate runs from x+14 to just left of the command zone card (see slot "command").
@@ -318,6 +384,8 @@ export class Board {
           t.x -= back * step;
           t.y -= back * step * 0.6;
           if (c.id !== this.hovered) t.z = at.pile * 50 + at.depth;
+          // Attackers step out toward the middle of the table.
+          if (c.attacking) t.y += (region.mine ? -1 : 1) * CARD_H * region.scale * 0.22;
         }
         s.body.target.x = t.x;
         s.body.target.y = t.y;
@@ -472,9 +540,31 @@ export class Board {
       if (p.lost) panel.alpha = 0.4;
       this.chrome.addChild(panel);
       this.drawPiles(p, region);
+      // Drawn before the nameplate so the cards peek out from behind it.
+      if (!region.mine && p.handCount) this.chrome.addChild(this.handBacks(p.handCount, region));
       this.chrome.addChild(this.nameplate(view, p, region));
       if (p.effects.length) this.hud.addChild(this.effectChips(p, region));
     }
+  }
+
+  /** An opponent's hand as a small fan of card backs under their nameplate, one per card (at most 12). */
+  private handBacks(count: number, region: Region): Container {
+    const pos = this.platePos(region);
+    const fan = new Container();
+    const shown = Math.min(count, 12);
+    const w = 15;
+    const hgt = 21;
+    const step = Math.min(9, (region.plateW - PLATE_H - 20) / Math.max(1, shown));
+    for (let i = 0; i < shown; i++) {
+      const mid = (shown - 1) / 2;
+      const back = new Graphics()
+        .roundRect(-w / 2, -hgt / 2, w, hgt, 2.5).fill(0x334155).stroke({ width: 1, color: GOLD, alpha: 0.8 })
+        .ellipse(0, 0, w * 0.28, hgt * 0.3).stroke({ width: 1, color: GOLD, alpha: 0.5 });
+      back.position.set(pos.x + PLATE_H + 12 + i * step, pos.y + PLATE_H + 2 + Math.abs(i - mid) * 0.6);
+      back.rotation = (i - mid) * 0.05;
+      fan.addChild(back);
+    }
+    return fan;
   }
 
   /** Opponents: chips right of the nameplate. You: chips just above it. Overflow collapses into "+N". */
@@ -590,4 +680,19 @@ export class Board {
     }
     return c;
   }
+}
+
+/** Attack arrows (to the attacked player or permanent), block lines, and stack targets (top item brightest). */
+export function arrowsFor(view: GameView): Arrow[] {
+  const out: Arrow[] = [];
+  for (const c of view.cards) {
+    if (c.attackTarget) out.push({ from: c.id, to: c.attackTarget, color: ARROW.attack, alpha: 0.85 });
+    for (const a of c.blocking ?? []) out.push({ from: c.id, to: { card: a }, color: ARROW.block, alpha: 0.85 });
+  }
+  view.stack.forEach((item, i) => {
+    const top = i === view.stack.length - 1;
+    if (item.sourceId === undefined) return;
+    for (const t of item.targets ?? []) out.push({ from: item.sourceId, to: t, color: top ? ARROW.target : ARROW.older, alpha: top ? 0.9 : 0.45 });
+  });
+  return out;
 }

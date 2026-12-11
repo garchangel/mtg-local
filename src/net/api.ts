@@ -60,7 +60,55 @@ export const api = {
   aiChoices: () => req<AiChoices>("GET", "/api/ai-choices"),
   newGame: (deckIds: number[], humanSeat: number | null, ai: SeatAi[]) =>
     req<{ id: string }>("POST", "/api/games", { deckIds, humanSeat, ai }),
+  deck: (id: number) => req<{ deck: DeckSummary & { cards: DeckCardRow[] } }>("GET", `/api/decks/${id}`),
+  updateDeck: (id: number, name: string, text: string) => req<{ id: number; validation: Validation }>("PUT", `/api/decks/${id}`, { name, text }),
+  archidekt: (link: string) => req<{ name: string; text: string }>("POST", "/api/decks/archidekt", { link }),
+  suggestions: (id: number) => req<Suggestions>("GET", `/api/decks/${id}/suggestions`),
+  bracket: (id: number) => req<Bracket | null>("GET", `/api/decks/${id}/bracket`),
+  games: () => req<GameRecord[]>("GET", "/api/games"),
+  rematch: (gameId: string) => req<{ id: string; humanSeat: number | null }>("POST", `/api/games/${gameId}/rematch`),
 };
+
+export interface DeckCardRow {
+  name: string;
+  board: "commander" | "main" | "maybe";
+  qty: number;
+}
+
+/** Pasteable text for a stored deck, in the sections the parser reads. */
+export function deckText(cards: DeckCardRow[]): string {
+  const sections: [string, DeckCardRow["board"]][] = [["Commander", "commander"], ["Deck", "main"], ["Maybeboard", "maybe"]];
+  return sections.map(([head, board]) => [head, cards.filter((c) => c.board === board).map((c) => `${c.qty} ${c.name}`)] as const)
+    .filter(([, lines]) => lines.length).map(([head, lines]) => `${head}\n${lines.join("\n")}`).join("\n\n");
+}
+
+export interface Suggestions {
+  cards: { name: string; list: string; inclusion: number; synergy: number }[] | null;
+  combos: { included: Combo[]; almost: Combo[] } | null;
+  errors: string[];
+}
+export interface Combo {
+  id: string;
+  uses: string[];
+  produces: string[];
+  missing: string[];
+}
+
+/** The engine's estimate. Tier names follow the official brackets: exhibition 1 ... cedh 5. */
+export interface Bracket {
+  tier: "exhibition" | "core" | "upgraded" | "optimized" | "cedh";
+  checks: { outcome: { kind: string }; official_line: string; evidence: string[] }[];
+}
+export const BRACKET_NUMBER: Record<Bracket["tier"], number> = { exhibition: 1, core: 2, upgraded: 3, optimized: 4, cedh: 5 };
+
+export interface GameRecord {
+  id: string;
+  startedAt: string;
+  endedAt: string | null;
+  players: { name: string; deck: string; human: boolean }[];
+  winner: string | null;
+  turns: number | null;
+}
 
 export function imageUrl(scryfallId: string, size: "small" | "normal" | "large" = "normal"): string {
   return `/api/img/${scryfallId}/${size}`;

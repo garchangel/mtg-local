@@ -49,3 +49,14 @@ CREATE TABLE IF NOT EXISTS http_cache (
   fetched_at TEXT NOT NULL,
   body       TEXT NOT NULL
 );
+
+-- Finished and running games, for history and rematch. setup is the createGame request body (JSON).
+CREATE TABLE IF NOT EXISTS games (
+  id         TEXT PRIMARY KEY,
+  started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  ended_at   TEXT,
+  setup      TEXT NOT NULL,
+  players    TEXT NOT NULL,       -- JSON [{name, deck, human}]
+  winner     TEXT,                -- player name; null for a draw or an unfinished game
+  turns      INTEGER
+);

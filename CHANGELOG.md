@@ -3,7 +3,24 @@
 Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it was tested with
 (`engine.version`, prebuilt as GitHub release `engine-<commit>`). Make one with `bash scripts/release.sh X.Y.Z`.
 
-## Unreleased
+## 0.2.0 (2026-12-11)
+
+Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
+
+- Undo: take back your last action (button or `Z`) until another player acts, using the engine's checkpoints.
+- Card picker: discard and choose-N prompts open one picker with the cards instead of a button per combination.
+- Hotkeys: `Enter` confirms attackers and blockers, `Esc` clears a half-built attack or block, `1`-`9` pick
+  the nth button or menu entry.
+- Auto-pass no longer passes over an opponent's spell or ability that targets you or your permanents.
+- Combat view: attackers step forward with arrows to what they attack; blockers get lines to their attackers.
+- Targeting arrows from spells and abilities on the stack to their targets; target choices glow on the board.
+- Hover preview lists current and printed power/toughness, damage, counters, attachments, combat and control.
+- Opponents' hands show as a fan of card backs under their nameplates.
+- Settings: card size, animation speed (or off) and AI pace, next to sound and passing.
+- Rematch button at game over; recent games with results and a Rematch button on the New game screen.
+- Decks: edit name and list, fetch a deck by Archidekt link, keep a maybeboard.
+- Deck details: the engine's bracket estimate (also shown per seat on New game), EDHREC suggestions and
+  Commander Spellbook combos.
 
 - Squad: paying more times than you can afford no longer traps the cast; only Cancel casting is left,
   with a prompt saying to cast again with fewer payments. Multikicker and Replicate were already safe.

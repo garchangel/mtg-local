@@ -34,15 +34,19 @@ phase.rs WASM in a worker thread). Read them as the reference implementation.
 |---|---|---|
 | `newGame(cfg)` | once, after construction | Start the game with these decklists (card names) and seat controllers. Throw if the engine refuses a deck. |
 | `view(viewer)` | before every broadcast and on each AI-loop step | Return `GameView` as `viewer` may see it. `null` means spectator: no hands, no `passing`. `waiting.seat` is whoever the engine waits on, or `null` when it waits on no one. |
-| `legalActions(seat)` | when `seat` is the one being waited on | Labelled legal options. Empty if that seat is not being asked. Card-specific options set `cardId` so the board can make the card glow. Adding `{ id: "ai", kind: "Auto" }` lets the player hand the choice to the AI. |
+| `legalActions(seat)` | when `seat` is the one being waited on | Labelled legal options. Empty if that seat is not being asked. Card-specific options set `cardId` so the board can make the card glow. A choose-cards option sets `cardIds` (every card it picks) and the view lists those cards in `pick`, so the client shows one picker. Adding `{ id: "ai", kind: "Auto" }` lets the player hand the choice to the AI. |
 | `submit(seat, id)` | the player clicked an option | Apply exactly that option. Reject stale or unknown ids. |
 | `declareAttacks(seat, revision, pairs)` | declare attackers, built on the board | `pairs` are `[attacker card id, index into waiting.attack.targets]`. The engine validates the whole declaration. |
 | `declareBlocks(seat, revision, pairs)` | declare blockers, built on the board | `pairs` are `[blocker card id, attacker card id]`. |
 | `setPassing(seat, req)` | the player changes passing | See "Passing" below. |
 | `chooseStartingPlayer(seat)` | the engine asks who goes first | Answer with `seat`, the winner of the server's opening d20 roll. Return false if the engine is not asking. |
-| `autoPass(seat)` | a human seat is being waited on | Pass priority for the human only when the engine says nothing useful can be done. Return true if it passed. |
+| `undo(seat)` | the player asks to take back their last action | Restore the state from before that seat's last own action, if no other seat has acted since; throw otherwise. Set `view.canUndo` for that viewer while it is possible. An engine without checkpoints throws and never sets `canUndo`. |
+| `autoPass(seat)` | a human seat is being waited on | Pass priority for the human only when the engine says nothing useful can be done, and never over an opponent's stack object that targets the human or their permanents. Return true if it passed. |
 | `stepAi(seat)` | an AI seat is being waited on | Make exactly one decision for that seat. `"passed"` if it only passed priority, `"acted"` otherwise, `null` if that seat is not being asked (the server then pauses the game). |
 | `dispose()` | game over or abandoned | Free the engine. Idempotent. |
+
+Optional view fields for the board: `CardView.attackTarget`, `blocking` and `attachedTo`, and
+`StackItem.targets` (players or cards). Leaving them out only removes the arrows.
 
 `view.waiting.attack` and `view.waiting.block` are filled only for the seat being asked, and only
 when the viewer is that seat. Without them the client falls back to the engine's sample

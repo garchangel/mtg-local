@@ -3,7 +3,10 @@
 Play four-player Magic: The Gathering Commander on your own machine, against AI opponents, with your own
 decks. Free, local, and unofficial.
 
-- Paste a decklist (Moxfield, Arena, MTGO or Archidekt text) or import a Commander precon from the last 12 months.
+- Paste a decklist (Moxfield, Arena, MTGO or Archidekt text), fetch one by Archidekt link, or import a Commander
+  precon from the last 12 months. Edit decks later; a Maybeboard section is kept but not played.
+- Per deck: the engine's Commander bracket estimate, popular cards for the commander (EDHREC) and combos the deck
+  has or is one card away from (Commander Spellbook). Both sources are unofficial and cached for a week.
 - The table is drawn with PixiJS in the spirit of MTG Arena's match screen. Drag cards to play them and hover to zoom.
 - Rules are enforced by the [phase.rs](https://github.com/phase-rs/phase) engine. This project does not
   implement its own rules.
@@ -56,7 +59,11 @@ In the app:
 1. **Precons**: import a few recent Commander precons, or go to **Decks** and paste your own list.
 2. **New game**: pick a deck for each of the four seats and choose *Play seat 1* or *Watch 4 AIs*.
 3. Play. Glowing cards can be played: drag one onto the battlefield or click it. Hover over any card
-   to read it. `Space` passes priority.
+   to read it. Keys: `Space` passes priority or takes the highlighted choice, `Enter` passes the turn
+   (or confirms attackers and blockers), `Shift+Enter` passes to your next turn, `Esc` closes menus or
+   clears a half-built attack, `1`-`9` pick the nth button or menu entry, `Z` takes back your last action
+   (until another player acts), `F` toggles full control.
+4. When the game ends, **Rematch** starts the same decks and seats again. Past games are listed on **New game**.
 
 ## AI opponents
 

@@ -1,5 +1,5 @@
-import { Eye, Swords } from "lucide";
-import { api, imageUrl, type AiChoices, type DeckSummary, type SeatAi } from "../net/api";
+import { Eye, RotateCcw, Swords } from "lucide";
+import { api, BRACKET_NUMBER, imageUrl, type AiChoices, type Bracket, type DeckSummary, type SeatAi } from "../net/api";
 import { errorText, h, pips } from "./dom";
 import { icon } from "./icons";
 
@@ -26,6 +26,9 @@ export async function newGameScreen(root: HTMLElement, start: (gameId: string, s
     return;
   }
   let watch = false;
+  // One engine estimate per deck, shared by every seat showing it.
+  const brackets = new Map<number, Promise<Bracket | null>>();
+  const bracketOf = (id: number) => brackets.get(id) ?? brackets.set(id, api.bracket(id).catch(() => null)).get(id)!;
   const byId = new Map(decks.map((d) => [d.id, d]));
 
   const seatCards = [0, 1, 2, 3].map((i) => {
@@ -48,6 +51,13 @@ export async function newGameScreen(root: HTMLElement, start: (gameId: string, s
       const d = byId.get(Number(sel.value)) as DeckSummary;
       art.replaceChildren(...d.commanderImages.slice(0, 1).map((id) => h("img", { src: imageUrl(id, "normal"), alt: d.commanders.join(" + ") })));
       meta.replaceChildren(h("span", { class: "muted" }, d.commanders.join(" + ")), " ", pips(d.colors));
+      const chip = h("span", { class: "bracket-chip hidden", title: "Commander bracket, the engine's estimate" });
+      meta.append(" ", chip);
+      void bracketOf(d.id).then((b) => {
+        if (!b) return;
+        chip.textContent = `B${BRACKET_NUMBER[b.tier]}`;
+        chip.classList.remove("hidden");
+      });
       const you = i === 0 && !watch;
       who.textContent = you ? "You" : `AI ${i + 1}`;
       card.classList.toggle("you", you);
@@ -72,6 +82,7 @@ export async function newGameScreen(root: HTMLElement, start: (gameId: string, s
 
   const status = h("span", { class: "muted", "aria-live": "polite" });
   const go = h("button", { class: "primary lg" }, icon(Swords), "Start game");
+  const history = h("section", { class: "history" });
   go.addEventListener("click", async () => {
     go.disabled = true;
     status.textContent = "Shuffling up...";
@@ -90,5 +101,30 @@ export async function newGameScreen(root: HTMLElement, start: (gameId: string, s
       h("div", {}, h("h2", {}, "New four-player game"), h("p", {}, "Pick a deck for each seat, and how each AI plays: its brain, style and skill. Brains and prompts are set in config/ai.")),
       h("div", { class: "segmented", role: "group", "aria-label": "Mode" }, playBtn, watchBtn)),
     h("div", { class: "seats" }, ...seatCards.map((s) => s.card)),
-    h("div", { class: "start-row" }, go, status)));
+    h("div", { class: "start-row" }, go, status),
+    history));
+  void api.games().then((games) => {
+    if (!games.length) return;
+    const when = (iso: string) => new Date(`${iso.replace(" ", "T")}Z`).toLocaleString();
+    history.replaceChildren(h("h3", {}, "Recent games"), h("table", {},
+      h("tr", {}, h("th", {}, "Started"), h("th", {}, "Players"), h("th", {}, "Result"), h("th", {})),
+      ...games.slice(0, 15).map((g) => {
+        const btn = h("button", { class: "ghost", title: "Same decks, seats and AI settings" }, icon(RotateCcw), "Rematch");
+        btn.addEventListener("click", async () => {
+          btn.disabled = true;
+          try {
+            const r = await api.rematch(g.id);
+            start(r.id, r.humanSeat);
+          } catch (e) {
+            status.textContent = errorText(e);
+            btn.disabled = false;
+          }
+        });
+        return h("tr", {},
+          h("td", {}, when(g.startedAt)),
+          h("td", {}, g.players.map((p) => `${p.name}${p.human ? " (you)" : ""}: ${p.deck}`).join(", ")),
+          h("td", {}, g.endedAt ? `${g.winner ? `${g.winner} won` : "Draw"} on turn ${g.turns}` : "Unfinished"),
+          h("td", {}, btn));
+      })));
+  }).catch(() => undefined);
 }

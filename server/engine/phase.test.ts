@@ -245,3 +245,35 @@ test("an auto-pass that loses a race with the player's own click re-reads the st
     await adapter.dispose();
   }
 });
+
+test("a player can take back their own land drop until someone else acts", { skip: !built && "engine not built", timeout: 120_000 }, async () => {
+  const adapter = await createPhaseAdapter({ brainFor: () => null, onLog: () => undefined });
+  try {
+    await adapter.newGame({ gameId: "undo", seed: 3, seats: [seat("You", "Giada, Font of Hope", "Plains"), seat("P2", "Sai, Master Thopterist", "Island")] });
+    const lands = (v: GameView) => v.cards.filter((c) => c.zone === "battlefield").length;
+    for (let i = 0; i < 200; i++) {
+      const v = await adapter.view(0);
+      const s = v.waiting.seat!;
+      const acts = await adapter.legalActions(s);
+      const land = s === 0 ? acts.find((x) => x.kind === "PlayLand") : undefined;
+      if (land) {
+        const before = lands(v);
+        await adapter.submit(0, land.id);
+        const after = await adapter.view(0);
+        assert.equal(lands(after), before + 1);
+        assert.equal(after.canUndo, true);
+        assert.equal((await adapter.view(1)).canUndo, undefined, "only the acting player sees undo");
+        await adapter.undo(0);
+        const back = await adapter.view(0);
+        assert.equal(lands(back), before);
+        assert.equal(back.canUndo, undefined);
+        await assert.rejects(adapter.undo(0), /Nothing to take back/);
+        return;
+      }
+      await adapter.submit(s, (acts.find((x) => /keep/i.test(x.label)) ?? acts.find((x) => x.kind === "PassPriority") ?? acts[0]!).id);
+    }
+    assert.fail("never reached a land drop");
+  } finally {
+    await adapter.dispose();
+  }
+});
