@@ -43,7 +43,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   // Two feeds: a strict play log, and table talk (AI reasoning and in-character lines).
   const log = h("div", { class: "log", id: "feed-play", role: "tabpanel", "aria-live": "polite" });
   const talk = h("div", { class: "log talk hidden", id: "feed-talk", role: "tabpanel", "aria-live": "polite" },
-    h("div", { class: "muted empty" }, "No table talk yet. AI players explain their bigger decisions here."));
+    h("div", { class: "muted empty" }, "No table talk yet. AI players speak up here; their reasoning shows too if you turn it on in Settings."));
   const feeds = { play: log, talk };
   type Feed = keyof typeof feeds;
   const unread: Record<Feed, number> = { play: 0, talk: 0 };
@@ -470,14 +470,16 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
 
   /** Table talk: quoted lines are speech, everything else is the AI's reasoning. */
   function addTalk(e: LogEntry, text: string, seatCls: string): void {
+    const speech = /^".*"$/s.test(text.trim());
+    const notice = e.source === "system";
+    // Reasoning is noisy; it is only kept when the player asked for it in Settings.
+    if (!speech && !notice && !tablePrefs().showReasoning) return;
     talk.querySelector(".empty")?.remove();
     if (lastTurnHead && lastTurnHead !== talkTurnHead) {
       talkTurnHead = lastTurnHead;
       talk.prepend(h("div", { class: "entry turn-head" }, lastTurnHead));
     }
     const who = e.seat !== null && view ? nameOf(view, e.seat) : "Table";
-    const speech = /^".*"$/s.test(text.trim());
-    const notice = e.source === "system";
     const kind = notice ? "notice" : speech ? "say" : "thought";
     const verb = notice ? "advisor" : speech ? "says" : "thinks";
     talk.prepend(h("div", { class: `entry ${kind}${seatCls}` },

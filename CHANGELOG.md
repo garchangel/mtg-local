@@ -3,6 +3,11 @@
 Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it was tested with
 (`engine.version`, prebuilt as GitHub release `engine-<commit>`). Make one with `bash scripts/release.sh X.Y.Z`.
 
+## Unreleased
+
+- Table talk shows the AI players' spoken lines only; their reasoning appears if you turn on
+  "Show AI reasoning in table talk" in Settings.
+
 ## 0.2.0 (2026-12-11)
 
 Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
