@@ -26,6 +26,8 @@ export interface CardView {
   isCommander?: boolean;
   /** CR 903.8: extra generic mana the next cast from the command zone costs. Commanders only. */
   commanderTax?: number;
+  /** CR 701.54: the creature the Ring is on. */
+  ringBearer?: boolean;
   /** Tokens without an exact printed token id: what to match Scryfall token art against. */
   tokenArt?: TokenArt;
 }
@@ -58,6 +60,23 @@ export interface PlayerView {
   graveyardCount: number;
   exileCount: number;
   lost: boolean;
+  /** Player-wide state the board shows as chips: the Ring, emblems, designations, player counters. */
+  effects: PlayerEffect[];
+}
+
+/** One player-wide effect (CR 114 emblems, CR 701.54 the Ring, CR 725 monarch, ...), ready to display. */
+export interface PlayerEffect {
+  kind: "ring" | "emblem" | "monarch" | "initiative" | "dungeon" | "city-blessing" | "counter" | "speed";
+  /** Short chip text: "Ring 2", "Monarch", "Energy 4". */
+  label: string;
+  /** Full text for the hover popover. */
+  detail: string;
+  /** Emblem: the emblem object. Ring: the Ring-bearer. */
+  sourceId?: number;
+  /** Emblem: art of the card that made it. */
+  scryfallId?: string;
+  /** Identical emblems are grouped. */
+  count?: number;
 }
 
 export interface StackItem {
@@ -128,6 +147,8 @@ export interface GameView {
   passing?: PassingView;
   over: boolean;
   winner: number | null;
+  /** CR 731: set once day/night has started. */
+  dayNight?: "day" | "night";
 }
 
 export interface ActionOption {

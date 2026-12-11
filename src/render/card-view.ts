@@ -59,6 +59,7 @@ export class CardSprite extends Container {
     text: "",
     style: { fill: 0x0b1020, fontFamily: "Inter Variable, system-ui, sans-serif", fontWeight: "800", fontSize: 15 },
   });
+  private ring = new Graphics();
   private loadedId: string | undefined;
   private glowColor: number | null = null;
   card: CardView;
@@ -90,7 +91,7 @@ export class CardSprite extends Container {
     this.pileChip.addChild(this.pileBg, this.pileText);
     this.pileChip.position.set(-CARD_W / 2 + 18, -CARD_H / 2 + 16);
     this.pileChip.visible = false;
-    this.addChild(this.glow, this.shadow, this.frame, this.faceMask, this.nameText, this.counters, this.modChip, this.pt, this.tax, this.pileChip);
+    this.addChild(this.glow, this.shadow, this.frame, this.faceMask, this.nameText, this.counters, this.modChip, this.pt, this.tax, this.pileChip, this.ring);
     this.eventMode = "static";
     this.cursor = "pointer";
     this.body = makeBody(this);
@@ -106,6 +107,7 @@ export class CardSprite extends Container {
     this.drawPt(pt, creature ? ptModifier(card) : null);
     this.drawCounters(card.counters);
     this.drawTax(card);
+    this.drawRing(!!card.ringBearer);
     this.body.target.rotation = card.tapped ? Math.PI / 2 : 0;
     this.alpha = card.tapped ? 0.92 : 1;
     if (card.scryfallId && !card.faceDown && card.scryfallId !== this.loadedId) {
@@ -205,6 +207,15 @@ export class CardSprite extends Container {
       this.counters.addChild(chip);
       y -= 21;
     }
+  }
+
+  /** CR 701.54: a gold ring on the Ring-bearer, top right. */
+  private drawRing(on: boolean): void {
+    this.ring.visible = on;
+    if (!on || this.ring.children.length || this.ring.width) return;
+    const x = CARD_W / 2 - 16, y = -CARD_H / 2 + 16;
+    this.ring.circle(x, y, 12).fill({ color: 0x0b1020, alpha: 0.9 }).stroke({ width: 1.5, color: 0x1a1204 })
+      .circle(x, y, 7).stroke({ width: 3.5, color: 0xfbbf24 });
   }
 
   /** CR 903.8: casting a commander from the command zone costs {2} more per earlier cast. */

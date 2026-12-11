@@ -13,6 +13,10 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
   mode choices, replacement effects, trigger targets, discarding to hand size.
 - Battlefield: creatures (creature lands too) in the front row; identical lands and tokens pile up with a count;
   rows sorted by name; hovered permanents lift and grow.
+- Player effects: chips by each nameplate for the Ring (level, tempts, bearer), emblems, monarch, initiative,
+  dungeon, city's blessing, energy and other player counters, and speed. Hover for the text, click for the list.
+  The Ring-bearer gets a gold ring badge; day/night shows next to the turn.
+- Emblems are no longer drawn as commander cards in the command zone.
 
 ## 0.1.0 (2026-12-10)
 

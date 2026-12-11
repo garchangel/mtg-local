@@ -2,7 +2,7 @@
 // the bottom; opponents share the top band. Each snapshot only moves spring
 // targets: positions are cosmetic, the engine view is the source of truth.
 import { Application, Container, FillGradient, Graphics, Text, type FederatedPointerEvent } from "pixi.js";
-import type { ActionOption, CardView, GameView, PlayerView } from "../shared/game-types";
+import type { ActionOption, CardView, GameView, PlayerEffect, PlayerView } from "../shared/game-types";
 import { CARD_H, CARD_W, CardSprite } from "./card-view";
 import { step } from "./physics";
 import { pileUp } from "./piles";
@@ -32,7 +32,18 @@ export interface BoardHandlers {
   hover(card: CardView | null, x: number, y: number): void;
   /** A graveyard or exile pile was clicked: browse every card in it. */
   pile(seat: number, zone: PileZone, cards: CardView[]): void;
+  /** Pointer on a player-effect chip (null when it leaves). */
+  effect(effect: PlayerEffect | null, x: number, y: number): void;
+  /** A player-effect chip was clicked: list all of that player's effects. */
+  effects(seat: number, list: PlayerEffect[]): void;
 }
+
+/** Chip colour per effect kind. */
+const EFFECT_COLORS: Record<PlayerEffect["kind"], number> = {
+  ring: 0xfbbf24, emblem: 0xc4b5fd, monarch: 0xf59e0b, initiative: 0xf59e0b, dungeon: 0xfdba74,
+  "city-blessing": 0x86efac, counter: 0x67e8f9, speed: 0xfca5a5,
+};
+const CHIP_H = 20;
 
 export type PileZone = "graveyard" | "exile";
 const PILES: PileZone[] = ["graveyard", "exile"];
@@ -70,6 +81,8 @@ export class Board {
   private backdrop = new Graphics();
   private chrome = new Container();
   private cardLayer = new Container();
+  /** Player-effect chips, above the cards so a full row never hides them. */
+  private hud = new Container();
   private view: GameView | null = null;
   private actions: ActionOption[] = [];
   private regions = new Map<number, Region>();
@@ -104,7 +117,7 @@ export class Board {
     private app: Application,
     private handlers: BoardHandlers,
   ) {
-    app.stage.addChild(this.backdrop, this.chrome, this.cardLayer);
+    app.stage.addChild(this.backdrop, this.chrome, this.cardLayer, this.hud);
     this.cardLayer.sortableChildren = true;
     app.stage.eventMode = "static";
     app.stage.hitArea = app.screen;
@@ -444,6 +457,7 @@ export class Board {
     const H = this.app.screen.height;
     this.backdrop.clear().rect(0, 0, W, H).fill(this.bgFill);
     this.chrome.removeChildren().forEach((c) => c.destroy({ children: true }));
+    this.hud.removeChildren().forEach((c) => c.destroy({ children: true }));
     for (const p of view.players) {
       const region = this.regions.get(p.seat);
       if (!region) continue;
@@ -457,7 +471,55 @@ export class Board {
       this.chrome.addChild(panel);
       this.drawPiles(p, region);
       this.chrome.addChild(this.nameplate(view, p, region));
+      if (p.effects.length) this.hud.addChild(this.effectChips(p, region));
     }
+  }
+
+  /** Opponents: chips right of the nameplate. You: chips just above it. Overflow collapses into "+N". */
+  private effectChips(p: PlayerView, region: Region): Container {
+    const pos = this.platePos(region);
+    const r = region.rect;
+    const row = new Container();
+    const x0 = region.mine ? pos.x + 6 : pos.x + region.plateW + 8;
+    row.position.set(x0, region.mine ? pos.y - CHIP_H - 6 : pos.y + (PLATE_H - CHIP_H) / 2);
+    // Opponents stop before their commander and piles; your chips may run over the empty felt.
+    const maxX = region.mine ? PLATE_W + 200 : r.x + r.w - CARD_W * region.scale * 1.3 - 30 - x0;
+    const open = () => this.handlers.effects(p.seat, p.effects);
+    let x = 0;
+    for (const [i, e] of p.effects.entries()) {
+      const chip = this.chip(e.label, EFFECT_COLORS[e.kind]);
+      const rest = p.effects.length - i - 1;
+      // Keep room for a "+N" chip after this one unless it is the last.
+      if (i > 0 && x + chip.width + (rest ? 46 : 0) > maxX) {
+        chip.destroy({ children: true });
+        const more = this.chip(`+${p.effects.length - i}`, 0xcbd5e1);
+        more.position.set(x, 0);
+        more.on("pointertap", open);
+        row.addChild(more);
+        break;
+      }
+      chip.position.set(x, 0);
+      chip.on("pointerover", (ev) => this.handlers.effect(e, ev.global.x, ev.global.y));
+      chip.on("pointermove", (ev) => this.handlers.effect(e, ev.global.x, ev.global.y));
+      chip.on("pointerout", () => this.handlers.effect(null, 0, 0));
+      chip.on("pointertap", open);
+      row.addChild(chip);
+      x += chip.width + 6;
+    }
+    return row;
+  }
+
+  private chip(text: string, color: number): Container {
+    const c = new Container();
+    const t = new Text({ text, style: { fill: color, fontFamily: BODY, fontSize: 11, fontWeight: "700" } });
+    t.position.set(10, (CHIP_H - t.height) / 2);
+    c.addChild(new Graphics().roundRect(0, 0, t.width + 20, CHIP_H, CHIP_H / 2)
+      .fill({ color: 0x0b1020, alpha: 0.92 }).stroke({ width: 1, color, alpha: 0.7 }));
+    c.addChild(new Graphics().circle(5, CHIP_H / 2, 2.5).fill(color));
+    c.addChild(t);
+    c.eventMode = "static";
+    c.cursor = "pointer";
+    return c;
   }
 
   private nameplate(view: GameView, p: PlayerView, region: Region): Container {

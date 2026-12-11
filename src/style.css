@@ -358,3 +358,11 @@ kbd { font: 600 11px var(--font-body); padding: 1px 6px; border-radius: 4px; bac
   .pass-group kbd, .pass-banner kbd { display: none; }
   .feed-tabs .tab { white-space: nowrap; padding: 0 8px; }
 }
+
+/* Player-effect list (the Ring, emblems, designations) and hover art */
+.effect-list { display: flex; flex-direction: column; gap: 10px; overflow: auto; }
+.effect-row { display: flex; gap: 12px; align-items: flex-start; background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; }
+.effect-row img { width: 72px; border-radius: 6px; flex: none; }
+.effect-row .title { font-family: var(--font-display); font-weight: 700; margin-bottom: 4px; }
+.effect-row p { margin: 0; color: var(--fg); line-height: 1.45; }
+.zoom .text-card .effect-art { width: 96px; border-radius: 6px; float: right; margin: 0 0 8px 10px; }

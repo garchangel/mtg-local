@@ -17,7 +17,7 @@ test("ladder pips toggle per side and merge into AllTurns", () => {
 
 const base = (o: Partial<GameView>): GameView => ({
   gameId: "g", viewer: 0, turn: 3, activePlayer: 1, priorityPlayer: 1, phase: "Main", cards: [], stack: [],
-  players: [{ seat: 0, name: "You", isHuman: true, life: 40, poison: 0, commanderDamage: {}, handCount: 0, libraryCount: 0, graveyardCount: 0, exileCount: 0, lost: false }],
+  players: [{ seat: 0, name: "You", isHuman: true, life: 40, poison: 0, commanderDamage: {}, handCount: 0, libraryCount: 0, graveyardCount: 0, exileCount: 0, lost: false, effects: [] }],
   waiting: { seat: 1, kind: "Priority", prompt: "" }, over: false, winner: null, ...o,
 });
 

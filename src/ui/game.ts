@@ -4,7 +4,7 @@ import { BotMessageSquare, Layers, ScrollText } from "lucide";
 import { Board } from "../render/board";
 import { GameSocket } from "../net/game-socket";
 import { imageUrl } from "../net/api";
-import type { ActionOption, AttackChoice, BlockChoice, CardView, GameView, LogEntry, ServerMessage } from "../shared/game-types";
+import type { ActionOption, AttackChoice, BlockChoice, CardView, GameView, LogEntry, PlayerEffect, ServerMessage } from "../shared/game-types";
 import { h } from "./dom";
 import { icon } from "./icons";
 import { showOpeningRoll, showRolls } from "./dice";
@@ -107,6 +107,8 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     },
     hover: showZoom,
     pile: showPile,
+    effect: showEffect,
+    effects: showEffects,
   });
   const logSeqs = new Set<number>();
   let passAction: ActionOption | undefined;
@@ -191,7 +193,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   function renderTurn(v: GameView, actions: ActionOption[]): void {
     hint.classList.toggle("has-card", !!hintCard());
     const whose = v.activePlayer === seat ? "Your turn" : `${nameOf(v, v.activePlayer)}'s turn`;
-    turn.replaceChildren(h("b", {}, `Turn ${v.turn}`), h("span", {}, whose));
+    turn.replaceChildren(h("b", {}, `Turn ${v.turn}`), h("span", {}, v.dayNight ? `${whose} · ${v.dayNight === "day" ? "Day" : "Night"}` : whose));
     const idx = phaseIndex(v.phase);
     Array.from(phases.children).forEach((el, i) => el.classList.toggle("on", i === idx));
     if (v.over) {
@@ -406,12 +408,6 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   function showPile(seat: number, zone: "graveyard" | "exile", cards: CardView[]): void {
     const who = view ? nameOf(view, seat) : "?";
     const title = `${who === "You" ? "Your" : `${who}'s`} ${zone} (${cards.length})`;
-    const close = () => {
-      overlay.remove();
-      zoom.classList.add("hidden");
-      removeEventListener("keydown", onEsc);
-    };
-    const onEsc = (e: KeyboardEvent) => e.key === "Escape" && close();
     const grid = h("div", { class: "pile-grid" }, ...[...cards].reverse().map((c) => {
       const tile = h("button", { class: "pile-card", title: c.name },
         c.scryfallId && !c.faceDown ? h("img", { src: imageUrl(c.scryfallId, "small"), alt: c.name, loading: "lazy" }) : h("span", {}, c.faceDown ? "Face-down card" : c.name));
@@ -419,13 +415,44 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       tile.addEventListener("mouseleave", () => zoom.classList.add("hidden"));
       return tile;
     }));
+    openPanel(title, cards.length ? grid : h("p", { class: "muted" }, "Empty."));
+  }
+
+  /** A modal panel over the board; Esc, Close or a click outside closes it. */
+  function openPanel(title: string, body: HTMLElement): void {
+    zoom.classList.add("hidden");
+    const close = () => {
+      overlay.remove();
+      zoom.classList.add("hidden");
+      removeEventListener("keydown", onEsc);
+    };
+    const onEsc = (e: KeyboardEvent) => e.key === "Escape" && close();
     const overlay = h("div", { class: "pile-overlay", role: "dialog", "aria-label": title },
       h("div", { class: "pile-panel" },
         h("div", { class: "pile-head" }, h("h2", {}, title), h("button", { class: "ghost", onclick: close }, "Close")),
-        cards.length ? grid : h("p", { class: "muted" }, "Empty.")));
+        body));
     overlay.addEventListener("click", (e) => e.target === overlay && close());
     addEventListener("keydown", onEsc);
     root.append(overlay);
+  }
+
+  /** Every player-wide effect of one player: the Ring, emblems, designations, counters. */
+  function showEffects(seat: number, list: PlayerEffect[]): void {
+    const who = view ? nameOf(view, seat) : "?";
+    openPanel(`${who === "You" ? "Your" : `${who}'s`} effects`, h("div", { class: "effect-list" }, ...list.map((e) =>
+      h("div", { class: "effect-row" },
+        e.scryfallId ? h("img", { src: imageUrl(e.scryfallId, "small"), alt: "", loading: "lazy" }) : null,
+        h("div", {}, h("div", { class: "title" }, e.label), h("p", {}, e.detail))))));
+  }
+
+  /** Hover text for a player-effect chip, in the card preview box. */
+  function showEffect(e: PlayerEffect | null, x: number, y: number): void {
+    if (!e || !menu.classList.contains("hidden")) return void zoom.classList.add("hidden");
+    zoom.replaceChildren(h("div", { class: "text-card" },
+      e.scryfallId ? h("img", { class: "effect-art", src: imageUrl(e.scryfallId, "small"), alt: "" }) : null,
+      h("div", { class: "title" }, e.label),
+      h("div", {}, e.detail)));
+    placeZoom(x, y, 300, 220);
   }
 
   function showZoom(card: CardView | null, x: number, y: number): void {
@@ -437,8 +464,11 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
           h("div", { class: "title" }, card.name),
           h("div", { class: "muted" }, card.types.join(" ")),
           pt ? h("div", {}, pt) : null));
-    // Place beside the pointer, kept inside the window.
-    const w = 336, hgt = 468;
+    placeZoom(x, y, 336, 468);
+  }
+
+  /** Place the preview box beside the pointer, kept inside the window. */
+  function placeZoom(x: number, y: number, w: number, hgt: number): void {
     const left = x + 24 + w < window.innerWidth ? x + 24 : Math.max(8, x - w - 24);
     zoom.style.left = `${left}px`;
     zoom.style.top = `${Math.min(Math.max(8, y - hgt / 2), window.innerHeight - hgt - 8)}px`;

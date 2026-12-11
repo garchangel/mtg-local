@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { parentPort, workerData } from "node:worker_threads";
 import { blockProblem } from "./blocks.ts";
+import { mapGet, playerEffects, RING_LEVELS } from "./effects.ts";
 import { effectText, triggerOrderLabel, triggerText } from "./triggers.ts";
 import type { ActionOption, AttackChoice, BlockChoice, CardView, GameView, PassingView, PlayerView, StackItem, Zone, DieRoll } from "./adapter.ts";
 
@@ -183,14 +184,6 @@ function optionalCostLabel(st: Any, index: number): string {
   return o.repeatable && o.paid ? `Done (${o.name} paid ${o.paid}x)` : `Don't pay ${o.name}`;
 }
 
-/** CR 701.54c: what the Ring gives your Ring-bearer at each level. */
-const RING_LEVELS = [
-  "legendary, and can't be blocked by creatures with greater power.",
-  "When it attacks, you draw a card, then discard a card.",
-  "When it becomes blocked by a creature, that creature's controller sacrifices it at end of combat.",
-  "When it deals combat damage to a player, each opponent loses 3 life.",
-];
-
 function promptFor(st: Any, wf: Any): string {
   const map: Record<string, string> = {
     Priority: "Priority", DeclareAttackers: "Declare attackers", DeclareBlockers: "Declare blockers",
@@ -263,12 +256,14 @@ function view(viewer: number | null): GameView {
     graveyardCount: p.graveyard?.length ?? 0,
     exileCount: (st.exile ?? []).filter((id: number) => st.objects[id]?.owner === p.id).length,
     lost: !!p.is_eliminated,
+    effects: playerEffects(st, p.id, (id) => objName(st, id), (oracle) => printings[oracle]),
   }));
 
   const cards: CardView[] = [];
   const add = (id: number) => {
     const o = st.objects[id];
-    if (!o) return;
+    // Emblems show as chips on the player's plate, not as cards.
+    if (!o || o.is_emblem) return;
     const commander = o.is_commander || (st.command_zone ?? []).includes(id);
     cards.push({ ...cardView(o), ...(commander ? { isCommander: true, commanderTax: commanderTax(st, o) } : {}) });
   };
@@ -280,6 +275,8 @@ function view(viewer: number | null): GameView {
   if (viewer !== null) for (const id of st.players[viewer]?.hand ?? []) add(id);
   const attackers = new Set<number>((st.combat?.attackers ?? []).map((a: Any) => a.object_id ?? a.attacker ?? a[0]));
   for (const c of cards) if (attackers.has(c.id)) c.attacking = true;
+  const bearers = new Set(st.players.map((p: Any) => mapGet(st.ring_bearer, p.id)).filter((id: Any) => typeof id === "number"));
+  for (const c of cards) if (bearers.has(c.id)) c.ringBearer = true;
 
   const stack: StackItem[] = (st.stack ?? []).map((e: Any): StackItem => {
     const src = e.source_id;
@@ -310,6 +307,7 @@ function view(viewer: number | null): GameView {
     ...(viewer !== null ? { passing: passingView(st, viewer) } : {}),
     over: wf.type === "GameOver",
     winner: wf.type === "GameOver" ? (wf.data?.winner ?? null) : null,
+    ...(st.day_night === "Day" || st.day_night === "Night" ? { dayNight: st.day_night === "Day" ? "day" as const : "night" as const } : {}),
   };
 }
 
@@ -709,11 +707,6 @@ function passingView(st: Any, seat: number): PassingView {
 }
 
 /** Engine HashMaps serialize as objects keyed by id, or as [key, value] pairs. */
-function mapGet(m: Any, key: number): Any {
-  if (!m) return undefined;
-  if (Array.isArray(m)) return m.find((e: Any) => e[0] === key)?.[1];
-  return m[String(key)];
-}
 
 const methods: Record<string, (...args: Any[]) => unknown> = { newGame, view, legal, submit, declareAttacks, declareBlocks, setPassing, aiPreview, aiAct, startWith };
 
