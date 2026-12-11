@@ -58,10 +58,16 @@ class Rpc {
   private next = 0;
   private pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   readonly ready: Promise<void>;
+  /** Set once the worker has crashed or exited; later calls fail at once instead of waiting forever. */
+  private dead: Error | null = null;
 
   constructor(private worker: Worker) {
     this.ready = new Promise((resolve, reject) => {
-      worker.once("error", reject);
+      // Kept for the worker's whole life: an "error" event with no listener would crash the server.
+      worker.on("error", (e: Error) => {
+        this.dead ??= e;
+        reject(e);
+      });
       worker.on("message", (m: { ready?: boolean; id?: number; result?: unknown; error?: string }) => {
         if (m.ready) return resolve();
         const p = this.pending.get(m.id!);
@@ -72,12 +78,14 @@ class Rpc {
       });
     });
     worker.on("exit", (code) => {
+      this.dead ??= new Error(`engine worker exited (${code})`);
       for (const p of this.pending.values()) p.reject(new Error(`engine worker exited (${code})`));
       this.pending.clear();
     });
   }
 
   call<T>(method: string, ...args: unknown[]): Promise<T> {
+    if (this.dead) return Promise.reject(new Error(`engine stopped: ${this.dead.message}`));
     const id = this.next++;
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
@@ -196,67 +204,92 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
     },
 
     async autoPass(seat) {
-      const { options, autoPass } = await rpc.call<{ options: ActionOption[]; autoPass: boolean }>("legal", seat);
-      const pass = options.find((o) => o.kind === "PassPriority");
-      const onlyPass = options.length === 1 && pass;
-      if (pass && (autoPass || onlyPass)) {
-        emit(await rpc.call<Logs>("submit", seat, pass.id));
-        return true;
+      try {
+        return await autoPassOnce(seat);
+      } catch (e) {
+        // Another submit (a click, a pass setting) changed the state first; the caller re-reads it.
+        if (isStale(e)) return true;
+        throw e;
       }
-      // A Declare Blockers phase stop makes the engine ask even with nothing able to block (CR 509.1);
-      // that is no choice, so declare no blocks. The stop's priority window in the step still follows.
-      const noBlocks = options.find((o) => o.kind === "DeclareBlockers" && o.label === "No blocks");
-      if (!noBlocks || ((await rpc.call<GameView>("view", seat)).waiting.block?.blockers.length ?? 1) > 0) return false;
-      emit(await rpc.call<Logs>("submit", seat, noBlocks.id));
-      return true;
     },
 
     async stepAi(seat) {
-      const skill = skills[seat] ?? DIFFICULTY;
-      const pre = await rpc.call<Preview>("aiPreview", seat, skill);
-      if (!pre.ok) return null;
-      let choice: string | null = null;
-      const kind = decisionKind(pre.kind);
-      const brain = opts.brainFor(seat);
-      const persona = personas[seat] ?? "Balanced.";
-      const key = decisionKey(pre.context, pre.options);
-      const repeat = answered.get(seat)?.key === key ? pre.options.find((o) => o.label === answered.get(seat)!.label) : undefined;
-      if (kind && worthAsking(pre.kind, pre.options, pre.context) && !brain) {
-        opts.onEngineMove?.(seat, persona, pre.situation, pre.heuristicLabel);
-      } else if (repeat && brain) {
-        // A repeat of a question the model just answered (the step came round again unchanged).
-        if (repeat.id !== pre.heuristicId) choice = repeat.id;
-      } else if (kind && brain && brain.askOn.includes(kind) && worthAsking(pre.kind, pre.options, pre.context)) {
-        const options = pickOptions(pre.options, pre.heuristicId);
-        const d = await brain.advisor.decide({
-          seat,
-          persona,
-          kind,
-          situation: pre.situation,
-          options: options.map((o) => ({ id: o.id, label: o.label })),
-          ...(pre.heuristicId ? { heuristicChoice: pre.heuristicId } : {}),
-        });
-        if (d.source === "llm") {
-          const label = options.find((o) => o.id === d.choice)?.label ?? d.choice;
-          answered.set(seat, { key, label });
-          const overrode = d.choice !== pre.heuristicId;
-          opts.onAdvice?.(seat, "llm", overrode);
-          opts.onLog(seat, `${brain.label} ${overrode ? "overrides" : "agrees"}: ${label}. ${d.reason}`, "llm");
-          if (d.say) opts.onLog(seat, `"${d.say}"`, "llm");
-          if (overrode) choice = d.choice;
-        } else if (d.error && d.error !== "call budget exhausted") {
-          opts.onLog(seat, `LLM unavailable (${brain.label}: ${d.error}); using heuristic.`, "system");
-        }
-        if (d.source === "heuristic") opts.onAdvice?.(seat, "heuristic", false);
+      try {
+        return await stepAiOnce(seat);
+      } catch (e) {
+        // The state moved while the AI was choosing (a human click or pass setting); the caller re-reads it.
+        if (isStale(e)) return "acted";
+        throw e;
       }
-      const r = await rpc.call<Logs & { acted?: boolean; passed?: boolean }>("aiAct", seat, skill, choice);
-      emit(r);
-      if (r.acted === false) return null;
-      return r.passed ? "passed" : "acted";
     },
 
     async dispose() {
       await worker.terminate();
     },
   };
+
+  async function autoPassOnce(seat: number): Promise<boolean> {
+    const { options, autoPass } = await rpc.call<{ options: ActionOption[]; autoPass: boolean }>("legal", seat);
+    const pass = options.find((o) => o.kind === "PassPriority");
+    const onlyPass = options.length === 1 && pass;
+    if (pass && (autoPass || onlyPass)) {
+      emit(await rpc.call<Logs>("submit", seat, pass.id));
+      return true;
+    }
+    // A Declare Blockers phase stop makes the engine ask even with nothing able to block (CR 509.1);
+    // that is no choice, so declare no blocks. The stop's priority window in the step still follows.
+    const noBlocks = options.find((o) => o.kind === "DeclareBlockers" && o.label === "No blocks");
+    if (!noBlocks || ((await rpc.call<GameView>("view", seat)).waiting.block?.blockers.length ?? 1) > 0) return false;
+    emit(await rpc.call<Logs>("submit", seat, noBlocks.id));
+    return true;
+  }
+
+  async function stepAiOnce(seat: number): Promise<"acted" | "passed" | null> {
+    const skill = skills[seat] ?? DIFFICULTY;
+    const pre = await rpc.call<Preview>("aiPreview", seat, skill);
+    if (!pre.ok) return null;
+    let choice: string | null = null;
+    const kind = decisionKind(pre.kind);
+    const brain = opts.brainFor(seat);
+    const persona = personas[seat] ?? "Balanced.";
+    const key = decisionKey(pre.context, pre.options);
+    const repeat = answered.get(seat)?.key === key ? pre.options.find((o) => o.label === answered.get(seat)!.label) : undefined;
+    if (kind && worthAsking(pre.kind, pre.options, pre.context) && !brain) {
+      opts.onEngineMove?.(seat, persona, pre.situation, pre.heuristicLabel);
+    } else if (repeat && brain) {
+      // A repeat of a question the model just answered (the step came round again unchanged).
+      if (repeat.id !== pre.heuristicId) choice = repeat.id;
+    } else if (kind && brain && brain.askOn.includes(kind) && worthAsking(pre.kind, pre.options, pre.context)) {
+      const options = pickOptions(pre.options, pre.heuristicId);
+      const d = await brain.advisor.decide({
+        seat,
+        persona,
+        kind,
+        situation: pre.situation,
+        options: options.map((o) => ({ id: o.id, label: o.label })),
+        ...(pre.heuristicId ? { heuristicChoice: pre.heuristicId } : {}),
+      });
+      if (d.source === "llm") {
+        const label = options.find((o) => o.id === d.choice)?.label ?? d.choice;
+        answered.set(seat, { key, label });
+        const overrode = d.choice !== pre.heuristicId;
+        opts.onAdvice?.(seat, "llm", overrode);
+        opts.onLog(seat, `${brain.label} ${overrode ? "overrides" : "agrees"}: ${label}. ${d.reason}`, "llm");
+        if (d.say) opts.onLog(seat, `"${d.say}"`, "llm");
+        if (overrode) choice = d.choice;
+      } else if (d.error && d.error !== "call budget exhausted") {
+        opts.onLog(seat, `LLM unavailable (${brain.label}: ${d.error}); using heuristic.`, "system");
+      }
+      if (d.source === "heuristic") opts.onAdvice?.(seat, "heuristic", false);
+    }
+    const r = await rpc.call<Logs & { acted?: boolean; passed?: boolean }>("aiAct", seat, skill, choice);
+    emit(r);
+    if (r.acted === false) return null;
+    return r.passed ? "passed" : "acted";
+  }
+}
+
+/** The worker refuses an action id from an older state with this message. */
+function isStale(e: unknown): boolean {
+  return e instanceof Error && e.message.startsWith("stale action");
 }

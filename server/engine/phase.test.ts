@@ -214,3 +214,34 @@ test("a Declare Blockers stop with nothing able to block does not ask for blocke
     await adapter.dispose();
   }
 });
+
+test("an auto-pass that loses a race with the player's own click re-reads the state instead of failing", { skip: !built && "engine not built", timeout: 300_000 }, async () => {
+  const adapter = await createPhaseAdapter({ brainFor: () => null, onLog: () => undefined });
+  try {
+    await adapter.newGame({
+      gameId: "race",
+      seed: 5,
+      seats: [seat("You", "Giada, Font of Hope", "Plains"), { ...seat("AI", "Sai, Master Thopterist", "Island"), controller: "ai" }],
+    });
+    for (let i = 0; i < 3000; i++) {
+      const v = await adapter.view(0);
+      assert.ok(!v.over && v.waiting.seat !== null, "game ended before the race was set up");
+      if (v.waiting.seat === 1) {
+        assert.ok(await adapter.stepAi(1));
+        continue;
+      }
+      const opts = await adapter.legalActions(0);
+      if (v.waiting.kind === "Priority" && v.activePlayer === 1 && opts.length === 1 && opts[0]!.kind === "PassPriority") {
+        // Only a pass is possible, so autoPass submits one; the player's own pass lands first.
+        const [auto] = await Promise.all([adapter.autoPass(0), adapter.submit(0, opts[0]!.id)]);
+        assert.equal(auto, true);
+        return;
+      }
+      if (await adapter.autoPass(0)) continue;
+      await adapter.submit(0, (opts.find((o) => /^Keep/.test(o.label)) ?? opts.find((o) => o.kind === "PassPriority") ?? opts[0]!).id);
+    }
+    assert.fail("never reached a pass-only priority on the opponent's turn");
+  } finally {
+    await adapter.dispose();
+  }
+});

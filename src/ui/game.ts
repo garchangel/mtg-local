@@ -133,7 +133,8 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   function onMessage(m: ServerMessage): void {
     if (m.type === "error") {
       // The server resends state right after an error; keep the message for that render.
-      lastError = m.message;
+      // A dropped connection is over once state arrives again, so that one is not kept.
+      lastError = m.message.startsWith("Disconnected") ? null : m.message;
       hint.textContent = m.message;
       hint.className = "hint";
       return;

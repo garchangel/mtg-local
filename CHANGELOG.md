@@ -20,6 +20,12 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 - Emblems are no longer drawn as commander cards in the command zone.
 - A Declare Blockers stop (on by default for opponents' turns) no longer asks you to block when nothing can block;
   you still get priority in that step.
+- A click that lands while the server is auto-passing or an AI seat is choosing no longer stops the game with
+  "Engine error: stale action".
+- An engine crash (out of memory, say) now fails that game with an error instead of taking down the server or
+  hanging the game.
+- The game page reconnects by itself after the connection drops (laptop sleep, network blip).
+- Deck check: "up to nine/seven" cards (Nazgul, Seven Dwarves) are limited to that many copies.
 
 ## 0.1.0 (2026-12-10)
 

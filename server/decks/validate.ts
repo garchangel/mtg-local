@@ -21,9 +21,13 @@ function isBasic(c: CardInfo): boolean {
   return /^Basic\b.*\bLand\b/.test(c.typeLine) || c.name === "Wastes";
 }
 
-function anyNumberAllowed(c: CardInfo): boolean {
-  return /a deck can have any number of cards named/i.test(c.oracleText) ||
-    /a deck can have up to \w+ cards named/i.test(c.oracleText);
+const WORDS: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+
+/** How many copies a deck may hold: 1, the "up to N" on the card (Nazgul, Seven Dwarves), or unlimited. */
+function copyLimit(c: CardInfo): number {
+  if (isBasic(c) || /a deck can have any number of cards named/i.test(c.oracleText)) return Infinity;
+  const n = /a deck can have up to (\w+) cards named/i.exec(c.oracleText)?.[1]?.toLowerCase();
+  return n ? (WORDS[n] ?? (Number(n) || Infinity)) : 1;
 }
 
 export function canBeCommander(c: CardInfo): boolean {
@@ -60,8 +64,9 @@ export function validateDeck(cards: DeckCard[]): Validation {
     counts.set(c.card.oracleId, { card: c.card, n: (prev?.n ?? 0) + c.qty });
   }
   for (const { card, n } of counts.values()) {
-    if (n > 1 && !isBasic(card) && !anyNumberAllowed(card)) {
-      errors.push(`${card.name} x${n} breaks the singleton rule.`);
+    const limit = copyLimit(card);
+    if (n > limit) {
+      errors.push(limit === 1 ? `${card.name} x${n} breaks the singleton rule.` : `${card.name} x${n}: a deck can have at most ${limit}.`);
     }
     const outside = card.colorIdentity.filter((col) => !identity.has(col));
     if (commanders.length && outside.length) {

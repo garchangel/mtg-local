@@ -52,3 +52,16 @@ test("non-legendary commander is rejected", () => {
   const v = validateDeck([{ card: solRing, qty: 1, board: "commander" }, { card: plains, qty: 99, board: "main" }]);
   assert.ok(v.errors.some((e) => e.includes("can't be a commander")));
 });
+
+test("an 'up to nine' card is limited to nine copies", () => {
+  const nazgul = card("Nazgûl", "Creature — Wraith Knight", ["B"], "A deck can have up to nine cards named Nazgûl.");
+  const gisa = card("Ghoulcaller Gisa", "Legendary Creature — Human Wizard", ["B"]);
+  const swamp = card("Swamp", "Basic Land — Swamp");
+  const build = (n: number): DeckCard[] => [
+    { card: gisa, qty: 1, board: "commander" },
+    { card: nazgul, qty: n, board: "main" },
+    { card: swamp, qty: 99 - n, board: "main" },
+  ];
+  assert.deepEqual(validateDeck(build(9)).errors, []);
+  assert.deepEqual(validateDeck(build(10)).errors, ["Nazgûl x10: a deck can have at most 9."]);
+});
