@@ -199,8 +199,15 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
       const { options, autoPass } = await rpc.call<{ options: ActionOption[]; autoPass: boolean }>("legal", seat);
       const pass = options.find((o) => o.kind === "PassPriority");
       const onlyPass = options.length === 1 && pass;
-      if (!pass || !(autoPass || onlyPass)) return false;
-      emit(await rpc.call<Logs>("submit", seat, pass.id));
+      if (pass && (autoPass || onlyPass)) {
+        emit(await rpc.call<Logs>("submit", seat, pass.id));
+        return true;
+      }
+      // A Declare Blockers phase stop makes the engine ask even with nothing able to block (CR 509.1);
+      // that is no choice, so declare no blocks. The stop's priority window in the step still follows.
+      const noBlocks = options.find((o) => o.kind === "DeclareBlockers" && o.label === "No blocks");
+      if (!noBlocks || ((await rpc.call<GameView>("view", seat)).waiting.block?.blockers.length ?? 1) > 0) return false;
+      emit(await rpc.call<Logs>("submit", seat, noBlocks.id));
       return true;
     },
 

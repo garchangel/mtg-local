@@ -184,3 +184,33 @@ test("pass to my turn skips the opponent's turn without asking", { skip: !built 
     await adapter.dispose();
   }
 });
+
+test("a Declare Blockers stop with nothing able to block does not ask for blockers", { skip: !built && "engine not built", timeout: 300_000 }, async () => {
+  let attacked = 0;
+  const adapter = await createPhaseAdapter({ brainFor: () => null, onLog: (_s, t) => { if (/attack You$/.test(t)) attacked++; } });
+  try {
+    await adapter.newGame({
+      gameId: "noblock",
+      seed: 3,
+      seats: [seat("You", "Giada, Font of Hope", "Plains"),
+        { ...seat("AI", "Sheoldred, the Apocalypse", "Swamp"), mainDeck: [...Array(40).fill("Relentless Rats"), ...Array(59).fill("Swamp")], controller: "ai" }],
+    });
+    await adapter.setPassing(0, { type: "stops", stops: [{ phase: "DeclareBlockers", scope: "OpponentsTurns" }] });
+    for (let i = 0; i < 4000 && attacked < 2; i++) {
+      const v = await adapter.view(0);
+      if (v.over || v.turn > 16 || v.waiting.seat === null) break;
+      if (v.waiting.seat === 1) {
+        assert.ok(await adapter.stepAi(1));
+        continue;
+      }
+      if (await adapter.autoPass(0)) continue;
+      assert.notEqual(v.waiting.kind, "DeclareBlockers", `asked to block with no creatures on turn ${v.turn}`);
+      const opts = await adapter.legalActions(0);
+      const o = opts.find((o) => /^Keep|^Play /.test(o.label)) ?? opts.find((o) => o.kind === "PassPriority") ?? opts[0]!;
+      await adapter.submit(0, o.id);
+    }
+    assert.ok(attacked >= 2, `the AI attacked ${attacked} times`);
+  } finally {
+    await adapter.dispose();
+  }
+});

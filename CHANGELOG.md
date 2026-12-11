@@ -18,6 +18,8 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
   The Ring-bearer gets a gold ring badge; day/night shows next to the turn. An emblem with an activated ability
   glows gold and clicking it opens its actions.
 - Emblems are no longer drawn as commander cards in the command zone.
+- A Declare Blockers stop (on by default for opponents' turns) no longer asks you to block when nothing can block;
+  you still get priority in that step.
 
 ## 0.1.0 (2026-12-10)
 
