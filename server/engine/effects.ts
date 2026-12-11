@@ -31,7 +31,8 @@ export function mapGet(m: Any, key: number): Any {
 /** What an emblem does: its abilities' descriptions, as the engine wrote them. */
 function emblemText(o: Any): string {
   const defs = [...(o.static_definitions ?? []), ...(o.trigger_definitions ?? []), ...(o.abilities ?? [])];
-  return defs.map((d: Any) => d?.description ?? d?.definition?.description).filter(Boolean).join(" ");
+  return defs.map((d: Any) => d?.description ?? d?.definition?.description).filter(Boolean)
+    .map((t: string) => t.replace(/([^.!?"])$/, "$1.")).join(" ");
 }
 
 export function playerEffects(st: Any, seat: number, name: (id: number) => string, art: (oracleId: string) => string | undefined): PlayerEffect[] {

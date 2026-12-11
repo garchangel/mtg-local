@@ -1,6 +1,6 @@
 # Plan: showing emblems, the Ring and other player effects
 
-Status: built. Differences: chips sit beside opponent plates and above yours (no extra plate height), overflow by width rather than a fixed 3; clickable emblem activation (step 3) is not built, activated emblem abilities still show in the action bar.
+Status: built. Differences: chips sit beside opponent plates and above yours (no extra plate height), overflow by width rather than a fixed 3; clickable emblem activation (step 3) is built but dormant: in this engine build only the Momir format emblem has an activated ability; card emblems (81 planeswalkers) carry static and triggered abilities only.
 
 ## Problem
 

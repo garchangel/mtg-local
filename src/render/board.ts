@@ -36,6 +36,8 @@ export interface BoardHandlers {
   effect(effect: PlayerEffect | null, x: number, y: number): void;
   /** A player-effect chip was clicked: list all of that player's effects. */
   effects(seat: number, list: PlayerEffect[]): void;
+  /** A chip with legal actions (an emblem with an activated ability) was clicked. */
+  effectActions(effect: PlayerEffect, actions: ActionOption[], x: number, y: number): void;
 }
 
 /** Chip colour per effect kind. */
@@ -487,7 +489,9 @@ export class Board {
     const open = () => this.handlers.effects(p.seat, p.effects);
     let x = 0;
     for (const [i, e] of p.effects.entries()) {
-      const chip = this.chip(e.label, EFFECT_COLORS[e.kind]);
+      // CR 114.4: emblem abilities can be activated; the engine names the emblem as the action's card.
+      const acts = e.sourceId !== undefined && e.kind === "emblem" ? this.actions.filter((a) => a.cardId === e.sourceId) : [];
+      const chip = this.chip(e.label, EFFECT_COLORS[e.kind], acts.length > 0);
       const rest = p.effects.length - i - 1;
       // Keep room for a "+N" chip after this one unless it is the last.
       if (i > 0 && x + chip.width + (rest ? 46 : 0) > maxX) {
@@ -502,19 +506,21 @@ export class Board {
       chip.on("pointerover", (ev) => this.handlers.effect(e, ev.global.x, ev.global.y));
       chip.on("pointermove", (ev) => this.handlers.effect(e, ev.global.x, ev.global.y));
       chip.on("pointerout", () => this.handlers.effect(null, 0, 0));
-      chip.on("pointertap", open);
+      chip.on("pointertap", (ev) => acts.length ? this.handlers.effectActions(e, acts, ev.global.x, ev.global.y) : open());
       row.addChild(chip);
       x += chip.width + 6;
     }
     return row;
   }
 
-  private chip(text: string, color: number): Container {
+  /** A chip; `ready` gets the gold ring that playable cards get. */
+  private chip(text: string, color: number, ready = false): Container {
     const c = new Container();
     const t = new Text({ text, style: { fill: color, fontFamily: BODY, fontSize: 11, fontWeight: "700" } });
     t.position.set(10, (CHIP_H - t.height) / 2);
     c.addChild(new Graphics().roundRect(0, 0, t.width + 20, CHIP_H, CHIP_H / 2)
-      .fill({ color: 0x0b1020, alpha: 0.92 }).stroke({ width: 1, color, alpha: 0.7 }));
+      .fill({ color: 0x0b1020, alpha: 0.92 })
+      .stroke(ready ? { width: 2, color: GOLD, alpha: 1 } : { width: 1, color, alpha: 0.7 }));
     c.addChild(new Graphics().circle(5, CHIP_H / 2, 2.5).fill(color));
     c.addChild(t);
     c.eventMode = "static";

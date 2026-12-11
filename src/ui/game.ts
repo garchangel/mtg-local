@@ -109,6 +109,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     pile: showPile,
     effect: showEffect,
     effects: showEffects,
+    effectActions: (e, actions, x, y) => showCardMenu({ name: e.label }, actions, x, y),
   });
   const logSeqs = new Set<number>();
   let passAction: ActionOption | undefined;
@@ -475,7 +476,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     zoom.classList.remove("hidden");
   }
 
-  function showCardMenu(card: CardView, actions: ActionOption[], x: number, y: number): void {
+  function showCardMenu(card: Pick<CardView, "name">, actions: ActionOption[], x: number, y: number): void {
     zoom.classList.add("hidden");
     if (actions.length === 0) return;
     if (actions.length === 1) return socket.act(actions[0]!.id);

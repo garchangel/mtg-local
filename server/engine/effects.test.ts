@@ -21,13 +21,14 @@ test("identical emblems group with a count and use the source card's art", () =>
   const emblem = (id: number, controller = 0) => ({
     id, controller, is_emblem: true, name: "Emblem",
     emblem_source: { name: "Chandra, Torch of Defiance", printed_ref: { oracle_id: "chandra-oracle" } },
+    static_definitions: [{ description: "Creatures you control get +1/+1" }],
     trigger_definitions: [{ description: "Whenever you cast a spell, this emblem deals 5 damage to any target." }],
   });
   const st = { players: [{ id: 0 }, { id: 1 }], command_zone: [10, 11, 12], objects: { 10: emblem(10), 11: emblem(11), 12: emblem(12, 1) } };
   const [e] = kinds(st);
   assert.equal(e!.label, "Chandra emblem x2");
   assert.equal(e!.scryfallId, "chandra-art");
-  assert.match(e!.detail, /^Emblem from Chandra, Torch of Defiance: Whenever you cast a spell/);
+  assert.match(e!.detail, /^Emblem from Chandra, Torch of Defiance: Creatures you control get \+1\/\+1\. Whenever you cast a spell/);
   assert.equal(kinds(st, 1)[0]!.count, undefined);
 });
 
