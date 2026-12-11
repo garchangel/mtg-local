@@ -5,6 +5,8 @@
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { parentPort, workerData } from "node:worker_threads";
+import { blockProblem } from "./blocks.ts";
+import { effectText, triggerOrderLabel, triggerText } from "./triggers.ts";
 import type { ActionOption, AttackChoice, BlockChoice, CardView, GameView, PassingView, PlayerView, StackItem, Zone, DieRoll } from "./adapter.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -160,6 +162,17 @@ function optionalCost(wf: Any): { name: string; costs: string[]; repeatable: boo
   return { name: origin, costs: list.map(costText), repeatable: !!add.data?.repeatable, paid, choice: false };
 }
 
+/**
+ * True when a repeatable optional cost (Squad) was paid more times than the player can
+ * afford: the engine drops "Done" but still offers "Pay again", which can never help.
+ * Multikicker and Replicate stop offering an unaffordable payment, so they never get here.
+ */
+function overpaid(wf: Any, actions: Any[]): boolean {
+  if (wf?.type !== "OptionalCostChoice") return false;
+  const o = optionalCost(wf);
+  return o.repeatable && o.paid > 0 && !actions.some((a) => a.type === "DecideOptionalCost" && (a.data?.index ?? 0) > 0);
+}
+
 function optionalCostLabel(st: Any, index: number): string {
   const o = optionalCost(st.waiting_for);
   if (o.choice) return `Pay ${o.costs[index] ?? `option ${index + 1}`}`;
@@ -169,6 +182,14 @@ function optionalCostLabel(st: Any, index: number): string {
   }
   return o.repeatable && o.paid ? `Done (${o.name} paid ${o.paid}x)` : `Don't pay ${o.name}`;
 }
+
+/** CR 701.54c: what the Ring gives your Ring-bearer at each level. */
+const RING_LEVELS = [
+  "legendary, and can't be blocked by creatures with greater power.",
+  "When it attacks, you draw a card, then discard a card.",
+  "When it becomes blocked by a creature, that creature's controller sacrifices it at end of combat.",
+  "When it deals combat damage to a player, each opponent loses 3 life.",
+];
 
 function promptFor(st: Any, wf: Any): string {
   const map: Record<string, string> = {
@@ -180,11 +201,27 @@ function promptFor(st: Any, wf: Any): string {
     const o = optionalCost(wf);
     const what = o.choice ? `choose how to pay the ${o.name}` : `pay ${o.name} ${o.costs.join(" and/or ")}${o.repeatable ? " (any number of times)" : ""}`;
     const card = wf.data?.pending_cast?.object_id;
+    if (overpaid(wf, w.get_legal_actions_for_viewer_js(wf.data?.player)?.actions ?? [])) {
+      return `${card !== undefined ? `${objName(st, card)}: ` : ""}you can't pay for the spell plus ${o.name} ${o.paid}x. Cancel casting and cast it again with fewer payments.`;
+    }
     return `${card !== undefined ? `${objName(st, card)}: ` : ""}${o.paid ? `paid ${o.name} ${o.paid}x. ` : ""}optional, ${what}?`;
   }
   const d = wf.data ?? {};
   const src = (id: number | undefined, shown?: string | null) => shown ?? (id !== undefined ? objName(st, id) : "An effect");
   if (wf.type === "OptionalEffectChoice") return `${src(d.source_id, d.source_display_name)}: ${d.description ?? "use this optional effect"}?`;
+  if (wf.type === "ChooseRingBearer") {
+    const level = Number(mapGet(st.ring_level, d.player) ?? 0);
+    const has = RING_LEVELS.slice(0, Math.max(1, level)).join(" ");
+    return `The Ring tempts you (level ${Math.max(1, level)} of 4). Choose your Ring-bearer. It is: ${has}`;
+  }
+  if (wf.type === "TriggerTargetSelection") return `Choose a target for ${triggerText({ source_name: src(d.source_id), description: d.description })}`;
+  if (wf.type === "DiscardToHandSize") return `Discard ${d.count} card${d.count === 1 ? "" : "s"} down to your hand size`;
+  if (wf.type === "ReplacementChoice") return (d.kind?.type ?? d.kind) === "OptionalBranch" ? "Apply this replacement effect?" : "Choose which replacement effect applies";
+  if (wf.type === "AbilityModeChoice" || wf.type === "ModeChoice") {
+    const m = d.modal ?? {};
+    const n = m.min_choices === m.max_choices ? `${m.min_choices}` : `${m.min_choices} to ${m.max_choices}`;
+    return `${src(d.source_id ?? d.pending_cast?.object_id)}: choose ${n} mode${m.max_choices === 1 ? "" : "s"}`;
+  }
   if (wf.type === "CommanderZoneChoice") return `${objName(st, d.commander_id)} went to the ${zoneWord(d.current_zone)}. Move it to the command zone?`;
   if (wf.type === "TributeChoice") return `Tribute: put ${d.count} +1/+1 counter${d.count === 1 ? "" : "s"} on ${objName(st, d.source_id)}?`;
   if (wf.type === "MiracleReveal") return `Miracle: cast ${objName(st, d.object_id)} for its miracle cost?`;
@@ -206,7 +243,7 @@ function optionalLabel(st: Any, accept: boolean): string {
     }
     case "TributeChoice": return accept ? `Pay tribute (${d.count} counters)` : "Refuse tribute";
     case "MiracleReveal": return accept ? "Cast for miracle cost" : "Don't cast";
-    case "OptionalEffectChoice": return accept ? `Yes${d.description ? `: ${d.description}` : ""}` : "No, skip it";
+    case "OptionalEffectChoice": return accept ? `Yes${d.description ? `: ${effectText(d.description, objName(st, d.source_id), 90)}` : ""}` : "No, skip it";
     default: return accept ? "Yes" : "No";
   }
 }
@@ -250,7 +287,9 @@ function view(viewer: number | null): GameView {
     return {
       id: e.id,
       controller: e.controller,
-      label: kind === "Spell" ? objName(st, src) : `${objName(st, src)} (${kind.toLowerCase()})`,
+      label: kind === "TriggeredAbility"
+        ? triggerText({ source_name: objName(st, src), description: e.kind?.data?.description })
+        : kind === "Spell" ? objName(st, src) : `${objName(st, src)} (${kind === "ActivatedAbility" ? "ability" : kind.toLowerCase()})`,
       ...(typeof src === "number" ? { sourceId: src } : {}),
     };
   });
@@ -318,7 +357,11 @@ function declareCombat(seat: number, revision: number, kind: "DeclareAttackers" 
   legalCache = null;
   const r = w.submit_action(seat, action);
   const err = rejected(r);
-  if (err) throw new Error(`engine rejected declaration: ${err}`);
+  if (err) {
+    // The engine's refusal is generic; name the broken block rule when the prompt data shows it.
+    const why = kind === "DeclareBlockers" ? blockProblem(wf.data, action.data.assignments, (id) => objName(st, id)) : null;
+    throw new Error(`Not allowed: ${why ?? err.replace(/ObjectId\((\d+)\)/g, (_m: string, id: string) => objName(st, Number(id)))}`);
+  }
   return { ...outcome(r) };
 }
 
@@ -392,6 +435,9 @@ function describe(st: Any, a: Any): { label: string; cardId?: number } {
       return { label: c.length ? `Choose ${c.map((id) => objName(st, id)).join(", ")}` : "Choose nothing" };
     }
     case "DecideOptionalEffect": return { label: optionalLabel(st, !!d.accept) };
+    case "DecideOptionalEffectAndRemember":
+      return { label: `${(d.choice?.type ?? d.choice) === "Decline" ? "Always no" : "Always yes"} ${(d.scope?.type ?? d.scope) === "SameCard" ? "for every copy of this card" : "for this trigger"}` };
+    case "ChooseRingBearer": return { label: `Make ${objName(st, d.target)} your Ring-bearer`, cardId: d.target };
     case "MulliganDecision": {
       const c = typeof d.choice === "string" ? d.choice : d.choice?.type;
       if (c === "Keep") return { label: "Keep this hand" };
@@ -403,9 +449,20 @@ function describe(st: Any, a: Any): { label: string; cardId?: number } {
       return { label: who === "You" ? "I go first" : `${who} goes first` };
     }
     case "ChooseOption": return { label: `Choose: ${d.choice}` };
-    case "SelectModes": return { label: `Modes ${(d.indices ?? []).map((i: number) => i + 1).join(", ")}` };
+    case "SelectModes": {
+      const texts: string[] = st.waiting_for?.data?.modal?.mode_descriptions ?? [];
+      const picked = (d.indices ?? []).map((i: number) => (texts[i] ? effectText(texts[i], "it", 80) : `mode ${i + 1}`));
+      return { label: picked.length ? `Choose: ${picked.join(" + ")}` : "Choose no mode" };
+    }
+    case "ChooseReplacement": {
+      const wd = st.waiting_for?.data ?? {};
+      const c = wd.candidates?.[d.index ?? 0];
+      if ((wd.kind?.type ?? wd.kind) === "OptionalBranch") return { label: d.index ? "Don't apply it" : `Apply: ${effectText(c?.description, c?.source_name, 80)}` };
+      return { label: c ? `${c.source_name}: ${effectText(c.description, c.source_name, 80)}` : `Option ${(d.index ?? 0) + 1}` };
+    }
     case "CancelCast": return { label: "Cancel casting" };
     case "DecideOptionalCost": return { label: optionalCostLabel(st, d.index ?? 0) };
+    case "OrderTriggers": return { label: triggerOrderLabel(st.waiting_for?.data?.triggers ?? [], d.order ?? []) };
     case "ActivateStation":
       return d.creature_id !== undefined
         ? { label: `Station ${objName(st, d.spacecraft_id)}: tap ${objName(st, d.creature_id)}`, cardId: d.spacecraft_id }
@@ -421,12 +478,19 @@ function legal(seat: number): { options: ActionOption[]; autoPass: boolean } {
   // The engine repeats identical actions (one per pending player in a simultaneous
   // mulligan, for example); keep one of each.
   const seen = new Set<string>();
-  const actions: Any[] = (la.actions ?? []).filter((a: Any) => {
+  let actions: Any[] = (la.actions ?? []).filter((a: Any) => {
     const key = JSON.stringify(a);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
   });
+  // Paying again can't make an overpaid cast affordable; leave only Cancel casting.
+  if (overpaid(st.waiting_for, actions)) actions = actions.filter((a) => a.type !== "DecideOptionalCost");
+  // Orders of identical triggers (Squad copies, say) read the same and play the same; keep one.
+  if (st.waiting_for?.type === "OrderTriggers") {
+    const labels = new Set<string>();
+    actions = actions.filter((a) => a.type !== "OrderTriggers" || (!labels.has(describe(st, a).label) && !!labels.add(describe(st, a).label)));
+  }
   const revision = derived.state_revision ?? -1;
   legalCache = { seat, revision, actions };
   // Ids carry the state revision so a click on an outdated option can never
@@ -481,6 +545,7 @@ function logsFrom(r: Any): { seat: number | null; text: string }[] {
 
 function rejected(r: Any): string | null {
   if (!r) return "no result";
+  if (r.status === "rejected" && r.rejection?.message) return String(r.rejection.message);
   if (r.status && r.status !== "applied") return `${r.status}${r.reason ? `: ${JSON.stringify(r.reason).slice(0, 200)}` : ""}`;
   if (r.error) return String(r.error);
   return null;

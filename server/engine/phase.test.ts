@@ -132,6 +132,13 @@ test("a built block declaration assigns several blockers at once", { skip: !buil
   const { adapter, v } = await playUntil((v) => v.waiting.seat === 0 && able(v).length >= 2);
   try {
     const picks = able(v).slice(0, 2).map((b): [number, number] => [b.id, b.attackers[0]!]);
+    // A refused declaration names the cards, not engine object ids.
+    const land = v.cards.find((c) => c.zone === "battlefield" && c.controller === 0 && c.types.includes("Land"))!.id;
+    await assert.rejects(adapter.declareBlocks(0, v.waiting.block!.revision, [[land, picks[0]![1]]]), (e: Error) => {
+      assert.match(e.message, /^Not allowed: That action is not valid/);
+      assert.doesNotMatch(e.message, /ObjectId/);
+      return true;
+    });
     await adapter.declareBlocks(0, v.waiting.block!.revision, picks);
     assert.notEqual((await adapter.view(0)).waiting.kind, "DeclareBlockers");
   } finally {

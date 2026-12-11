@@ -3,6 +3,17 @@
 Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it was tested with
 (`engine.version`, prebuilt as GitHub release `engine-<commit>`). Make one with `bash scripts/release.sh X.Y.Z`.
 
+## Unreleased
+
+- Squad: paying more times than you can afford no longer traps the cast; only Cancel casting is left,
+  with a prompt saying to cast again with fewer payments. Multikicker and Replicate were already safe.
+- Refused blocks now show why (menace, must block, must be blocked) instead of an error that vanished at once.
+- Trigger ordering shows what resolves first and merges identical orders; stack entries show what a trigger does.
+- Clearer prompts: Ring-bearer (with the Ring's level and abilities), "always yes / always no" choices,
+  mode choices, replacement effects, trigger targets, discarding to hand size.
+- Battlefield: creatures (creature lands too) in the front row; identical lands and tokens pile up with a count;
+  rows sorted by name; hovered permanents lift and grow.
+
 ## 0.1.0 (2026-12-10)
 
 Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).

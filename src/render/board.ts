@@ -5,6 +5,7 @@ import { Application, Container, FillGradient, Graphics, Text, type FederatedPoi
 import type { ActionOption, CardView, GameView, PlayerView } from "../shared/game-types";
 import { CARD_H, CARD_W, CardSprite } from "./card-view";
 import { step } from "./physics";
+import { pileUp } from "./piles";
 
 interface Rect {
   x: number;
@@ -39,6 +40,9 @@ const PILES: PileZone[] = ["graveyard", "exile"];
 const PILE_SHOWN = 5;
 /** Vertical offset between cascaded pile cards: enough to show each card's name bar (piles are public). */
 const PILE_STEP = 0.16;
+
+/** Offset between cards in a battlefield pile, at scale 1. */
+const PILE_OFFSET = 7;
 
 /** Pixels the pointer must travel before a press becomes a drag. */
 const DRAG_START = 6;
@@ -204,7 +208,7 @@ export class Board {
     sprite.on("pointerover", (e) => {
       if (this.drag) return;
       this.cancelHover();
-      if (sprite.card.zone === "hand") this.setHovered(sprite.card.id);
+      if (sprite.card.zone === "hand" || sprite.card.zone === "battlefield") this.setHovered(sprite.card.id);
       const { x, y } = e.global;
       this.hoverTimer = setTimeout(() => this.handlers.hover(sprite.card, x, y), HOVER_MS);
     });
@@ -249,7 +253,8 @@ export class Board {
     const playable = new Set(this.actions.filter((a) => a.cardId !== undefined).map((a) => a.cardId!));
     const groups = new Map<string, CardView[]>();
     for (const c of view.cards) {
-      const row = c.zone === "battlefield" ? (c.types.includes("Land") ? "land" : "other") : "";
+      // Creatures (creature lands too) in front; lands and other permanents behind.
+      const row = c.zone === "battlefield" ? (c.types.includes("Creature") ? "creature" : "back") : "";
       // Graveyard and exile piles belong to the card's owner, whoever controlled it last.
       const seat = c.zone === "graveyard" || c.zone === "exile" ? c.owner : c.controller;
       const key = `${seat}:${c.zone}:${row}`;
@@ -260,11 +265,16 @@ export class Board {
       if (/:(graveyard|exile):/.test(key) && cards.length > PILE_SHOWN) groups.set(key, cards.slice(-PILE_SHOWN));
     }
 
-    for (const [key, cards] of groups) {
+    for (let [key, cards] of groups) {
       const [seatStr, zone, row] = key.split(":") as [string, string, string];
       const seat = Number(seatStr);
       const region = this.regions.get(seat);
       if (!region) continue;
+      // Battlefield rows: identical permanents share one slot as a pile; cards you can act on stay single.
+      const piles = zone === "battlefield" ? pileUp(cards, playable) : cards.map((c) => [c]);
+      const where = new Map<number, { pile: number; depth: number; size: number }>();
+      piles.forEach((pile, p) => pile.forEach((c, d) => where.set(c.id, { pile: p, depth: d, size: pile.length })));
+      if (zone === "battlefield") cards = piles.flat();
       cards.forEach((c, i) => {
         seen.add(c.id);
         let s = this.sprites.get(c.id);
@@ -280,8 +290,20 @@ export class Board {
           s.update(c);
         }
         s.setPlayable(playable.has(c.id));
+        const at = where.get(c.id)!;
+        s.setPileCount(at.depth === at.size - 1 ? at.size : 1);
         if (this.drag?.moved && this.drag.sprite === s) return;
-        const t = this.slot(region, zone, row, i, cards.length, c.id === this.hovered);
+        const t = zone === "battlefield"
+          ? this.slot(region, zone, row, at.pile, piles.length, c.id === this.hovered)
+          : this.slot(region, zone, row, i, cards.length, c.id === this.hovered);
+        if (zone === "battlefield") {
+          // Each card under the top of a pile peeks out up and to the left.
+          const back = at.size - 1 - at.depth;
+          const step = Math.min(PILE_OFFSET, (CARD_W * region.scale * 0.5) / Math.max(1, at.size - 1));
+          t.x -= back * step;
+          t.y -= back * step * 0.6;
+          if (c.id !== this.hovered) t.z = at.pile * 50 + at.depth;
+        }
         s.body.target.x = t.x;
         s.body.target.y = t.y;
         s.body.target.scale = t.scale;
@@ -366,13 +388,14 @@ export class Board {
         return hidden;
       default: {
         const right = r.x + r.w - cw * 1.3 - 30; // leave room for the command zone and piles
+        const lift = hovered ? { scale: sc * 1.1, z: 2500 } : { scale: sc, z: i };
         if (region.mine) {
-          const y = row === "land" ? r.y + 30 + ch * 1.5 : r.y + 18 + ch / 2;
-          return { x: this.spread(r.x + 20, right, cw, i, count), y, scale: sc, rotation: 0, z: i };
+          const y = row === "back" ? r.y + 30 + ch * 1.5 : r.y + 18 + ch / 2;
+          return { x: this.spread(r.x + 20, right, cw, i, count), y, rotation: 0, ...lift };
         }
         const top = r.y + PLATE_H + 22;
-        const y = row === "land" ? top + ch / 2 : top + ch * 1.5 + 8;
-        return { x: this.spread(r.x + 12, right, cw, i, count), y, scale: sc, rotation: 0, z: i };
+        const y = row === "back" ? top + ch / 2 : top + ch * 1.5 + 8;
+        return { x: this.spread(r.x + 12, right, cw, i, count), y, rotation: 0, ...lift };
       }
     }
   }

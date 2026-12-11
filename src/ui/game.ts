@@ -126,8 +126,11 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   const blocks = new Map<number, number>();
   let pendingBlocker: number | null = null;
 
+  let lastError: string | null = null;
   function onMessage(m: ServerMessage): void {
     if (m.type === "error") {
+      // The server resends state right after an error; keep the message for that render.
+      lastError = m.message;
       hint.textContent = m.message;
       hint.className = "hint";
       return;
@@ -165,6 +168,8 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     renderBoard();
     renderTurn(m.view, m.actions);
     if (stopped) hint.textContent = `Auto-pass stopped. ${stopped}. ${hint.textContent}`;
+    if (lastError) hint.textContent = `${lastError.replace(/\.?$/, ".")} ${hint.textContent}`;
+    lastError = null;
     renderStack(m.view);
     renderActions(m.actions);
     appendLog(m.log);

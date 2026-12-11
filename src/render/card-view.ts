@@ -53,6 +53,12 @@ export class CardSprite extends Container {
     text: "",
     style: { fill: 0x1a1204, fontFamily: "Inter Variable, sans-serif", fontSize: 12, fontWeight: "800" },
   });
+  private pileChip = new Container();
+  private pileBg = new Graphics();
+  private pileText = new Text({
+    text: "",
+    style: { fill: 0x0b1020, fontFamily: "Inter Variable, system-ui, sans-serif", fontWeight: "800", fontSize: 15 },
+  });
   private loadedId: string | undefined;
   private glowColor: number | null = null;
   card: CardView;
@@ -80,7 +86,11 @@ export class CardSprite extends Container {
     this.taxText.anchor.set(0.5);
     this.tax.addChild(this.taxBg, this.taxText);
     this.tax.position.set(0, -CARD_H / 2 - 2);
-    this.addChild(this.glow, this.shadow, this.frame, this.faceMask, this.nameText, this.counters, this.modChip, this.pt, this.tax);
+    this.pileText.anchor.set(0.5);
+    this.pileChip.addChild(this.pileBg, this.pileText);
+    this.pileChip.position.set(-CARD_W / 2 + 18, -CARD_H / 2 + 16);
+    this.pileChip.visible = false;
+    this.addChild(this.glow, this.shadow, this.frame, this.faceMask, this.nameText, this.counters, this.modChip, this.pt, this.tax, this.pileChip);
     this.eventMode = "static";
     this.cursor = "pointer";
     this.body = makeBody(this);
@@ -121,6 +131,15 @@ export class CardSprite extends Container {
   setPlayable(on: boolean): void {
     if (this.card.attacking) return;
     this.setGlow(on ? GLOW_PLAYABLE : null);
+  }
+
+  /** Count chip on the top card of a pile of identical permanents; 1 hides it. */
+  setPileCount(n: number): void {
+    this.pileChip.visible = n > 1;
+    if (n <= 1 || this.pileText.text === `x${n}`) return;
+    this.pileText.text = `x${n}`;
+    const w = Math.max(28, this.pileText.width + 12);
+    this.pileBg.clear().roundRect(-w / 2, -12, w, 24, 12).fill(0xfbbf24).stroke({ width: 1.5, color: 0x1a1204 });
   }
 
   /** Called every frame with a 0..1 pulse; only glowing cards change. */
