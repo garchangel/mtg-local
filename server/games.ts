@@ -227,16 +227,19 @@ function contextFor(s: Session, seat: number, persona: string): TableContext {
   return tableContext(s.log, s.seats.map((x) => x.name), seat, persona);
 }
 
-/** End-of-game comparison of how each AI seat's brain played. */
-function brainSummary(s: Session, winner: number | null): string {
-  const rows = s.seats.map((x, i) => {
-    if (x.controller === "human") return `${x.name} (you)`;
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** End-of-game result and how each AI seat's brain played. */
+export function brainSummary(s: Pick<Session, "seats" | "advice" | "brainNames">, winner: number | null): string {
+  const head = winner === null ? "The game is a draw." : s.seats[winner]!.controller === "human" ? "You win!" : `${s.seats[winner]!.name} wins.`;
+  const rows = s.seats.flatMap((x, i) => {
+    if (x.controller === "human") return [];
     const a = s.advice[i]!;
-    const brain = s.brainNames[i];
-    const used = `${a.blocks} block${a.blocks === 1 ? "" : "s"}, ${a.responses} instant-speed play${a.responses === 1 ? "" : "s"}`;
-    return a.asked ? `${x.name} (${brain}): ${a.llm}/${a.asked} decisions answered, ${a.overrides} overrode the engine, ${used}` : `${x.name} (${brain}): ${used}`;
+    const used = `${plural(a.blocks, "block")} and ${plural(a.responses, "instant-speed play")}`;
+    const model = a.asked ? `; its model answered ${a.llm} of ${plural(a.asked, "decision")} and overrode the engine ${plural(a.overrides, "time")}` : "";
+    return [`${x.name} with ${s.brainNames[i]} made ${used}${model}`];
   });
-  return `Result: ${winner === null ? "draw" : `${s.seats[winner]!.name} wins`}. ${rows.join("; ")}.`;
+  return rows.length ? `${head} How the AI played: ${rows.join(". ")}.` : head;
 }
 
 /** Each game owns an engine worker (hundreds of MB); free it once nobody needs the game. */

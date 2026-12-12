@@ -331,7 +331,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     });
     if (v.over) {
       hint.className = "hint over";
-      hint.textContent = v.winner === null ? "Game over: draw." : `Game over. ${nameOf(v, v.winner)} wins.`;
+      hint.textContent = v.winner === null ? "Game over: draw." : v.winner === seat ? "Game over. You win!" : `Game over. ${nameOf(v, v.winner)} wins.`;
       return;
     }
     const plays = actions.filter((a) => a.cardId !== undefined).length;

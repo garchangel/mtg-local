@@ -643,6 +643,8 @@ function entryText(e: Any): string {
 
 /** The engine writes third person ("You plays"); fix the verb after "You". */
 function youGrammar(text: string): string {
+  // Mid-line ("Game over \u2014 You wins!") only the verbs the engine writes there; a guess could hit "You this turn".
+  text = text.replace(/\bYou (wins|loses|is|has)\b/g, (_all, verb: string) => `You ${({ wins: "win", loses: "lose", is: "are", has: "have" } as Record<string, string>)[verb]}`);
   return text.replace(/^You (\w+)\b/, (all, verb: string) => {
     if (verb === "has") return "You have";
     if (verb === "is") return "You are";

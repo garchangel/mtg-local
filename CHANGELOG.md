@@ -5,6 +5,10 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+## 0.4.0 (2026-12-12)
+
+Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
+
 - The local brain works with any Ollama chat model: it uses `model` from `brains.local.json`, else
   `OLLAMA_MODEL`, else the most recently pulled chat model. The menu and log name the model. Brain id `qwen` is
   now `ollama` (rename it in your `brains.local.json`). README: Ollama setup and test steps, with links.
@@ -25,6 +29,7 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 - The app opens at http://commander.localhost:5174 (dev: :5173); 127.0.0.1 and localhost still work.
 - Deck tiles line up whether or not they are precons, and color pips no longer get cut off.
 - The brain menu shows short names ("Local (Ollama)"); the description, local model and fallback are its tooltip.
+- End-of-game text reads naturally: "You win!" (not "You wins"), and the summary says how each AI played.
 - Bedrock uses the global cross-region inference profile (`global.anthropic.claude-haiku-5-5`) through the
   Bedrock Runtime endpoint; a regional profile (`us.`, `eu.`, ...) can be set as the model. No console access
   request is needed for current Claude models.
