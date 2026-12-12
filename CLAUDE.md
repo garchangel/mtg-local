@@ -22,6 +22,7 @@ Unofficial fan project; personal use. Card data/images from Scryfall.
 - `npm start` live server: frozen copy in .live/, built and served on 127.0.0.1:5174; edits never touch it
 - `npm run dev:all` dev API server (127.0.0.1:5176, restarts on edits) and Vite (localhost:5173)
 - `npm run dev` / `npm run dev:server` start either one
+- Live and dev share data/ (one SQLite file); a dev restart ends dev games only. Workflow: README "Live and dev servers"
 - `npm run typecheck` client + server; `npm test` unit tests (node:test via tsx; engine test skips if not built)
 - `npm run fetch:scryfall [oracle_cards|default_cards]` then `npm run import:cards` load card data into data/app.sqlite (setup defaults to oracle_cards)
 - `npm run build:engine` clone/build phase.rs (commit in engine.version) to engine/build; see docs/engine-phase.md
@@ -40,7 +41,7 @@ style, skill. Brains, prompts and inference settings live in config/ai/ (brains.
 never hardcoded in server/ai. Models only pick among the engine's legal options; failures fall back to the engine.
 Env: AI_DEFAULT_BRAIN, LLM_BACKEND=off, TABLE_TALK=off, OLLAMA_HOST, OPENAI_BASE_URL, LOCAL_API_KEY, provider keys
 (ANTHROPIC_API_KEY, AWS_BEARER_TOKEN_BEDROCK + AWS_REGION, OPENAI_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY), AI_CONFIG_DIR, AI_DIFFICULTY (Medium),
-AI_STEP_MS (250), GAME_IDLE_MS (600000), ALLOWED_ORIGINS. Findings: docs/llm-local.md.
+AI_STEP_MS (250), GAME_IDLE_MS (600000), ALLOWED_ORIGINS (also sets the accepted Host names), PORT, DB_PATH. Findings: docs/llm-local.md.
 
 ## Current step
 0.3.0 released: live/dev servers, persona play-test fixes (docs/persona-feedback.md), hosted AI brains.

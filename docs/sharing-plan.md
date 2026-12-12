@@ -17,7 +17,7 @@ Goal: invited people can clone the repo and play on their own machine with one s
 | 2 | Smaller card data: `oracle_cards` by default (26 MB download, ~230 MB database instead of 81 MB and ~750 MB), raw download deleted after import; stored printings missing from the data fall back to the card's default art; `CARD_DATA=default_cards` keeps every printing | done |
 | 3 | AI brains auto-detect: `claude` on PATH, Ollama model pulled; missing ones are disabled in the menu with a reason, and the default falls back to one that works | done |
 | 4 | Windows: WSL only | done (README) |
-| 5 | `npm start`: builds the client and serves it from the API server on one port, no file watching | done |
+| 5 | `npm start`: builds the client and serves it from the API server on one port, no file watching; since 0.3.0 from a frozen copy in `.live/` so dev edits never touch it | done |
 | 6 | First run: engine-missing error says to run setup; deck screen says to import a deck first | done |
 | 7 | Legal: Fan Content Policy notice, Scryfall and MTGJSON credits, MIT-0 scope | done (README) |
 

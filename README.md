@@ -10,8 +10,9 @@ decks. Free, local, and unofficial.
 - The table is drawn with PixiJS in the spirit of MTG Arena's match screen. Drag cards to play them and hover to zoom.
 - Rules are enforced by the [phase.rs](https://github.com/phase-rs/phase) engine. This project does not
   implement its own rules.
-- Each AI seat gets its own brain (engine only, engine + Claude Haiku, or a local Qwen model through
-  Ollama), play style and skill level. Brains and prompts are plain files in `config/ai/`.
+- Each AI seat gets its own brain (engine only; a local model through Ollama or an OpenAI-compatible server,
+  the default; Claude through Claude Code; or a hosted API: Anthropic, Amazon Bedrock, OpenAI, Gemini,
+  OpenRouter), play style and skill level. Brains and prompts are plain files in `config/ai/`.
 
 ## Requirements
 
@@ -60,6 +61,9 @@ npm run setup                  # checks tools, installs packages, downloads card
 npm start                      # then open http://127.0.0.1:5174
 ```
 
+`npm start` is the live server for playing. To work on the code without ending your game, see
+[Live and dev servers](#live-and-dev-servers).
+
 The first `npm run setup` takes a few minutes, mostly the card data download and import. Rerunning it skips
 steps that are already done. `npm run setup -- --check` checks the prerequisites only. To update later:
 `git pull && npm run setup`.
@@ -76,8 +80,10 @@ In the app:
    to read it. Keys: `Space` passes priority or takes the highlighted choice, `Enter` passes the turn
    (or confirms attackers and blockers), `Shift+Enter` passes to your next turn, `Esc` closes menus or
    clears a half-built attack, `1`-`9` pick the nth button or menu entry, `Z` takes back your last action
-   (until another player acts), `F` toggles full control.
-4. When the game ends, **Rematch** starts the same decks and seats again. Past games are listed on **New game**.
+   (until another player acts), `F` toggles full control. **Fast** skips the pause between AI moves. Click a
+   step in the tracker to stop there while passing; **Settings** holds stops, sound, card size and AI pace.
+4. If you are knocked out, a panel shows what hit you, with Watch fast, Rematch or Leave. When the game ends,
+   **Rematch** starts the same decks and seats again. Past games are listed on **New game**.
 
 ## AI opponents
 
@@ -138,16 +144,38 @@ ollama pull qwen3.5:9b
 | `AI_STEP_MS` | `250` | pause between AI actions while someone is watching |
 | `GAME_IDLE_MS` | `600000` | how long an abandoned game is kept before its engine is freed |
 | `PORT` | `5174` (`npm start`), `5176` (dev scripts) | API port (Vite proxies `/api` and `/ws` to it) |
-| `ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | browser origins allowed to call the API |
+| `ALLOWED_ORIGINS` | `localhost` and `127.0.0.1` on :5173 and on `PORT` | browser origins allowed to call the API; requests for any other host name are refused too |
+| `DB_PATH` | `data/app.sqlite` | SQLite file (decks, card data, caches, game history); point a test server at a copy |
 
 Example: `LLM_BACKEND=off npm run dev:all`.
 
-## Commands
+## Live and dev servers
 
-Live and dev run side by side. `npm start` serves a frozen copy of the app (in `.live/`) on :5174, so code
-edits, `npm install` and dev-server restarts never end a game you are playing there. Run `npm start` again
-(after stopping it) to pick up changes. The dev server uses :5176 and :5173 and restarts on every edit. Both
-share `data/` (decks, card database, image cache).
+Two servers can run side by side, so changing the code never ends a game you are playing.
+
+| | Live (play) | Dev (work on the code) |
+|---|---|---|
+| Start | `npm start` | `npm run dev:all` |
+| Open | http://127.0.0.1:5174 | http://localhost:5173 |
+| Code it runs | a frozen copy in `.live/`, built once at start | the working tree; the API restarts on every server edit, the client hot-reloads |
+| Ports | 5174 (app and API) | 5173 (Vite), 5176 (API) |
+| Picks up changes | when you stop it (`Ctrl+C`) and run `npm start` again | at once |
+
+- `npm start` copies `server/`, `src/`, `config/`, `db/` and the build files to `.live/`, builds the client
+  there and serves it. `node_modules/`, `engine/` and `data/` are linked, not copied. It refuses to start
+  while port 5174 is in use, so stop the old live server first.
+- A dev restart ends any game running on the dev server (games live in memory). Play on live while you edit.
+- Both servers use the same `data/`: decks, card database, image cache and game history. A deck saved in one
+  shows up in the other after a reload. To test against throwaway data, start the dev API with
+  `DB_PATH=/path/to/copy.sqlite npm run dev:all`.
+- AI config (`config/ai/`) is read when a game starts. On dev, edits apply to the next game; on live, only
+  after `npm start` runs again, because live reads its own copy.
+- Rebuilding the engine (`npm run build:engine`) changes it for both, starting with the next game.
+
+Typical loop: start live once and play there; run `npm run dev:all` in a second terminal while you change
+code; when a change is ready, stop live and `npm start` again.
+
+## Commands
 
 | Command | What it does |
 |---|---|
@@ -161,7 +189,8 @@ share `data/` (decks, card database, image cache).
 | `npm run fetch:scryfall` / `npm run import:cards` | refresh card data (`REFRESH=1 npm run setup` does both; `CARD_DATA=default_cards` for every printing) |
 | `npm run build:engine` | clone and build phase.rs at the commit in `engine.version` (`PHASE_COMMIT` to override) |
 | `bash scripts/package-engine.sh` | package the local engine build for a GitHub Release (maintainers) |
-| `node --stack-size=60000 --import tsx scripts/spike-run.mts [seed]` | headless all-AI game, an engine smoke test |
+| `node --stack-size=60000 --import tsx scripts/spike-run.mts [seed] [difficulty]` | headless all-AI game, an engine smoke test |
+| `bash scripts/release.sh X.Y.Z` | tag and publish an app release (maintainers; needs a `## X.Y.Z` section in `CHANGELOG.md` naming the engine build) |
 
 ## Project layout
 
@@ -170,18 +199,21 @@ server/            Node API + WebSocket server
   index.ts         HTTP routes
   games.ts         game sessions, AI turn loop, sockets
   engine/          engine-neutral adapter (adapter.ts) and the phase.rs worker
-  ai/              model backends (Claude Code CLI, Anthropic API, Ollama, OpenAI-compatible) and the config loader
+  ai/              model backends (Claude Code CLI, Anthropic API and Bedrock, Ollama, OpenAI-compatible for
+                   local servers, OpenAI, Gemini and OpenRouter), availability checks, the config loader
   cards/           Scryfall bulk import, name lookup, image cache
-  decks/           decklist parser, Commander validation, storage, MTGJSON precons
+  decks/           decklist parser, Commander validation, storage, MTGJSON precons, Archidekt
+  suggest/         EDHREC suggestions and Commander Spellbook combos
 src/               browser client
   render/          PixiJS board, card sprites, cosmetic physics
   ui/              DOM screens (decks, precons, new game, game panel)
 config/ai/         AI brains, play styles, prompt templates (editable)
 db/schema.sql      SQLite schema (applied on startup)
-scripts/           setup, data download, engine build, package and fetch, smoke test
+scripts/           setup, live server (live.mjs), dev runner, data download, engine build and package, release, smoke test
 engine.version     the phase.rs commit this project is pinned to
-docs/              research notes and the engine decision record
+docs/              engine decision record, adapter contract, plans, play-test feedback
 data/, engine/     created by setup; not committed
+.live/             the live server's frozen copy (npm start); not committed
 ```
 
 `CLAUDE.md` lists the architecture rules: no home-grown rules engine, engine state is the source of truth,
@@ -196,7 +228,12 @@ physics is cosmetic only.
 - **Opponents never consult the LLM**: for Haiku, check `claude -p "hi"` works in a terminal, or set
   `"backend": "api"` in `config/ai/brains.json`. For Qwen, check `ollama list` shows the model. The Table
   talk tab shows "LLM unavailable" when a call fails.
-- **"origin not allowed"**: you opened the app from a host or port that isn't in `ALLOWED_ORIGINS`.
+- **"origin not allowed"**: you opened the app from a host or port that isn't in `ALLOWED_ORIGINS`. Use
+  http://127.0.0.1:5174 (live) or http://localhost:5173 (dev), or add your address to `ALLOWED_ORIGINS`.
+- **`npm start` says the port is in use**: a live server is already running. Stop it (`Ctrl+C` in its
+  terminal), then run `npm start` again.
+- **A game ended while I edited code**: it was on the dev server, which restarts on edits. Play on live.
+- **Live doesn't show my change**: live runs a copy made at start. Stop it and run `npm start` again.
 - **Engine build fails on wasm-bindgen**: the script installs the exact `wasm-bindgen-cli` version
   from the engine's `Cargo.lock`. Make sure `~/.cargo/bin` is on your `PATH`.
 
