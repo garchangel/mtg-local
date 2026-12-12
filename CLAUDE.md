@@ -19,7 +19,7 @@ Unofficial fan project; personal use. Card data/images from Scryfall.
 
 ## Commands (full list in README.md)
 - `npm run setup` first-time setup on a fresh clone (prereq check, packages, card data, prebuilt engine via gh, else source build)
-- `npm start` live server: frozen copy in .live/, built and served on 127.0.0.1:5174; edits never touch it
+- `npm start` live server: frozen copy in .live/, built and served on http://commander.localhost:5174 (127.0.0.1 only); edits never touch it
 - `npm run dev:all` dev API server (127.0.0.1:5176, restarts on edits) and Vite (localhost:5173)
 - `npm run dev` / `npm run dev:server` start either one
 - Live and dev share data/ (one SQLite file); a dev restart ends dev games only. Workflow: README "Live and dev servers"

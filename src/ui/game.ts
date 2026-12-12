@@ -112,9 +112,10 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       if (plays.length === 1) socket.act(plays[0]!.id);
       else if (plays.length > 1) showCardMenu(card, plays, x, y);
     },
-    hover: showZoom,
+    // Pixi tracks the pointer over the whole page, so a card under an open window would steal its zoom.
+    hover: (c, x, y) => !panelOpen() && showZoom(c, x, y),
     pile: showPile,
-    effect: showEffect,
+    effect: (e, x, y) => !panelOpen() && showEffect(e, x, y),
     effects: showEffects,
     effectActions: (e, actions, x, y) => showCardMenu({ name: e.label }, actions, x, y),
   });
@@ -492,9 +493,9 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       closePick = null;
       if (choices.length) openPicker(choices);
     }
-    // Long named choices (creature types, card names) get a search box instead of hundreds of buttons.
+    // Named choices (a card type, a creature type, a card name) open a window; long lists get a search box.
     const named = actions.filter((a) => a.kind === "ChooseOption");
-    const longList = named.length > 12 ? named : [];
+    const longList = named.length > 1 ? named : [];
     const nkey = longList.map((a) => a.id).join();
     if (nkey !== nameKey) {
       nameKey = nkey;
@@ -502,8 +503,9 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     }
     const rest = actions.filter((a) => a.cardId === undefined && a !== passAction && !choices.includes(a) && !longList.includes(a));
     if (choices.length) rest.unshift({ id: "pick", kind: "Pick", label: "Choose cards..." });
-    if (longList.length) rest.unshift({ id: "name", kind: "Pick", label: "Search choices..." });
-    const run = (a: ActionOption) => (a.id === "pick" ? openPicker(choices) : a.id === "name" ? openNamePicker(longList) : socket.act(a.id));
+    if (longList.length) rest.unshift({ id: "name", kind: "Pick", label: "Choose..." });
+    // Space or a click on "Choose..." while its window is already open must not stack a second one.
+    const run = (a: ActionOption) => (a.id === "pick" ? panelOpen() || openPicker(choices) : a.id === "name" ? panelOpen() || openNamePicker(longList) : socket.act(a.id));
     // With no pass available the first real choice is the expected one; give it the primary style.
     // Never make a backing-out choice (cancel) the highlighted one that Space triggers.
     const lead = passAction ? undefined : rest.find((a) => a.id !== "ai" && a.kind !== "CancelCast");
@@ -531,8 +533,9 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   }
 
   let nameKey = "";
-  /** Search over a long list of named choices; types your own cards have come first. */
+  /** Named choices in a window: all of them as buttons (1-9 keys), or a search box with your own cards' types first. */
   function openNamePicker(choices: ActionOption[]): void {
+    const short = choices.length <= 12;
     const value = (a: ActionOption) => a.label.replace(/^Choose: /, "");
     const counts = new Map<string, number>();
     for (const c of view?.cards ?? []) if (c.owner === seat) for (const t of c.subtypes ?? []) counts.set(t, (counts.get(t) ?? 0) + 1);
@@ -543,15 +546,15 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     const pick = (a: ActionOption) => { close(); socket.act(a.id); };
     const refresh = () => {
       const q = input.value.trim().toLowerCase();
-      const shown = q ? choices.filter((a) => value(a).toLowerCase().includes(q)).slice(0, 60) : suggested.slice(0, 12);
-      note.textContent = q ? (shown.length ? "" : "No match.") : suggested.length ? "From your cards:" : `${choices.length} choices. Type to search.`;
-      list.replaceChildren(...shown.map((a) => h("button", { onclick: () => pick(a) }, value(a))));
+      const shown = short ? choices : q ? choices.filter((a) => value(a).toLowerCase().includes(q)).slice(0, 60) : suggested.slice(0, 12);
+      note.textContent = short ? "" : q ? (shown.length ? "" : "No match.") : suggested.length ? "From your cards:" : `${choices.length} choices. Type to search.`;
+      list.replaceChildren(...shown.map((a, i) => h("button", { onclick: () => pick(a) }, short && i < 9 ? h("kbd", { class: "num" }, String(i + 1)) : null, value(a))));
     };
     input.addEventListener("input", refresh);
     input.addEventListener("keydown", (e) => e.key === "Enter" && list.querySelector("button")?.click());
-    const close = openPanel(view?.waiting.prompt ?? "Choose one", h("div", { class: "picker" }, input, note, list));
+    const close = openPanel(view?.waiting.prompt ?? "Choose one", h("div", { class: "picker" }, short ? null : input, note, list));
     refresh();
-    input.focus();
+    if (!short) input.focus();
   }
 
   let mullKey = "";
@@ -662,6 +665,10 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     tile.addEventListener("mouseenter", (e) => showZoom(c, e.clientX, e.clientY));
     tile.addEventListener("mouseleave", () => zoom.classList.add("hidden"));
     return tile;
+  }
+
+  function panelOpen(): boolean {
+    return !!root.querySelector(".pile-overlay");
   }
 
   /** A modal panel over the board; Esc, Close or a click outside closes it. */
@@ -778,10 +785,13 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     if (e.repeat || e.altKey) return;
     // Z or Cmd/Ctrl+Z: take back your last action.
     if (e.key.toLowerCase() === "z" && !e.shiftKey && view?.canUndo) return void (e.preventDefault(), socket.undo());
-    // 1-9 pick the nth menu entry, or the nth button in the action bar.
+    // 1-9 pick the nth menu entry, the nth choice in an open window, or the nth button in the action bar.
     if (/^[1-9]$/.test(e.key) && !e.metaKey && !e.ctrlKey) {
-      const scope = menu.classList.contains("hidden") ? options : menu;
-      const btn = scope.querySelectorAll<HTMLButtonElement>("button:not(.ghost)")[Number(e.key) - 1];
+      const panels = root.querySelectorAll(".pile-panel");
+      const panel = panels[panels.length - 1];
+      const btn = !menu.classList.contains("hidden") ? menu.querySelectorAll<HTMLButtonElement>("button:not(.ghost)")[Number(e.key) - 1]
+        : panel ? panel.querySelectorAll<HTMLButtonElement>(".name-list button, .picker-foot button")[Number(e.key) - 1]
+        : options.querySelectorAll<HTMLButtonElement>("button:not(.ghost)")[Number(e.key) - 1];
       if (btn) return void (e.preventDefault(), btn.click());
     }
     // Enter confirms attackers or blockers, like Space.

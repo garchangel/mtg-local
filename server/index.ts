@@ -207,5 +207,5 @@ attachGameSockets(new WebSocketServer({ server, path: "/ws", verifyClient: ({ re
 
 // Bind to loopback only: this is a personal local server.
 server.listen(PORT, "127.0.0.1", () => {
-  console.log(`API on http://127.0.0.1:${PORT}${existsSync(CLIENT_DIR) ? ` (app: open http://127.0.0.1:${PORT})` : ""}`);
+  console.log(`API on http://127.0.0.1:${PORT}${existsSync(CLIENT_DIR) ? ` (app: open http://commander.localhost:${PORT})` : ""}`);
 });

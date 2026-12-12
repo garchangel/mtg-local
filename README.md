@@ -67,7 +67,7 @@ gh auth login                  # once, if you haven't
 gh repo clone garchangel/mtg-local mtg-commander-sim
 cd mtg-commander-sim
 npm run setup                  # checks tools, installs packages, downloads card data and the engine
-npm start                      # then open http://127.0.0.1:5174
+npm start                      # then open http://commander.localhost:5174
 ```
 
 `npm start` is the live server for playing. To work on the code without ending your game, see
@@ -191,7 +191,7 @@ Two servers can run side by side, so changing the code never ends a game you are
 | | Live (play) | Dev (work on the code) |
 |---|---|---|
 | Start | `npm start` | `npm run dev:all` |
-| Open | http://127.0.0.1:5174 | http://localhost:5173 |
+| Open | http://commander.localhost:5174 | http://commander.localhost:5173 |
 | Code it runs | a frozen copy in `.live/`, built once at start | the working tree; the API restarts on every server edit, the client hot-reloads |
 | Ports | 5174 (app and API) | 5173 (Vite), 5176 (API) |
 | Picks up changes | when you stop it (`Ctrl+C`) and run `npm start` again | at once |
@@ -215,7 +215,7 @@ code; when a change is ready, stop live and `npm start` again.
 | Command | What it does |
 |---|---|
 | `npm run setup` | first-time setup (see above) |
-| `npm start` | live server: copies the app to `.live/`, builds it and serves it on http://127.0.0.1:5174 |
+| `npm start` | live server: copies the app to `.live/`, builds it and serves it on http://commander.localhost:5174 |
 | `npm run dev:all` | development: API server on :5176 (restarts on edits) and Vite with hot reload on :5173 |
 | `npm run dev` / `npm run dev:server` | either one alone |
 | `npm run typecheck` | TypeScript checks for client and server |
@@ -265,7 +265,8 @@ physics is cosmetic only.
   *Local (Ollama)*, check `ollama list` shows a chat model and run the test in
   [Local model setup](#local-model-setup-optional). The Table talk tab shows "LLM unavailable" when a call fails.
 - **"origin not allowed"**: you opened the app from a host or port that isn't in `ALLOWED_ORIGINS`. Use
-  http://127.0.0.1:5174 (live) or http://localhost:5173 (dev), or add your address to `ALLOWED_ORIGINS`.
+  http://commander.localhost:5174 (live) or http://commander.localhost:5173 (dev); 127.0.0.1 and localhost work too.
+  Any other address goes in `ALLOWED_ORIGINS`.
 - **`npm start` says the port is in use**: a live server is already running. Stop it (`Ctrl+C` in its
   terminal), then run `npm start` again.
 - **A game ended while I edited code**: it was on the dev server, which restarts on edits. Play on live.

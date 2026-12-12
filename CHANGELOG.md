@@ -13,6 +13,10 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 - Face-down permanents show Wizards' printed reminder card (Morph, Manifest, A Mysterious Creature for disguise
   and cloak) with a chip naming the cause, instead of a blank white card; foretold cards get a FORETOLD chip.
   Hover explains how to turn it face up; your own show the card underneath. The log says "a face-down card".
+- Abilities that ask you to name something (a card type, a creature type) open a choice window; short lists
+  are buttons (1-9 keys), long ones a search box.
+- Hover zoom no longer shows board cards behind an open window (mulligan, choices, piles).
+- The app opens at http://commander.localhost:5174 (dev: :5173); 127.0.0.1 and localhost still work.
 - Deck tiles line up whether or not they are precons, and color pips no longer get cut off.
 - The brain menu shows short names ("Local (Ollama)"); the description, local model and fallback are its tooltip.
 - Bedrock uses the global cross-region inference profile (`global.anthropic.claude-haiku-5-5`) through the
