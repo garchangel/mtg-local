@@ -3,6 +3,13 @@
 Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it was tested with
 (`engine.version`, prebuilt as GitHub release `engine-<commit>`). Make one with `bash scripts/release.sh X.Y.Z`.
 
+## 0.3.1 (2026-12-12)
+
+Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
+
+- Docs: README "Live and dev servers" section (ports, what each runs, shared data, `DB_PATH` for throwaway
+  data, the restart workflow); current AI brains, settings, environment variables and troubleshooting.
+
 ## 0.3.0 (2026-12-12)
 
 Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
