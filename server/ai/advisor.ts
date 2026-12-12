@@ -3,6 +3,7 @@
 // so a bad or missing answer can never cause an illegal action.
 // Prompt text lives in config/ai/prompts, not here.
 import { fill } from "./config.ts";
+import type { TableContext } from "./table-context.ts";
 
 import type { DecisionKind } from "./config.ts";
 export type { DecisionKind };
@@ -23,6 +24,8 @@ export interface DecisionRequest {
   options: DecisionOption[];
   /** Option the heuristic AI would choose; shown so the model can agree or override. */
   heuristicChoice?: string;
+  /** Game, turn and strategy summaries from the public log (table-context.ts). */
+  context?: TableContext;
 }
 
 export interface Decision {
@@ -46,6 +49,9 @@ export function userPrompt(template: string, req: DecisionRequest): string {
     situation: req.situation,
     options: req.options.map((o) => `${o.id}: ${o.label}`).join("\n"),
     engineChoice: req.heuristicChoice ? `Heuristic engine prefers: ${req.heuristicChoice}` : "",
+    game: req.context?.game ?? "",
+    turn: req.context?.turn ?? "",
+    strategy: req.context?.strategy ?? "",
   });
 }
 

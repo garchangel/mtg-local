@@ -11,6 +11,7 @@ import { rollForFirst } from "./opening-roll.ts";
 import { createPhaseAdapter } from "./engine/phase.ts";
 import { advisorFor, isLocalBackend, loadAiConfig, type AiConfig, type BrainSpec, type TalkSpec } from "./ai/index.ts";
 import { ollamaTalk, warmOllama } from "./ai/ollama.ts";
+import { tableContext, type TableContext } from "./ai/table-context.ts";
 import { brainProblems, ollamaModel, runnable, usableDefault } from "./ai/availability.ts";
 import type { SeatBrain } from "./engine/phase.ts";
 
@@ -194,6 +195,7 @@ export async function createGame(
     onAiPlay: (seat, play) => void (play === "block" ? session.advice[seat]!.blocks++ : session.advice[seat]!.responses++),
     onEngineMove: (seat, persona, situation, move) => engineTalk(session, seat, persona, situation, move),
     onLog: (seat, text, source) => addLog(session, seat, text, source),
+    context: (seat, persona) => contextFor(session, seat, persona),
     onDice: (rolls) => sendDice(session, rolls),
   });
   try {
@@ -216,9 +218,13 @@ export async function createGame(
 function engineTalk(s: Session, seat: number, persona: string, situation: string, move: string): void {
   if (!s.talk.enabled || s.talk.backend !== "ollama" || s.clients.size === 0 || Date.now() - s.lastTalk[seat]! < s.talk.cooldownMs) return;
   s.lastTalk[seat] = Date.now();
-  ollamaTalk(s.talk, { persona, situation, move }, AbortSignal.timeout(s.talk.timeoutMs))
+  ollamaTalk(s.talk, { persona, situation, move, ...contextFor(s, seat, persona) }, AbortSignal.timeout(s.talk.timeoutMs))
     .then((line) => sessions.has(s.id) && addLog(s, seat, `"${line}"`, "llm"))
     .catch(() => undefined); // table talk is optional; the move already happened
+}
+
+function contextFor(s: Session, seat: number, persona: string): TableContext {
+  return tableContext(s.log, s.seats.map((x) => x.name), seat, persona);
 }
 
 /** End-of-game comparison of how each AI seat's brain played. */
@@ -251,6 +257,8 @@ function maybeEnd(s: Session): void {
 }
 
 function addLog(s: Session, seat: number | null, text: string, source: LogEntry["source"]): void {
+  // Small models repeat themselves despite the prompt; drop a table-talk line this seat said recently.
+  if (source === "llm" && /^".*"$/.test(text) && s.log.slice(-200).some((e) => e.seat === seat && e.source === "llm" && e.text.toLowerCase() === text.toLowerCase())) return;
   const entry: LogEntry = { seq: s.nextSeq++, seat, text, source };
   s.log.push(entry);
   if (source !== "engine") console.log(`[game ${s.id.slice(0, 8)}] ${seat === null ? "" : `${s.seats[seat]?.name}: `}${text}`);

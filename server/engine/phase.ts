@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { ENGINE_DIR } from "../config.ts";
 import type { DecisionKind, GameAdvisor } from "../ai/index.ts";
+import type { TableContext } from "../ai/table-context.ts";
 import type { ActionOption, EngineAdapter, GameView, NewGameConfig, DieRoll } from "./adapter.ts";
 
 const WASM = join(ENGINE_DIR, "build", "engine_wasm.js");
@@ -30,6 +31,8 @@ export interface PhaseAdapterOptions {
   /** Each advised decision, for the end-of-game comparison. */
   onAdvice?: (seat: number, source: "llm" | "heuristic", overrode: boolean) => void;
   onLog: (seat: number | null, text: string, source: "engine" | "llm" | "system") => void;
+  /** Game, turn and strategy summaries for a seat's advisor prompt. */
+  context?: (seat: number, persona: string) => TableContext;
   /** Dice rolled by card effects, for the roll animation. */
   onDice?: (rolls: DieRoll[]) => void;
   /** An AI seat blocked, or cast or activated outside its own main-phase flow, for the end-of-game summary. */
@@ -295,6 +298,7 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
         persona,
         kind,
         situation: pre.situation,
+        ...(opts.context ? { context: opts.context(seat, persona) } : {}),
         options: options.map((o) => ({ id: o.id, label: o.label })),
         ...(pre.heuristicId ? { heuristicChoice: pre.heuristicId } : {}),
       });

@@ -1,6 +1,13 @@
-Persona: {{persona}}
+Strategy:
+{{strategy}}
 
-Situation:
+Game so far:
+{{game}}
+
+This turn:
+{{turn}}
+
+Board:
 {{situation}}
 
-Move just made: {{move}}
+Move you just made: {{move}}

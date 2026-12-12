@@ -5,6 +5,7 @@
 //   OLLAMA_HOST (default http://127.0.0.1:11434)
 import { decisionSchema, isValidDecision, userPrompt, type Decision, type LlmAdvisor } from "./advisor.ts";
 import { fill, type Prompts, type TalkSpec } from "./config.ts";
+import type { TableContext } from "./table-context.ts";
 
 export const OLLAMA_HOST = process.env.OLLAMA_HOST ?? "http://127.0.0.1:11434";
 
@@ -60,8 +61,8 @@ export function createOllamaAdvisor(prompts: Prompts, model: string, options: Re
 const TALK_SCHEMA = { type: "object", properties: { say: { type: "string" } }, required: ["say"], additionalProperties: false };
 
 /** One line of table talk about a move the engine already made. */
-export async function ollamaTalk(spec: TalkSpec, vars: { persona: string; situation: string; move: string }, signal: AbortSignal): Promise<string> {
-  const r = (await ollamaJson(spec.model ?? "", spec.options, spec.prompts.system, fill(spec.prompts.user, vars), TALK_SCHEMA, signal)) as { say?: unknown };
+export async function ollamaTalk(spec: TalkSpec, vars: { persona: string; situation: string; move: string } & TableContext, signal: AbortSignal): Promise<string> {
+  const r = (await ollamaJson(spec.model ?? "", spec.options, spec.prompts.system, fill(spec.prompts.user, { ...vars }), TALK_SCHEMA, signal)) as { say?: unknown };
   if (typeof r.say !== "string" || !r.say.trim()) throw new Error("ollama returned no line");
   return r.say.trim().replace(/^"|"$/g, "");
 }

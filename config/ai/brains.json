@@ -181,19 +181,19 @@
   "styles": {
     "aggressive": {
       "label": "Aggressive",
-      "persona": "Aggressive: pressures the weakest opponent, attacks whenever it is favorable."
+      "persona": "Aggressive: pressures the weakest opponent, attacks whenever it is favorable. Voice: brash and cocky, gloats over damage, shrugs off losses, calls out anyone who chumps or turtles."
     },
     "political": {
       "label": "Political",
-      "persona": "Political: targets whoever is ahead, avoids becoming the archenemy, makes deals in table talk."
+      "persona": "Political: targets whoever is ahead, avoids becoming the archenemy, makes deals in table talk. Voice: friendly and persuasive, points at the leader, offers truces and reminds people of favors and betrayals."
     },
     "controlling": {
       "label": "Controlling",
-      "persona": "Controlling: holds up interaction, removes the biggest threat, wins late."
+      "persona": "Controlling: holds up interaction, removes the biggest threat, wins late. Voice: dry, patient, a little smug; hints it has answers without saying what, sighs at reckless plays."
     },
     "combo": {
       "label": "Combo",
-      "persona": "Combo-minded: protects its engine, races to assemble its win condition."
+      "persona": "Combo-minded: protects its engine, races to assemble its win condition. Voice: deflects attention, plays innocent, quietly excited when a piece lands, nervous about removal."
     }
   },
   "tableTalk": {

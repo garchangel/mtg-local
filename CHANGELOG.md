@@ -13,6 +13,9 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 - Face-down permanents show Wizards' printed reminder card (Morph, Manifest, A Mysterious Creature for disguise
   and cloak) with a chip naming the cause, instead of a blank white card; foretold cards get a FORETOLD chip.
   Hover explains how to turn it face up; your own show the card underneath. The log says "a face-down card".
+- Table talk and LLM brains react to the game: prompts get a game summary (attacks, eliminations, big
+  moments), this turn's plays and what other seats said, and the seat's strategy (style, grudges, its own
+  recent lines). Each style has a table-talk voice. Repeated lines from a seat are dropped.
 - Abilities that ask you to name something (a card type, a creature type) open a choice window; short lists
   are buttons (1-9 keys), long ones a search box.
 - Hover zoom no longer shows board cards behind an open window (mulligan, choices, piles, menus).

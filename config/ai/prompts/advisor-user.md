@@ -1,7 +1,14 @@
-Persona: {{persona}}
+Strategy:
+{{strategy}}
 You are seat {{seat}}. Decision type: {{kind}}.
 
-Situation:
+Game so far:
+{{game}}
+
+This turn:
+{{turn}}
+
+Board:
 {{situation}}
 
 Options:
