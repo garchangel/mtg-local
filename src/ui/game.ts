@@ -13,6 +13,7 @@ import { stepIndex, turnsUntil } from "./turns";
 import { cuesFor, play, soundSettings } from "./sound";
 import { tablePrefs, tableSettings, type TablePrefs } from "./settings";
 import { api } from "../net/api";
+import { reminderLines } from "../render/reminders";
 
 /** Engine log lines that only name a step; the phase tracker already shows these. */
 const STEP_ONLY = /^(untap|upkeep|draw|first main|second main|beginning of combat|declare (attackers|blockers)|combat damage|end of combat|end|cleanup)( step| phase)?$/i;
@@ -657,7 +658,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   /** A card image tile that zooms on hover. */
   function cardTile(c: CardView): HTMLElement {
     const tile = h("button", { class: "pile-card", title: c.name },
-      c.scryfallId && !c.faceDown ? h("img", { src: imageUrl(c.scryfallId, "small"), alt: c.name, loading: "lazy" }) : h("span", {}, c.faceDown ? "Face-down card" : c.name));
+      tileArt(c) ? h("img", { src: imageUrl(tileArt(c)!, "small"), alt: c.hiddenName ?? c.name, loading: "lazy" }) : h("span", {}, c.faceDown ? (c.foretold ? "Foretold card" : "Face-down card") : c.name));
     tile.addEventListener("mouseenter", (e) => showZoom(c, e.clientX, e.clientY));
     tile.addEventListener("mouseleave", () => zoom.classList.add("hidden"));
     return tile;
@@ -701,12 +702,19 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     placeZoom(x, y, 300, 220);
   }
 
+  /** The image to show: a face-down card shows what is underneath only to whoever may look, else its reminder card. */
+  function tileArt(c: CardView): string | undefined {
+    return c.faceDown ? (c.hiddenName ? c.scryfallId : undefined) ?? c.markerId : c.scryfallId;
+  }
+
   function showZoom(card: CardView | null, x: number, y: number): void {
-    if (!card || card.faceDown || !menu.classList.contains("hidden")) return void zoom.classList.add("hidden");
+    if (!card || !menu.classList.contains("hidden")) return void zoom.classList.add("hidden");
+    const art = tileArt(card);
+    if (card.faceDown && !art && !reminderLines(card).length) return void zoom.classList.add("hidden");
     const pt = card.power !== undefined && card.toughness !== undefined ? `${card.power}/${card.toughness}` : "";
     const facts = view ? cardFacts(card, view) : [];
-    zoom.replaceChildren(card.scryfallId
-      ? h("img", { src: imageUrl(card.scryfallId, "large"), alt: card.name })
+    zoom.replaceChildren(art
+      ? h("img", { src: imageUrl(art, "large"), alt: card.hiddenName ?? card.name })
       : h("div", { class: "text-card" },
           h("div", { class: "title" }, card.name),
           h("div", { class: "muted" }, card.types.join(" ")),
@@ -717,7 +725,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
 
   /** What the image can't show: current P/T against printed, counters, damage, attachments, controller. */
   function cardFacts(c: CardView, v: GameView): string[] {
-    const out: string[] = [];
+    const out: string[] = reminderLines(c);
     const name = (id: number) => v.cards.find((x) => x.id === id)?.name ?? "a card";
     const target = (t: NonNullable<CardView["attachedTo"]>) => ("seat" in t ? nameOf(v, t.seat) : name(t.card));
     if (c.zone === "battlefield" && c.power !== undefined && c.toughness !== undefined) {

@@ -67,7 +67,10 @@ function seatName(i: number): string {
 function objName(st: Any, id: number): string {
   const o = st.objects?.[id];
   if (!o) return `#${id}`;
-  return o.face_down && o.name === "Hidden Card" ? "a face-down card" : o.name;
+  // CR 708.2: a face-down card has no name. Only its controller's view keeps the real one (for their action
+  // labels); the shared log and opponents' views get an empty name or "Hidden Card".
+  if (o.face_down && (!o.name || o.name === "Hidden Card")) return o.zone === "Battlefield" || o.zone === "Stack" ? "a face-down creature" : "a face-down card";
+  return o.name;
 }
 
 function cardView(o: Any): CardView {
@@ -84,6 +87,10 @@ function cardView(o: Any): CardView {
     zone: ZONES[o.zone] ?? "exile",
     tapped: !!o.tapped,
     faceDown: !!o.face_down,
+    ...(o.face_down && o.face_down_cause ? { faceDownCause: String(o.face_down_cause) } : {}),
+    // The filtered state keeps the name only for players allowed to look (CR 708.5, CR 702.143c).
+    ...((o.face_down || o.foretold) && o.name && o.name !== "Hidden Card" ? { hiddenName: o.name } : {}),
+    ...(o.foretold ? { foretold: true } : {}),
     types: o.card_types?.core_types ?? [],
     ...(o.card_types?.subtypes?.length ? { subtypes: o.card_types.subtypes } : {}),
     ...(typeof o.power === "number" ? { power: o.power } : {}),
@@ -626,7 +633,8 @@ function entryText(e: Any): string {
     switch (s.type) {
       case "Text": return s.value;
       case "PlayerName": return seatName(s.value.player_id);
-      case "CardName": return s.value.name;
+      // CR 708.2: a face-down spell or permanent has no name; say what it is instead of leaving a gap.
+      case "CardName": return s.value?.name || "a face-down card";
       case "Zone": return String(s.value).toLowerCase();
       default: return typeof s.value === "string" || typeof s.value === "number" ? String(s.value) : (s.value?.name ?? "");
     }

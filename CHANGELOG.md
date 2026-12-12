@@ -10,6 +10,11 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
   now `ollama` (rename it in your `brains.local.json`). README: Ollama setup and test steps, with links.
 - Claude: the *Claude* brain uses the Anthropic API (`ANTHROPIC_API_KEY` or `ant auth login`) and falls back to
   Claude Code when neither is set. Brains can name a `fallback`.
+- Face-down permanents show Wizards' printed reminder card (Morph, Manifest, A Mysterious Creature for disguise
+  and cloak) with a chip naming the cause, instead of a blank white card; foretold cards get a FORETOLD chip.
+  Hover explains how to turn it face up; your own show the card underneath. The log says "a face-down card".
+- Deck tiles line up whether or not they are precons, and color pips no longer get cut off.
+- The brain menu shows short names ("Local (Ollama)"); the description, local model and fallback are its tooltip.
 - Bedrock uses the global cross-region inference profile (`global.anthropic.claude-haiku-5-5`) through the
   Bedrock Runtime endpoint; a regional profile (`us.`, `eu.`, ...) can be set as the model. No console access
   request is needed for current Claude models.

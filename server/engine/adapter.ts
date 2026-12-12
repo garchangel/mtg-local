@@ -14,6 +14,14 @@ export interface CardView {
   zone: Zone;
   tapped: boolean;
   faceDown: boolean;
+  /** CR 708: what turned it face down (Morph, Disguise, Manifest, Cloak, TurnedFaceDown), for its reminder. */
+  faceDownCause?: string;
+  /** Scryfall id of the printed reminder card for `faceDownCause` (Morph, Manifest, A Mysterious Creature). */
+  markerId?: string;
+  /** The real name of a face-down or foretold card the viewer may look at (its controller or owner). */
+  hiddenName?: string;
+  /** CR 702.143: foretold in exile; its owner can cast it on a later turn for its foretell cost. */
+  foretold?: boolean;
   types: string[];
   /** Creature types and other subtypes, for suggestions when a prompt asks to name one. */
   subtypes?: string[];

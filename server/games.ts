@@ -30,7 +30,9 @@ export interface SeatAi {
 
 export interface BrainChoice {
   id: string;
+  /** Short menu text; `detail` (description, local model, fallback) is the tooltip. */
   label: string;
+  detail: string;
   /** Why this brain can't run here, or null when it can. */
   problem: string | null;
 }
@@ -46,7 +48,7 @@ export async function aiChoices(): Promise<{ brains: BrainChoice[]; styles: { id
       // Say which local model will play, and when a brain will run as its fallback.
       const model = run?.backend === "ollama" ? `: ${ollamaModel(run.model)}` : "";
       const via = run && run !== b ? ` (using ${run.label}: ${problems[b.id]})` : "";
-      return { id: b.id, label: `${b.description}${model}${via}`, problem: run ? null : problems[b.id] ?? null };
+      return { id: b.id, label: b.label, detail: `${b.description}${model}${via}`, problem: run ? null : problems[b.id] ?? null };
     }),
     styles: Object.entries(c.styles).map(([id, v]) => ({ id, label: v.label })),
     skills: SKILLS,
@@ -265,9 +267,17 @@ function sendDice(s: Session, rolls: DieRoll[]): void {
   for (const ws of s.clients.keys()) ws.send(msg);
 }
 
-/** Fills in Scryfall token art the engine could not pin to one printing. */
+/** The printed reminder card Wizards makes for each face-down cause; Ixidron-style face-down has none. */
+const FACE_DOWN_MARKERS: Record<string, string> = { Morph: "Morph", Manifest: "Manifest", Cloak: "A Mysterious Creature", Disguise: "A Mysterious Creature" };
+
+/** Fills in Scryfall token art the engine could not pin to one printing, and face-down reminder cards. */
 function withTokenArt(s: Session, view: GameView): GameView {
   for (const c of view.cards) {
+    const marker = c.faceDownCause && Object.hasOwn(FACE_DOWN_MARKERS, c.faceDownCause) ? FACE_DOWN_MARKERS[c.faceDownCause]! : null;
+    if (marker) {
+      const id = s.tokens.find({ name: marker, colors: [] });
+      if (id) c.markerId = id;
+    }
     if (!c.tokenArt) continue;
     if (c.scryfallId && !s.tokens.has(c.scryfallId)) delete c.scryfallId;
     if (!c.scryfallId) {

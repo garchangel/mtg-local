@@ -4,6 +4,7 @@ import { Assets, Container, Graphics, Sprite, Text, Texture } from "pixi.js";
 import type { CardView } from "../shared/game-types";
 import { imageUrl } from "../net/api";
 import { makeBody, type Body } from "./physics";
+import { reminderChip } from "./reminders";
 
 export const CARD_W = 96;
 export const CARD_H = 134;
@@ -60,6 +61,13 @@ export class CardSprite extends Container {
     style: { fill: 0x0b1020, fontFamily: "Inter Variable, system-ui, sans-serif", fontWeight: "800", fontSize: 15 },
   });
   private ring = new Graphics();
+  private frameKey = "";
+  private reminder = new Container();
+  private reminderBg = new Graphics();
+  private reminderText = new Text({
+    text: "",
+    style: { fill: 0xddd6fe, fontFamily: "Inter Variable, system-ui, sans-serif", fontWeight: "800", fontSize: 10, letterSpacing: 0.6 },
+  });
   private loadedId: string | undefined;
   private glowColor: number | null = null;
   card: CardView;
@@ -68,10 +76,6 @@ export class CardSprite extends Container {
     super();
     this.card = card;
     this.shadow.roundRect(-CARD_W / 2 + 3, -CARD_H / 2 + 5, CARD_W, CARD_H, RADIUS + 2).fill({ color: 0x000000, alpha: 0.45 });
-    this.frame
-      .roundRect(-CARD_W / 2, -CARD_H / 2, CARD_W, CARD_H, RADIUS)
-      .fill(card.faceDown ? 0x3b2a1c : 0x1c2640)
-      .stroke({ width: 1.5, color: card.faceDown ? 0x7c5a35 : 0x3b4a6b });
     this.faceMask.roundRect(-CARD_W / 2, -CARD_H / 2, CARD_W, CARD_H, RADIUS).fill(0xffffff);
     this.nameText = new Text({
       text: card.faceDown ? "" : card.name,
@@ -91,7 +95,10 @@ export class CardSprite extends Container {
     this.pileChip.addChild(this.pileBg, this.pileText);
     this.pileChip.position.set(-CARD_W / 2 + 18, -CARD_H / 2 + 16);
     this.pileChip.visible = false;
-    this.addChild(this.glow, this.shadow, this.frame, this.faceMask, this.nameText, this.counters, this.modChip, this.pt, this.tax, this.pileChip, this.ring);
+    this.reminderText.anchor.set(0.5);
+    this.reminder.addChild(this.reminderBg, this.reminderText);
+    this.reminder.position.set(0, -CARD_H / 2 + 14);
+    this.addChild(this.glow, this.shadow, this.frame, this.nameText, this.counters, this.modChip, this.pt, this.tax, this.reminder, this.pileChip, this.ring);
     this.eventMode = "static";
     this.cursor = "pointer";
     this.body = makeBody(this);
@@ -107,12 +114,24 @@ export class CardSprite extends Container {
     this.drawPt(pt, creature ? ptModifier(card) : null);
     this.drawCounters(card.counters);
     this.drawTax(card);
+    this.drawReminder(card);
     this.drawRing(!!card.ringBearer);
     this.body.target.rotation = card.tapped ? Math.PI / 2 : 0;
     this.alpha = card.tapped ? 0.92 : 1;
-    if (card.scryfallId && !card.faceDown && card.scryfallId !== this.loadedId) {
-      this.loadedId = card.scryfallId;
-      const id = card.scryfallId;
+    // A face-down card shows its printed reminder card (Morph, Manifest, ...) or a plain back, never its face.
+    const want = card.faceDown ? card.markerId : card.scryfallId;
+    this.drawFrame(card.faceDown, !want);
+    this.nameText.text = card.faceDown ? "" : card.name;
+    if (want !== this.loadedId && !want) {
+      this.loadedId = undefined;
+      this.face?.destroy();
+      this.face = null;
+      this.faceMask.removeFromParent();
+      this.nameText.visible = true;
+    }
+    if (want && want !== this.loadedId) {
+      this.loadedId = want;
+      const id = want;
       loadTexture(id).then((tex) => {
         if (this.destroyed || this.loadedId !== id) return;
         this.face?.destroy();
@@ -120,6 +139,8 @@ export class CardSprite extends Container {
         this.face.anchor.set(0.5);
         this.face.width = CARD_W;
         this.face.height = CARD_H;
+        // The mask joins the display list only with an image: on its own it draws as a white card.
+        if (!this.faceMask.parent) this.addChildAt(this.faceMask, this.getChildIndex(this.frame) + 1);
         this.face.mask = this.faceMask;
         this.addChildAt(this.face, this.getChildIndex(this.faceMask));
         this.nameText.visible = false;
@@ -219,6 +240,31 @@ export class CardSprite extends Container {
   }
 
   /** CR 903.8: casting a commander from the command zone costs {2} more per earlier cast. */
+  /** Card frame; a face-down card with no reminder art gets a card back. Redrawn only when that changes. */
+  private drawFrame(faceDown: boolean, back: boolean): void {
+    const key = `${faceDown}|${back}`;
+    if (key === this.frameKey) return;
+    this.frameKey = key;
+    this.frame.clear()
+      .roundRect(-CARD_W / 2, -CARD_H / 2, CARD_W, CARD_H, RADIUS)
+      .fill(faceDown ? 0x3b2a1c : 0x1c2640)
+      .stroke({ width: 1.5, color: faceDown ? 0x7c5a35 : 0x3b4a6b });
+    if (faceDown && back) {
+      this.frame.roundRect(-CARD_W / 2 + 6, -CARD_H / 2 + 6, CARD_W - 12, CARD_H - 12, RADIUS - 1).stroke({ width: 1, color: 0xd4a04a, alpha: 0.5 })
+        .ellipse(0, 0, CARD_W * 0.3, CARD_H * 0.32).stroke({ width: 2, color: 0xd4a04a, alpha: 0.6 });
+    }
+  }
+
+  /** Face-down and foretold cards: what put them there, so their owner remembers what they can do. */
+  private drawReminder(card: CardView): void {
+    const text = reminderChip(card);
+    this.reminder.visible = !!text;
+    if (!text || text === this.reminderText.text) return;
+    this.reminderText.text = text;
+    const w = this.reminderText.width + 12;
+    this.reminderBg.clear().roundRect(-w / 2, -9, w, 18, 9).fill({ color: 0x0b1020, alpha: 0.9 }).stroke({ width: 1, color: 0xa78bfa });
+  }
+
   private drawTax(card: CardView): void {
     const show = !!card.isCommander && card.zone === "command" && card.commanderTax !== undefined;
     this.tax.visible = show;

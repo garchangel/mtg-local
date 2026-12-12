@@ -25,7 +25,7 @@
       }
     },
     "local": {
-      "label": "Local",
+      "label": "Local server",
       "description": "Local model server (LM Studio, llama.cpp)",
       "backend": "openai",
       "showEngineChoice": false,
