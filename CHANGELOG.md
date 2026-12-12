@@ -3,6 +3,17 @@
 Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it was tested with
 (`engine.version`, prebuilt as GitHub release `engine-<commit>`). Make one with `bash scripts/release.sh X.Y.Z`.
 
+## Unreleased
+
+- The local brain works with any Ollama chat model: it uses `model` from `brains.local.json`, else
+  `OLLAMA_MODEL`, else the most recently pulled chat model. The menu and log name the model. Brain id `qwen` is
+  now `ollama` (rename it in your `brains.local.json`). README: Ollama setup and test steps, with links.
+- Claude: the *Claude* brain uses the Anthropic API (`ANTHROPIC_API_KEY` or `ant auth login`) and falls back to
+  Claude Code when neither is set. Brains can name a `fallback`.
+- Bedrock uses the global cross-region inference profile (`global.anthropic.claude-haiku-5-5`) through the
+  Bedrock Runtime endpoint; a regional profile (`us.`, `eu.`, ...) can be set as the model. No console access
+  request is needed for current Claude models.
+
 ## 0.3.1 (2026-12-12)
 
 Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).

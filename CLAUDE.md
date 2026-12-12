@@ -35,11 +35,11 @@ Unofficial fan project; personal use. Card data/images from Scryfall.
 - src/: Pixi board (render/), DOM menus (ui/), API + socket (net/)
 
 ## AI opponents
-phase.rs heuristic AI plays every seat. Per seat: brain (local Qwen via Ollama, the default | any OpenAI-compatible local server |
-Haiku via Claude Code | hosted: Anthropic API, Bedrock, OpenAI, Gemini, OpenRouter | engine only),
+phase.rs heuristic AI plays every seat. Per seat: brain (any local Ollama model, the default | any OpenAI-compatible local server |
+Claude via the Anthropic API, falling back to Claude Code | Claude Code | hosted: Bedrock (global inference profile), OpenAI, Gemini, OpenRouter | engine only),
 style, skill. Brains, prompts and inference settings live in config/ai/ (brains.json + prompts/*.md),
 never hardcoded in server/ai. Models only pick among the engine's legal options; failures fall back to the engine.
-Env: AI_DEFAULT_BRAIN, LLM_BACKEND=off, TABLE_TALK=off, OLLAMA_HOST, OPENAI_BASE_URL, LOCAL_API_KEY, provider keys
+Env: AI_DEFAULT_BRAIN, LLM_BACKEND=off, TABLE_TALK=off, OLLAMA_HOST, OLLAMA_MODEL, OPENAI_BASE_URL, LOCAL_API_KEY, provider keys
 (ANTHROPIC_API_KEY, AWS_BEARER_TOKEN_BEDROCK + AWS_REGION, OPENAI_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY), AI_CONFIG_DIR, AI_DIFFICULTY (Medium),
 AI_STEP_MS (250), GAME_IDLE_MS (600000), ALLOWED_ORIGINS (also sets the accepted Host names), PORT, DB_PATH. Findings: docs/llm-local.md.
 

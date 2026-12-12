@@ -14,7 +14,12 @@ when a game starts, so edits apply to the next game without a restart.
       A `baseUrl` that is not on this machine makes it a hosted brain: one shared advisor and call budget per game.
     - `apiKeyEnv` (`openai` only): the environment variable holding this brain's key, sent only to its `baseUrl`.
       A hosted brain whose variable is unset is disabled in the menu.
-    - `model`, `timeoutMs`, `maxCallsPerGame` (seats sharing a brain share the budget, except local `ollama` and `openai` brains which get one each).
+    - `model`: for `ollama`, leave it out to use `OLLAMA_MODEL`, else the most recently pulled chat model; set it to
+      pin one (`"gemma3:12b"`). For `bedrock`, an inference profile id: `global.anthropic.claude-haiku-5-5` (shipped)
+      or a regional one such as `us.anthropic.claude-haiku-5-5`.
+    - `fallback`: another brain's id, used when this one can't run here. The shipped `anthropic` brain (Anthropic
+      API) falls back to `haiku` (Claude Code) when there is no `ANTHROPIC_API_KEY` or `ant auth login` profile.
+    - `timeoutMs`, `maxCallsPerGame` (seats sharing a brain share the budget, except local `ollama` and `openai` brains which get one each).
     - `askOn`: decision kinds the model is asked about (`cast`, `attack`, `block`, `target`); the engine decides the rest alone, which is faster and uses fewer tokens.
       Within `cast`, the model is not asked when only land drops are on offer, when an opponent's turn has nothing
       on the stack outside the end step, or when the same question repeats in the same step (its last answer is reused).
@@ -24,10 +29,10 @@ when a game starts, so edits apply to the next game without a restart.
       For `openai` they go into the request body (`temperature`, `max_tokens`, ...).
     - `prompts`: template files, relative to this folder.
   - `defaultBrain`: used when a game is created without a brain for a seat (`AI_DEFAULT_BRAIN` overrides it).
-    Shipped as `qwen`. If it can't run here, seats use the first working local brain, else engine only; never a hosted one.
+    Shipped as `ollama`. If it can't run here, seats use the first working local brain, else engine only; never a hosted one.
   - `styles`: the "Style" menu; `persona` is the text the model sees.
   - `tableTalk`: in-character lines for engine-only seats, written in the background by a local model.
-    It uses Ollama, and is skipped in games with a local-model seat, since local servers answer one request at a time.
+    It uses Ollama (same model rule as the `ollama` brain), and is skipped in games with a local-model seat, since local servers answer one request at a time.
 - `prompts/*.md`: prompt templates. `{{name}}` is replaced with a value:
   - advisor user prompt: `persona`, `seat`, `kind`, `situation`, `options`, `engineChoice` (empty when hidden).
   - table talk user prompt: `persona`, `situation`, `move`.
@@ -40,9 +45,9 @@ entry: set only what you change. Example, a faster local model and a new brain w
 
 ```json
 {
-  "defaultBrain": "qwen",
+  "defaultBrain": "ollama",
   "brains": {
-    "qwen": { "model": "qwen3.5:4b" },
+    "ollama": { "model": "qwen3.5:4b" },
     "haiku-blocks-only": {
       "label": "Haiku (blocks)", "description": "Engine + Haiku on blocks only", "backend": "cli", "model": "haiku",
       "askOn": ["block"],

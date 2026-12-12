@@ -30,24 +30,33 @@ Without the GitHub CLI, setup builds the engine from source instead. That needs
 forces it.
 
 Optional, for model-assisted opponents (setup works without them; the menu disables what's missing):
-- [Ollama](https://ollama.com) with `ollama pull qwen3.5:9b`: the local *Qwen* brain (the default) and table talk.
-  Free and offline. Without it, seats fall back to another local brain, else engine only; never to a paid service.
+- [Ollama](https://ollama.com) with any chat model you have pulled: the *Local (Ollama)* brain (the default) and
+  table talk. Free and offline. See [Local model setup](#local-model-setup-optional) for picking a model. Without
+  Ollama, seats fall back to another local brain, else engine only; never to a paid service.
 - Or any local server with the OpenAI chat API ([LM Studio](https://lmstudio.ai), llama.cpp `llama-server`): the *Local* brain,
   using whatever model the server has loaded. Set `OPENAI_BASE_URL` if it is not LM Studio's default port.
-- [Claude Code](https://claude.com/claude-code), signed in: the *Haiku (Claude Code)* brain, using your Claude subscription.
-- Hosted model APIs, each enabled by its key in the environment (you pay the provider per call; each game is
-  capped at 120 calls per brain):
+- Claude, through the Anthropic API (the *Claude* brain): set `ANTHROPIC_API_KEY`, or sign in once with
+  `ant auth login` (a Claude Console account; you pay per call). Without either, the *Claude* brain runs through
+  [Claude Code](https://claude.com/claude-code) instead when it is installed and signed in, using your Claude
+  subscription. You can also pick *Claude Code* directly.
+- Other hosted model APIs, each enabled by its key in the environment (you pay the provider per call; each game
+  is capped at 120 calls per brain):
 
   | Brain | Provider | Set |
   |---|---|---|
-  | Claude (API) | Anthropic | `ANTHROPIC_API_KEY` (or `ant auth login`) |
   | Claude (Bedrock) | Amazon Bedrock | `AWS_BEARER_TOKEN_BEDROCK` (a Bedrock API key) or AWS credentials (`AWS_ACCESS_KEY_ID`..., `AWS_PROFILE`), and `AWS_REGION` |
   | OpenAI | OpenAI | `OPENAI_API_KEY` |
   | Gemini | Google AI Studio | `GEMINI_API_KEY` |
   | OpenRouter | OpenRouter (any model it routes) | `OPENROUTER_API_KEY` |
 
-  Models: `claude-haiku-5-5`, `anthropic.claude-haiku-5-5` (request access in the Bedrock console),
-  `gpt-6-luna`, `gemini-3.8-flash` and `openai/gpt-6-luna`. Change one with `model` in `config/ai/brains.local.json`.
+  Models: `claude-haiku-5-5` (Anthropic API), `global.anthropic.claude-haiku-5-5` (Bedrock), `gpt-6-luna`,
+  `gemini-3.8-flash` and `openai/gpt-6-luna`. Change one with `model` in `config/ai/brains.local.json`.
+  Bedrock uses the global cross-region inference profile by default (no price premium). For data residency,
+  use a regional profile instead, such as `us.anthropic.claude-haiku-5-5` (also `eu.`, `jp.`, `au.`; about 10%
+  more). Current Claude models need no access request in the Bedrock console; the calling identity needs the
+  `aws-marketplace:Subscribe` permission the first time. See
+  [Claude on Amazon Bedrock](https://platform.claude.com/docs/en/build-with-claude/claude-on-amazon-bedrock) and
+  [Bedrock model access](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html).
 
 ## Getting started
 
@@ -92,11 +101,12 @@ The new-game screen sets three things per AI seat:
 - **Brain**: who makes the contested decisions (casting, attacking, blocking, targeting).
   - *Engine only*: the phase.rs heuristic AI. Fastest, no model calls. A local model writes occasional
     table talk in the background if Ollama is running; the moves never wait for it.
-  - *Qwen (local, independent)*, the default: `qwen3.5:9b` through Ollama decides without seeing the engine's pick.
-    Free and offline, about 5 s per decision on an Apple M-series laptop.
+  - *Local (Ollama)*, the default: a model on your machine decides without seeing the engine's pick. The menu
+    shows which model it will use. Free and offline; speed depends on the model and your hardware.
   - *Local model server*: the same, through LM Studio, llama.cpp or another OpenAI-compatible server.
-  - *Haiku (Claude Code)*, *Claude (API)*, *Claude (Bedrock)*, *OpenAI*, *Gemini*, *OpenRouter*: a hosted model sees
-    the engine's preferred move and may agree or override.
+  - *Claude*, *Claude Code*, *Claude (Bedrock)*, *OpenAI*, *Gemini*, *OpenRouter*: a hosted model sees the engine's
+    preferred move and may agree or override. *Claude* uses the Anthropic API and falls back to *Claude Code*
+    when no API key or sign-in is set; the menu says when it will.
 - **Style**: the persona the model plays to (aggressive, political, controlling, combo).
 - **Skill**: the engine AI level, from Very easy to cEDH.
 
@@ -109,8 +119,8 @@ asked and how often it overrode the engine.
 Everything about how AI seats think lives in `config/ai/` (see `config/ai/README.md`):
 
 - `brains.json`: each brain's backend (`cli`, `api`, `bedrock`, `ollama`, `openai`, `off`), model, timeout, call budget,
-  sampling options, whether it sees the engine's pick, and which decision kinds it is asked about
-  (`askOn`). Fewer kinds means faster games and fewer tokens.
+  sampling options, whether it sees the engine's pick, which decision kinds it is asked about
+  (`askOn`; fewer kinds means faster games and fewer tokens), and a `fallback` brain to run when it can't.
 - `prompts/*.md`: the system and user prompt templates, with `{{placeholders}}`.
 
 Edits apply to the next game without restarting the server. Add a brain by adding an entry; it shows up
@@ -119,14 +129,38 @@ git-ignored and merged over the shipped files, so updates never conflict with th
 
 ### Local model setup (optional)
 
-```
-brew install ollama
-brew services start ollama
-ollama pull qwen3.5:9b
-```
+1. Install Ollama for your system: [download](https://ollama.com/download), or the
+   [macOS](https://docs.ollama.com/macos) and [Linux](https://docs.ollama.com/linux) guides (on Windows, install
+   the Linux version inside WSL, next to this app). The [quickstart](https://docs.ollama.com/quickstart) covers
+   the first run. On macOS with Homebrew: `brew install ollama && brew services start ollama`.
+2. Pull a chat model that fits your machine. Browse the [model library](https://ollama.com/search); each model's
+   page lists its sizes, and a model needs roughly its download size in free memory to run well. Models with
+   structured output support work best, since every decision is answered as JSON
+   ([structured outputs](https://docs.ollama.com/capabilities/structured-outputs)). For example:
 
-`qwen3.5:9b` is the default; `qwen3.5:4b` is a faster fallback (set `model` in
-`brains.json`). Leave thinking off (`"think": false`): with it on, one decision took minutes.
+   ```sh
+   ollama pull qwen3.5:9b    # the model this project's prompts were tuned on
+   ollama pull qwen3.5:4b    # a smaller size of the same model, if the larger one is slow
+   ```
+
+3. Test it. `ollama list` shows what is pulled; `ollama run <model> "Say hi"` checks it answers. To check JSON
+   answers the way the game asks for them:
+
+   ```sh
+   curl -s http://127.0.0.1:11434/api/chat -d '{"model":"<model>","stream":false,"think":false,
+     "format":{"type":"object","properties":{"choice":{"type":"string","enum":["a1","a2"]}},"required":["choice"]},
+     "messages":[{"role":"user","content":"Pick a1 or a2."}]}'
+   ```
+
+   If `message.content` in the reply is a JSON object whose `choice` is `a1` or `a2`, the model will work.
+   The [API reference](https://docs.ollama.com/api) and [troubleshooting](https://docs.ollama.com/troubleshooting)
+   pages help when it doesn't; [GPU support](https://docs.ollama.com/gpu) lists what Ollama can accelerate.
+4. Open **New game**. The *Local (Ollama)* entry shows the model it found.
+
+Which model plays: the brain's `model` in `config/ai/brains.local.json` if you set one, else `OLLAMA_MODEL`, else
+the most recently pulled chat model (embedding-only models are skipped). Table talk uses the same rule. Leave
+thinking off (`"think": false` in the brain's `options`): with it on, one decision took minutes. Benchmarks from
+this project are in `docs/llm-local.md`; settings such as `OLLAMA_HOST` are in the [Ollama FAQ](https://docs.ollama.com/faq).
 
 ### Environment
 
@@ -136,9 +170,10 @@ ollama pull qwen3.5:9b
 | `LLM_BACKEND=off` | | force every AI seat to engine only |
 | `TABLE_TALK=off` | | no background table talk |
 | `OLLAMA_HOST` | `http://127.0.0.1:11434` | Ollama server |
+| `OLLAMA_MODEL` | the newest pulled chat model | Ollama model for the local brain and table talk, e.g. `gemma3:12b` |
 | `OPENAI_BASE_URL` | `http://127.0.0.1:1234/v1` | OpenAI-compatible local server (LM Studio; llama-server uses `:8080/v1`) |
 | `LOCAL_API_KEY` | | bearer token for the local OpenAI-compatible server, if it needs one |
-| `ANTHROPIC_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK` + `AWS_REGION`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | | enable the hosted brains (see above); each key is sent only to its own provider |
+| `ANTHROPIC_API_KEY` (or `ant auth login`), `AWS_BEARER_TOKEN_BEDROCK` + `AWS_REGION`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | | enable the hosted brains (see above); each key is sent only to its own provider |
 | `AI_CONFIG_DIR` | `config/ai` | alternative brains and prompts folder |
 | `AI_DIFFICULTY` | `Medium` | engine AI level when a seat has none |
 | `AI_STEP_MS` | `250` | pause between AI actions while someone is watching |
@@ -225,9 +260,10 @@ physics is cosmetic only.
   and that you can see the repository's Releases page.
 - **Precons list is empty or fails**: it comes from MTGJSON and is cached for a day. Offline, the last
   cached copy is used.
-- **Opponents never consult the LLM**: for Haiku, check `claude -p "hi"` works in a terminal, or set
-  `"backend": "api"` in `config/ai/brains.json`. For Qwen, check `ollama list` shows the model. The Table
-  talk tab shows "LLM unavailable" when a call fails.
+- **Opponents never consult the LLM**: the **New game** menu says why a brain is off. For *Claude*, set
+  `ANTHROPIC_API_KEY` or run `ant auth login`; for *Claude Code*, check `claude -p "hi"` works in a terminal. For
+  *Local (Ollama)*, check `ollama list` shows a chat model and run the test in
+  [Local model setup](#local-model-setup-optional). The Table talk tab shows "LLM unavailable" when a call fails.
 - **"origin not allowed"**: you opened the app from a host or port that isn't in `ALLOWED_ORIGINS`. Use
   http://127.0.0.1:5174 (live) or http://localhost:5173 (dev), or add your address to `ALLOWED_ORIGINS`.
 - **`npm start` says the port is in use**: a live server is already running. Stop it (`Ctrl+C` in its

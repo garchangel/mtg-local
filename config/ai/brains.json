@@ -1,11 +1,10 @@
 {
-  "defaultBrain": "qwen",
+  "defaultBrain": "ollama",
   "brains": {
-    "qwen": {
-      "label": "Qwen",
-      "description": "Qwen (local, independent)",
+    "ollama": {
+      "label": "Local (Ollama)",
+      "description": "Local model through Ollama (independent)",
       "backend": "ollama",
-      "model": "qwen3.5:9b",
       "showEngineChoice": false,
       "timeoutMs": 30000,
       "maxCallsPerGame": 5000,
@@ -47,11 +46,11 @@
       },
       "apiKeyEnv": "LOCAL_API_KEY"
     },
-    "haiku": {
-      "label": "Haiku (Claude Code)",
-      "description": "Engine + Haiku through your Claude Code login",
-      "backend": "cli",
-      "model": "haiku",
+    "anthropic": {
+      "label": "Claude",
+      "description": "Engine + Claude Haiku, Anthropic API",
+      "backend": "api",
+      "model": "claude-haiku-5-5",
       "showEngineChoice": true,
       "timeoutMs": 15000,
       "maxCallsPerGame": 120,
@@ -64,13 +63,14 @@
       "prompts": {
         "system": "prompts/advisor-system.md",
         "user": "prompts/advisor-user.md"
-      }
+      },
+      "fallback": "haiku"
     },
-    "anthropic": {
-      "label": "Claude (API)",
-      "description": "Engine + Claude Haiku, Anthropic API (ANTHROPIC_API_KEY)",
-      "backend": "api",
-      "model": "claude-haiku-5-5",
+    "haiku": {
+      "label": "Claude Code",
+      "description": "Engine + Claude Haiku through your Claude Code login (no API key needed)",
+      "backend": "cli",
+      "model": "haiku",
       "showEngineChoice": true,
       "timeoutMs": 15000,
       "maxCallsPerGame": 120,
@@ -89,7 +89,7 @@
       "label": "Claude (Bedrock)",
       "description": "Engine + Claude Haiku on Amazon Bedrock (AWS_BEARER_TOKEN_BEDROCK, AWS_REGION)",
       "backend": "bedrock",
-      "model": "anthropic.claude-haiku-5-5",
+      "model": "global.anthropic.claude-haiku-5-5",
       "showEngineChoice": true,
       "timeoutMs": 15000,
       "maxCallsPerGame": 120,
@@ -199,7 +199,6 @@
   "tableTalk": {
     "enabled": true,
     "backend": "ollama",
-    "model": "qwen3.5:9b",
     "cooldownMs": 20000,
     "timeoutMs": 20000,
     "options": {

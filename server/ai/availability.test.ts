@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bedrockProblem, openaiProblem, usableDefault } from "./availability.ts";
+import { anthropicProblem, bedrockProblem, ollamaChoice, openaiProblem, runnable, usableDefault } from "./availability.ts";
 import { isLocalBackend } from "./config.ts";
 import type { BrainSpec } from "./config.ts";
 
@@ -36,4 +36,23 @@ test("an OpenAI-compatible brain needs a reachable server with its model loaded"
   assert.equal(openaiProblem(undefined, ["anything"], url), null);
   assert.equal(openaiProblem("qwen", ["qwen", "llama"], url), null);
   assert.match(openaiProblem("qwen", ["llama"], url)!, /load qwen/);
+});
+
+test("the Ollama brain plays whatever chat model is pulled, unless one is named", () => {
+  const pulled = [{ name: "nomic-embed-text:latest", capabilities: ["embedding"] }, { name: "gemma3:12b", capabilities: ["completion"] }, { name: "llama3.2:latest" }];
+  assert.deepEqual(ollamaChoice(undefined, pulled, undefined), { model: "gemma3:12b", problem: null });
+  assert.deepEqual(ollamaChoice(undefined, pulled, "llama3.2"), { model: "llama3.2:latest", problem: null });
+  assert.deepEqual(ollamaChoice("mistral", pulled, "llama3.2"), { model: null, problem: "run: ollama pull mistral" });
+  assert.match(ollamaChoice(undefined, [pulled[0]!], undefined).problem!, /pull a chat model/);
+  assert.match(ollamaChoice(undefined, null, undefined).problem!, /not running/);
+});
+
+test("the Claude API brain falls back to Claude Code without a key", () => {
+  assert.match(anthropicProblem({}, false)!, /ANTHROPIC_API_KEY/);
+  assert.equal(anthropicProblem({ ANTHROPIC_API_KEY: "k" }, false), null);
+  assert.equal(anthropicProblem({}, true), null);
+  const table = { api: { ...spec("api", "api"), fallback: "cli" }, cli: spec("cli", "cli") } as Record<string, BrainSpec>;
+  assert.equal(runnable(table.api!, table, { api: null, cli: null }), table.api);
+  assert.equal(runnable(table.api!, table, { api: "no key", cli: null }), table.cli);
+  assert.equal(runnable(table.api!, table, { api: "no key", cli: "not installed" }), null);
 });

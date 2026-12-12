@@ -1,12 +1,12 @@
 // Advisor backend for a local model served by Ollama. Free and offline.
-// Model, sampling options and prompts come from config/ai/brains.json.
+// Any chat model works; availability.ts picks which (brains.json `model`, OLLAMA_MODEL, else the newest pulled).
+// Sampling options and prompts come from config/ai/brains.json.
 //
 //   OLLAMA_HOST (default http://127.0.0.1:11434)
 import { decisionSchema, isValidDecision, userPrompt, type Decision, type LlmAdvisor } from "./advisor.ts";
 import { fill, type Prompts, type TalkSpec } from "./config.ts";
 
 export const OLLAMA_HOST = process.env.OLLAMA_HOST ?? "http://127.0.0.1:11434";
-const DEFAULT_MODEL = "qwen3.5:9b";
 
 interface ChatReply {
   message?: { content?: string };
@@ -42,11 +42,11 @@ export async function ollamaJson(model: string, options: Record<string, unknown>
 }
 
 /** Loads the model into memory ahead of the first call (that call otherwise takes ~10s longer). */
-export function warmOllama(model = DEFAULT_MODEL): void {
+export function warmOllama(model: string): void {
   void fetch(`${OLLAMA_HOST}/api/generate`, { method: "POST", body: JSON.stringify({ model, keep_alive: "30m" }) }).catch(() => undefined);
 }
 
-export function createOllamaAdvisor(prompts: Prompts, model = DEFAULT_MODEL, options: Record<string, unknown> = {}): LlmAdvisor {
+export function createOllamaAdvisor(prompts: Prompts, model: string, options: Record<string, unknown> = {}): LlmAdvisor {
   return {
     name: `ollama:${model}`,
     async decide(req, signal) {
@@ -61,7 +61,7 @@ const TALK_SCHEMA = { type: "object", properties: { say: { type: "string" } }, r
 
 /** One line of table talk about a move the engine already made. */
 export async function ollamaTalk(spec: TalkSpec, vars: { persona: string; situation: string; move: string }, signal: AbortSignal): Promise<string> {
-  const r = (await ollamaJson(spec.model ?? DEFAULT_MODEL, spec.options, spec.prompts.system, fill(spec.prompts.user, vars), TALK_SCHEMA, signal)) as { say?: unknown };
+  const r = (await ollamaJson(spec.model ?? "", spec.options, spec.prompts.system, fill(spec.prompts.user, vars), TALK_SCHEMA, signal)) as { say?: unknown };
   if (typeof r.say !== "string" || !r.say.trim()) throw new Error("ollama returned no line");
   return r.say.trim().replace(/^"|"$/g, "");
 }

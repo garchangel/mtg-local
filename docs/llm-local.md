@@ -1,6 +1,10 @@
 # Local model findings (Ollama + Qwen)
 
-Date: 2026-12-10. Ollama 0.40.21, `qwen3.5:9b` (7.6 GB).
+The local brain runs any Ollama chat model (README "Local model setup"). These findings are for the model it was
+tuned on, `qwen3.5:9b`; other models may answer faster or slower and agree with the engine more or less often.
+
+Date: 2026-12-10. Ollama 0.40.21, `qwen3.5:9b` (7.6 GB download). Latencies below are from one development
+machine; yours depend on your hardware and model.
 
 ## Benchmark
 
@@ -20,8 +24,8 @@ with the production prompts and a JSON schema limited to the offered option ids.
 
 ## Decisions
 
-- Qwen runs as an **independent** brain (`showEngineChoice: false`) so it can be compared with Haiku.
-- Engine-only seats get background table talk from Qwen: the move never waits on the model.
+- The local brain runs **independent** (`showEngineChoice: false`) so it can be compared with Claude.
+- Engine-only seats get background table talk from the local model: the move never waits on the model.
 - Thinking stays off for decisions.
 
 ## Using models only where needed

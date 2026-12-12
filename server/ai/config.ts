@@ -35,6 +35,8 @@ export interface BrainSpec {
   baseUrl?: string;
   /** openai backend: the environment variable holding the API key, sent as a bearer token. None: no key sent. */
   apiKeyEnv?: string;
+  /** Brain id to run instead when this one can't run here (the Anthropic API brain falls back to Claude Code). */
+  fallback?: string;
   showEngineChoice: boolean;
   timeoutMs: number;
   maxCallsPerGame: number;
@@ -120,6 +122,7 @@ export function loadAiConfig(env = process.env): AiConfig {
       ...(typeof v.model === "string" ? { model: v.model } : {}),
       ...(typeof v.baseUrl === "string" ? { baseUrl: v.baseUrl.replace(/\/$/, "") } : {}),
       ...(typeof v.apiKeyEnv === "string" ? { apiKeyEnv: v.apiKeyEnv } : {}),
+      ...(typeof v.fallback === "string" ? { fallback: v.fallback } : {}),
       showEngineChoice: v.showEngineChoice !== false,
       timeoutMs: Number(v.timeoutMs ?? 15000),
       maxCallsPerGame: Number(v.maxCallsPerGame ?? 120),

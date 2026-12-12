@@ -11,7 +11,7 @@ import { rollForFirst } from "./opening-roll.ts";
 import { createPhaseAdapter } from "./engine/phase.ts";
 import { advisorFor, isLocalBackend, loadAiConfig, type AiConfig, type BrainSpec, type TalkSpec } from "./ai/index.ts";
 import { ollamaTalk, warmOllama } from "./ai/ollama.ts";
-import { brainProblems, usableDefault } from "./ai/availability.ts";
+import { brainProblems, ollamaModel, runnable, usableDefault } from "./ai/availability.ts";
 import type { SeatBrain } from "./engine/phase.ts";
 
 /** Config lookup by a name from a request; ignores inherited keys like "constructor". */
@@ -41,7 +41,13 @@ export async function aiChoices(): Promise<{ brains: BrainChoice[]; styles: { id
   const list = Object.values(c.brains);
   const problems = await brainProblems(list);
   return {
-    brains: list.map((b) => ({ id: b.id, label: b.description, problem: problems[b.id] ?? null })),
+    brains: list.map((b) => {
+      const run = runnable(b, c.brains, problems);
+      // Say which local model will play, and when a brain will run as its fallback.
+      const model = run?.backend === "ollama" ? `: ${ollamaModel(run.model)}` : "";
+      const via = run && run !== b ? ` (using ${run.label}: ${problems[b.id]})` : "";
+      return { id: b.id, label: `${b.description}${model}${via}`, problem: run ? null : problems[b.id] ?? null };
+    }),
     styles: Object.entries(c.styles).map(([id, v]) => ({ id, label: v.label })),
     skills: SKILLS,
     defaultBrain: usableDefault(c.defaultBrain, list, problems),
@@ -124,15 +130,21 @@ export async function createGame(
   const list = Object.values(cfg.brains);
   const problems = await brainProblems(list);
   const fallback = own(cfg.brains, usableDefault(cfg.defaultBrain, list, problems)) ?? null;
+  // Ollama brains name no model by default: pin the one picked from what is pulled on this machine.
+  // The log then names the model ("gemma3:12b (Ollama) overrides: ...").
+  const withModel = (b: BrainSpec | null): BrainSpec | null => {
+    const model = b?.backend === "ollama" ? ollamaModel(b.model) : null;
+    return b && model ? { ...b, model, label: `${model} (Ollama)` } : b;
+  };
   const notes: string[] = [];
   const specs = seats.map((x, i): BrainSpec | null => {
     if (x.controller === "human") return null;
     const asked = own(cfg.brains, aiCfg(i).brain);
-    if (!asked) return fallback;
-    const problem = problems[asked.id];
-    if (!problem) return asked;
-    notes.push(`${x.name}: ${asked.label} unavailable (${problem}), using ${fallback?.label ?? "engine"}.`);
-    return fallback;
+    if (!asked) return withModel(fallback);
+    const run = runnable(asked, cfg.brains, problems);
+    if (run === asked) return withModel(asked);
+    notes.push(`${x.name}: ${asked.label} unavailable (${problems[asked.id]}), using ${(run ?? fallback)?.label ?? "engine"}.`);
+    return withModel(run ?? fallback);
   });
   // Seats on a hosted model share one advisor (and its call budget); local models get one each.
   const shared = new Map<string, SeatBrain>();
@@ -145,9 +157,10 @@ export async function createGame(
   });
   // Local servers answer one request at a time, so table talk would make a local-model seat wait.
   const localSeat = specs.some((b) => isLocalBackend(b));
-  const talk = { ...cfg.tableTalk, enabled: cfg.tableTalk.enabled && !localSeat };
+  const talkModel = ollamaModel(cfg.tableTalk.model);
+  const talk = { ...cfg.tableTalk, model: talkModel ?? "", enabled: cfg.tableTalk.enabled && !localSeat && talkModel !== null };
   const talks = talk.enabled && specs.some((b) => b?.backend === "off");
-  for (const m of new Set([...specs.filter((b) => b?.backend === "ollama").map((b) => b!.model), ...(talks ? [cfg.tableTalk.model] : [])])) warmOllama(m);
+  for (const m of new Set([...specs.filter((b) => b?.backend === "ollama").map((b) => b!.model!), ...(talks ? [talk.model] : [])])) warmOllama(m);
   const session: Session = {
     id,
     seats,
