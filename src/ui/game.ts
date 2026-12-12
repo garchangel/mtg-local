@@ -112,10 +112,9 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       if (plays.length === 1) socket.act(plays[0]!.id);
       else if (plays.length > 1) showCardMenu(card, plays, x, y);
     },
-    // Pixi tracks the pointer over the whole page, so a card under an open window would steal its zoom.
-    hover: (c, x, y) => !panelOpen() && showZoom(c, x, y),
+    hover: showZoom,
     pile: showPile,
-    effect: (e, x, y) => !panelOpen() && showEffect(e, x, y),
+    effect: showEffect,
     effects: showEffects,
     effectActions: (e, actions, x, y) => showCardMenu({ name: e.label }, actions, x, y),
   });
@@ -495,17 +494,16 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     }
     // Named choices (a card type, a creature type, a card name) open a window; long lists get a search box.
     const named = actions.filter((a) => a.kind === "ChooseOption");
-    const longList = named.length > 1 ? named : [];
-    const nkey = longList.map((a) => a.id).join();
+    const nameChoices = named.length > 1 ? named : [];
+    const nkey = nameChoices.map((a) => a.id).join();
     if (nkey !== nameKey) {
       nameKey = nkey;
-      if (longList.length) openNamePicker(longList);
+      if (nameChoices.length) openNamePicker(nameChoices);
     }
-    const rest = actions.filter((a) => a.cardId === undefined && a !== passAction && !choices.includes(a) && !longList.includes(a));
+    const rest = actions.filter((a) => a.cardId === undefined && a !== passAction && !choices.includes(a) && !nameChoices.includes(a));
     if (choices.length) rest.unshift({ id: "pick", kind: "Pick", label: "Choose cards..." });
-    if (longList.length) rest.unshift({ id: "name", kind: "Pick", label: "Choose..." });
-    // Space or a click on "Choose..." while its window is already open must not stack a second one.
-    const run = (a: ActionOption) => (a.id === "pick" ? panelOpen() || openPicker(choices) : a.id === "name" ? panelOpen() || openNamePicker(longList) : socket.act(a.id));
+    if (nameChoices.length) rest.unshift({ id: "name", kind: "Pick", label: "Choose..." });
+    const run = (a: ActionOption) => (a.id === "pick" ? openPicker(choices) : a.id === "name" ? openNamePicker(nameChoices) : socket.act(a.id));
     // With no pass available the first real choice is the expected one; give it the primary style.
     // Never make a backing-out choice (cancel) the highlighted one that Space triggers.
     const lead = passAction ? undefined : rest.find((a) => a.id !== "ai" && a.kind !== "CancelCast");
@@ -525,18 +523,24 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   }
   passBtn.addEventListener("click", () => passAction && socket.act(passAction.id));
 
-  /** Show which number key presses each action-bar button (the 1-9 hotkeys). */
-  function numberKeys(): void {
-    options.querySelectorAll<HTMLButtonElement>("button:not(.ghost)").forEach((b, i) => {
+  /** Buttons the 1-9 keys press inside an open window. */
+  const PANEL_KEYS = ".name-list button, .picker-foot button";
+  /** Show which number key presses each button (the 1-9 hotkeys): the action bar by default. */
+  function numberKeys(scope: Element = options, sel = "button:not(.ghost)"): void {
+    scope.querySelectorAll<HTMLButtonElement>(sel).forEach((b, i) => {
       if (i < 9) b.prepend(h("kbd", { class: "num" }, String(i + 1)));
     });
   }
 
   let nameKey = "";
-  /** Named choices in a window: all of them as buttons (1-9 keys), or a search box with your own cards' types first. */
+  /** Named choices in a window: a short list as buttons, a long one (creature types, card names) behind a search box. */
   function openNamePicker(choices: ActionOption[]): void {
-    const short = choices.length <= 12;
     const value = (a: ActionOption) => a.label.replace(/^Choose: /, "");
+    if (choices.length <= 12) {
+      const close = openPanel(view?.waiting.prompt ?? "Choose one", h("div", { class: "picker" }, h("div", { class: "name-list" },
+        ...choices.map((a) => h("button", { onclick: () => { close(); socket.act(a.id); } }, value(a))))));
+      return;
+    }
     const counts = new Map<string, number>();
     for (const c of view?.cards ?? []) if (c.owner === seat) for (const t of c.subtypes ?? []) counts.set(t, (counts.get(t) ?? 0) + 1);
     const suggested = choices.filter((a) => counts.has(value(a))).sort((a, b) => counts.get(value(b))! - counts.get(value(a))!);
@@ -546,15 +550,15 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     const pick = (a: ActionOption) => { close(); socket.act(a.id); };
     const refresh = () => {
       const q = input.value.trim().toLowerCase();
-      const shown = short ? choices : q ? choices.filter((a) => value(a).toLowerCase().includes(q)).slice(0, 60) : suggested.slice(0, 12);
-      note.textContent = short ? "" : q ? (shown.length ? "" : "No match.") : suggested.length ? "From your cards:" : `${choices.length} choices. Type to search.`;
-      list.replaceChildren(...shown.map((a, i) => h("button", { onclick: () => pick(a) }, short && i < 9 ? h("kbd", { class: "num" }, String(i + 1)) : null, value(a))));
+      const shown = q ? choices.filter((a) => value(a).toLowerCase().includes(q)).slice(0, 60) : suggested.slice(0, 12);
+      note.textContent = q ? (shown.length ? "" : "No match.") : suggested.length ? "From your cards:" : `${choices.length} choices. Type to search.`;
+      list.replaceChildren(...shown.map((a) => h("button", { onclick: () => pick(a) }, value(a))));
     };
     input.addEventListener("input", refresh);
     input.addEventListener("keydown", (e) => e.key === "Enter" && list.querySelector("button")?.click());
-    const close = openPanel(view?.waiting.prompt ?? "Choose one", h("div", { class: "picker" }, short ? null : input, note, list));
+    const close = openPanel(view?.waiting.prompt ?? "Choose one", h("div", { class: "picker" }, input, note, list));
     refresh();
-    if (!short) input.focus();
+    input.focus();
   }
 
   let mullKey = "";
@@ -667,10 +671,6 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     return tile;
   }
 
-  function panelOpen(): boolean {
-    return !!root.querySelector(".pile-overlay");
-  }
-
   /** A modal panel over the board; Esc, Close or a click outside closes it. */
   function openPanel(title: string, body: HTMLElement): () => void {
     zoom.classList.add("hidden");
@@ -686,6 +686,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
         body));
     overlay.addEventListener("click", (e) => e.target === overlay && close());
     addEventListener("keydown", onEsc);
+    numberKeys(body, PANEL_KEYS);
     root.append(overlay);
     return close;
   }
@@ -781,17 +782,25 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     // The opening roll overlay takes the key (to skip it); it must not also keep or mulligan a hand.
     if (root.querySelector(".dice-overlay:not(.leaving)")) return void e.preventDefault();
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+    // An open window owns the keyboard: 1-9 press its numbered buttons, Space or Enter its primary one,
+    // and nothing reaches the board or action bar underneath (Esc is the window's own listener).
+    const panels = root.querySelectorAll(".pile-panel");
+    const panel = panels[panels.length - 1];
+    if (panel) {
+      if (e.repeat || e.altKey || e.metaKey || e.ctrlKey) return;
+      const btn = /^[1-9]$/.test(e.key) ? panel.querySelectorAll<HTMLButtonElement>(PANEL_KEYS)[Number(e.key) - 1]
+        : e.code === "Space" || e.key === "Enter" ? panel.querySelector<HTMLButtonElement>("button.primary") : null;
+      if (btn) { e.preventDefault(); btn.click(); }
+      return;
+    }
     if (menu.classList.contains("hidden") && !e.repeat && passing.key(e)) return void e.preventDefault();
     if (e.repeat || e.altKey) return;
     // Z or Cmd/Ctrl+Z: take back your last action.
     if (e.key.toLowerCase() === "z" && !e.shiftKey && view?.canUndo) return void (e.preventDefault(), socket.undo());
-    // 1-9 pick the nth menu entry, the nth choice in an open window, or the nth button in the action bar.
+    // 1-9 pick the nth menu entry, or the nth button in the action bar.
     if (/^[1-9]$/.test(e.key) && !e.metaKey && !e.ctrlKey) {
-      const panels = root.querySelectorAll(".pile-panel");
-      const panel = panels[panels.length - 1];
-      const btn = !menu.classList.contains("hidden") ? menu.querySelectorAll<HTMLButtonElement>("button:not(.ghost)")[Number(e.key) - 1]
-        : panel ? panel.querySelectorAll<HTMLButtonElement>(".name-list button, .picker-foot button")[Number(e.key) - 1]
-        : options.querySelectorAll<HTMLButtonElement>("button:not(.ghost)")[Number(e.key) - 1];
+      const scope = menu.classList.contains("hidden") ? options : menu;
+      const btn = scope.querySelectorAll<HTMLButtonElement>("button:not(.ghost)")[Number(e.key) - 1];
       if (btn) return void (e.preventDefault(), btn.click());
     }
     // Enter confirms attackers or blockers, like Space.

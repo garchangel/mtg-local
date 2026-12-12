@@ -217,7 +217,8 @@ label.field { display: block; margin: 0 0 14px; font-size: 13px; font-weight: 60
   grid-row: 2; grid-column: 1; display: flex; gap: 10px; align-items: center; padding: 0 16px;
   background: linear-gradient(0deg, #0a0f1d, #0d1426); border-top: 1px solid var(--border); overflow-x: auto;
 }
-.actions .options { display: flex; gap: 8px; flex: 1; overflow-x: auto; align-items: center; }
+/* The row fills the bar's height, so its overlay scrollbar sits in the gap under the buttons, not over them. */
+.actions .options { display: flex; gap: 8px; flex: 1; overflow-x: auto; align-items: center; align-self: stretch; }
 .actions .pass { margin-left: auto; min-width: 200px; }
 /* Bar height is fixed: buttons keep one line and the option row scrolls instead of clipping. */
 .actions button { flex: none; white-space: nowrap; }

@@ -286,10 +286,15 @@ export class Board {
     this.layoutCards();
   }
 
+  /** Pixi hit-tests on document-level moves, so a pointer over a DOM window above the canvas still "hovers" sprites. */
+  private onCanvas(e: FederatedPointerEvent): boolean {
+    return e.nativeEvent.target === this.app.canvas;
+  }
+
   private attach(sprite: CardSprite): void {
     sprite.on("pointerdown", (e) => this.onDown(sprite, e));
     sprite.on("pointerover", (e) => {
-      if (this.drag) return;
+      if (this.drag || !this.onCanvas(e)) return;
       this.cancelHover();
       if (sprite.card.zone === "hand" || sprite.card.zone === "battlefield") this.setHovered(sprite.card.id);
       const { x, y } = e.global;
@@ -613,8 +618,8 @@ export class Board {
         break;
       }
       chip.position.set(x, 0);
-      chip.on("pointerover", (ev) => this.handlers.effect(e, ev.global.x, ev.global.y));
-      chip.on("pointermove", (ev) => this.handlers.effect(e, ev.global.x, ev.global.y));
+      chip.on("pointerover", (ev) => this.onCanvas(ev) && this.handlers.effect(e, ev.global.x, ev.global.y));
+      chip.on("pointermove", (ev) => this.onCanvas(ev) && this.handlers.effect(e, ev.global.x, ev.global.y));
       chip.on("pointerout", () => this.handlers.effect(null, 0, 0));
       chip.on("pointertap", (ev) => acts.length ? this.handlers.effectActions(e, acts, ev.global.x, ev.global.y) : open());
       row.addChild(chip);
@@ -702,8 +707,8 @@ export class Board {
     // Hover explains the short labels, with commander damage per commander.
     const detail = plateDetail(view, p);
     c.eventMode = "static";
-    c.on("pointerover", (ev) => this.handlers.effect(detail, ev.global.x, ev.global.y));
-    c.on("pointermove", (ev) => this.handlers.effect(detail, ev.global.x, ev.global.y));
+    c.on("pointerover", (ev) => this.onCanvas(ev) && this.handlers.effect(detail, ev.global.x, ev.global.y));
+    c.on("pointermove", (ev) => this.onCanvas(ev) && this.handlers.effect(detail, ev.global.x, ev.global.y));
     c.on("pointerout", () => this.handlers.effect(null, 0, 0));
     return c;
   }

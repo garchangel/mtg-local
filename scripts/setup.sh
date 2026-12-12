@@ -82,4 +82,4 @@ else
 fi
 
 echo
-echo "Setup done. Start the app with: npm start   then open http://127.0.0.1:5174"
+echo "Setup done. Start the app with: npm start   then open http://commander.localhost:5174"

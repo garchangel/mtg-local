@@ -15,7 +15,10 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
   Hover explains how to turn it face up; your own show the card underneath. The log says "a face-down card".
 - Abilities that ask you to name something (a card type, a creature type) open a choice window; short lists
   are buttons (1-9 keys), long ones a search box.
-- Hover zoom no longer shows board cards behind an open window (mulligan, choices, piles).
+- Hover zoom no longer shows board cards behind an open window (mulligan, choices, piles, menus).
+- An open window owns the keyboard: 1-9 press its numbered buttons, Space/Enter its primary one; nothing
+  reaches the board underneath.
+- The action bar's scrollbar no longer covers the bottom of its buttons and eats the first click.
 - The app opens at http://commander.localhost:5174 (dev: :5173); 127.0.0.1 and localhost still work.
 - Deck tiles line up whether or not they are precons, and color pips no longer get cut off.
 - The brain menu shows short names ("Local (Ollama)"); the description, local model and fallback are its tooltip.
