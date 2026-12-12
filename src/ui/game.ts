@@ -1,6 +1,6 @@
 // Game screen: Pixi board plus a DOM side panel (turn, stack, log) and action bar.
 import { Application } from "pixi.js";
-import { BotMessageSquare, Layers, RotateCcw, ScrollText, Undo2 } from "lucide";
+import { BotMessageSquare, FastForward, Layers, RotateCcw, ScrollText, Undo2 } from "lucide";
 import { Board } from "../render/board";
 import { GameSocket } from "../net/game-socket";
 import { imageUrl } from "../net/api";
@@ -8,7 +8,8 @@ import type { ActionOption, AttackChoice, BlockChoice, CardView, GameView, LogEn
 import { h } from "./dom";
 import { icon } from "./icons";
 import { showOpeningRoll, showRolls } from "./dice";
-import { createPassing } from "./passing";
+import { createPassing, hasStop, STOP_PHASES } from "./passing";
+import { stepIndex, turnsUntil } from "./turns";
 import { cuesFor, play, soundSettings } from "./sound";
 import { tablePrefs, tableSettings, type TablePrefs } from "./settings";
 import { api } from "../net/api";
@@ -19,25 +20,16 @@ const STEP_ONLY = /^(untap|upkeep|draw|first main|second main|beginning of comba
 /** Card actions that put a card into play; a drop onto the battlefield means one of these. */
 const PLAY_KINDS = new Set(["PlayLand", "CastSpell"]);
 
-const PHASES: [string, RegExp][] = [
-  ["Begin", /untap|upkeep|draw/i],
-  ["Main 1", /pre ?combat main|^main ?1?$/i],
-  ["Combat", /combat|attack|block|damage/i],
-  ["Main 2", /post ?combat main|main ?2/i],
-  ["End", /end|cleanup/i],
-];
-
-function phaseIndex(phase: string): number {
-  // Main phases contain "combat" in their names, so test them first.
-  if (/post ?combat main/i.test(phase)) return 3;
-  if (/pre ?combat main/i.test(phase)) return 1;
-  return PHASES.findIndex(([, re]) => re.test(phase));
-}
+/** Tracker labels short enough for nine boxes in the side panel; the full name is the box's tooltip. */
+const STEP_SHORT: Record<string, string> = {
+  Upkeep: "Upk", Draw: "Draw", PreCombatMain: "M1", BeginCombat: "Cmbt", DeclareAttackers: "Atk",
+  DeclareBlockers: "Blk", CombatDamage: "Dmg", PostCombatMain: "M2", End: "End",
+};
 
 export async function gameScreen(root: HTMLElement, gameId: string, seat: number | null): Promise<() => void> {
   const canvasHost = h("div", { class: "board" });
   const turn = h("div", { class: "turn" });
-  const phases = h("div", { class: "phases", "aria-label": "Turn phases" }, ...PHASES.map(([name]) => h("div", {}, name)));
+  const phases = h("div", { class: "phases", "aria-label": "Turn steps" }, ...STOP_PHASES.map(([phase]) => h("div", {}, STEP_SHORT[phase] ?? phase)));
   const hint = h("div", { class: "hint", "aria-live": "polite" });
   const stack = h("div", { class: "stack" });
   // Two feeds: a strict play log, and table talk (AI reasoning and in-character lines).
@@ -69,7 +61,18 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   const menu = h("div", { class: "menu hidden", role: "menu" });
   const zoom = h("div", { class: "zoom hidden" });
   const passing = createPassing((req) => socket.passing(req), () => [...soundSettings(), ...tableSettings(applyPrefs)]);
-  const undoBtn = h("button", { class: "ghost hidden", title: "Take back your last action (Z)", onclick: () => socket.undo() }, icon(Undo2), "Undo");
+  const undoBtn = h("button", { class: "ghost hidden", title: "Take back your last action (Z)", onclick: () => socket.undo() }, icon(Undo2), "Undo", h("kbd", {}, "Z"));
+  // Fast-forward: no pause between AI moves, until turned off.
+  let turbo = localStorage.getItem("turbo") === "1";
+  const fastBtn = h("button", { class: `ghost fast${turbo ? " on" : ""}`, "aria-pressed": String(turbo), title: "Fast-forward: AI players move without pausing",
+    onclick: () => setTurbo(!turbo) }, icon(FastForward), "Fast");
+  function setTurbo(on: boolean): void {
+    turbo = on;
+    localStorage.setItem("turbo", on ? "1" : "0");
+    fastBtn.classList.toggle("on", on);
+    fastBtn.setAttribute("aria-pressed", String(on));
+    socket.pace(on ? 0 : tablePrefs().aiPace);
+  }
   root.replaceChildren(
     h("div", { class: "game" },
       canvasHost,
@@ -79,7 +82,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
         h("div", { class: "side-section log-wrap" },
           h("div", { class: "feed-tabs", role: "tablist", "aria-label": "Game feeds" }, tabs.play, tabs.talk),
           log, talk)),
-      h("div", { class: "actions" }, undoBtn, options, passing.banner, passing.buttons, passBtn, passing.gear),
+      h("div", { class: "actions" }, undoBtn, options, passing.banner, passing.buttons, passBtn, fastBtn, passing.gear),
       menu, zoom),
   );
 
@@ -116,7 +119,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   });
   function applyPrefs(p: TablePrefs): void {
     board.setPrefs(p);
-    socket.pace(p.aiPace);
+    socket.pace(turbo ? 0 : p.aiPace);
   }
   applyPrefs(tablePrefs());
   const logSeqs = new Set<number>();
@@ -138,12 +141,15 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   let pendingBlocker: number | null = null;
 
   let lastError: string | null = null;
+  /** Resolves once the opening roll overlay is gone, so the mulligan view opens on top of a clear table. */
+  let rolled: Promise<void> = Promise.resolve();
   function onMessage(m: ServerMessage): void {
     if (m.type === "error") {
       // The server resends state right after an error; keep the message for that render.
       // A dropped connection is over once state arrives again, so that one is not kept.
-      lastError = m.message.startsWith("Disconnected") ? null : m.message;
-      hint.textContent = m.message;
+      const msg = m.message.startsWith("stale action") ? "The game moved on before that landed. Choose again" : m.message;
+      lastError = m.message.startsWith("Disconnected") ? null : msg;
+      hint.textContent = msg;
       hint.className = "hint";
       return;
     }
@@ -175,7 +181,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     const rolledKey = `d20-shown:${gameId}`;
     if (m.view.turn <= 1 && !sessionStorage.getItem(rolledKey)) {
       sessionStorage.setItem(rolledKey, "1");
-      void showOpeningRoll(root, m.opening, new Map(m.view.players.map((p) => [p.seat, p.name])));
+      rolled = showOpeningRoll(root, m.opening, new Map(m.view.players.map((p) => [p.seat, p.name])));
     }
     renderBoard();
     renderTurn(m.view, m.actions);
@@ -185,16 +191,33 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     renderStack(m.view);
     renderActions(m.actions);
     appendLog(m.log);
+    if (prev) recapTurn(prev, m.view);
     undoBtn.classList.toggle("hidden", !m.view.canUndo);
     if (m.view.over) showGameOver();
+    else if (m.view.players.find((p) => p.seat === seat)?.lost) showEliminated();
   }
 
-  let overShown = false;
-  /** Rematch (same decks, seats and AI) or a new game, once the game ends. */
-  function showGameOver(): void {
-    if (overShown) return;
-    overShown = true;
-    const btn = h("button", { class: "primary" }, icon(RotateCcw), "Rematch");
+  /** Your life and permanents when your turn ended, for the "since your last turn" recap. */
+  let since: { life: number; perms: Map<number, string> } | null = null;
+  function recapTurn(prev: GameView, v: GameView): void {
+    const me = v.players.find((p) => p.seat === seat);
+    if (!me || me.lost) return;
+    const perms = () => new Map(v.cards.filter((c) => c.zone === "battlefield" && c.controller === seat).map((c) => [c.id, c.name]));
+    if (prev.activePlayer === seat && v.activePlayer !== seat) since = { life: me.life, perms: perms() };
+    else if (prev.activePlayer !== seat && v.activePlayer === seat && since) {
+      const now = perms();
+      const lost = [...since.perms].filter(([id]) => !now.has(id)).map(([, name]) => name);
+      const parts = [
+        ...(me.life !== since.life ? [`life ${since.life} to ${me.life}`] : []),
+        ...(lost.length ? [`lost ${lost.join(", ")}`] : []),
+      ];
+      since = null;
+      if (parts.length) playBody.prepend(h("div", { class: "entry system mine recap" }, `Since your last turn: ${parts.join("; ")}.`));
+    }
+  }
+
+  function rematchButton(): HTMLElement {
+    const btn = h("button", { class: "primary" }, icon(RotateCcw), "Rematch") as HTMLButtonElement;
     btn.addEventListener("click", async () => {
       btn.disabled = true;
       try {
@@ -205,7 +228,31 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
         btn.disabled = false;
       }
     });
-    options.replaceChildren(btn, h("a", { class: "btn ghost", href: "#new" }, "New game"));
+    return btn;
+  }
+
+  let outShown = false;
+  /** You lost while the game goes on: say what hit you, then watch fast, rematch or leave. */
+  function showEliminated(): void {
+    if (outShown) return;
+    outShown = true;
+    const hits = recent.filter((t) => /\bYou\b|\byour\b/.test(t)).slice(-6);
+    const last = [...recent].reverse().find((t) => /\bto You\b|^You lose/.test(t) && !/^You lose the game/.test(t));
+    const close = openPanel("You are out of the game", h("div", { class: "picker" },
+      h("p", {}, last ? `Last hit: ${last}.` : "You were eliminated."),
+      hits.length ? h("ul", { class: "recap-list" }, ...hits.map((t) => h("li", {}, t))) : null,
+      h("div", { class: "picker-foot" },
+        h("button", { onclick: () => { setTurbo(true); close(); } }, icon(FastForward), "Watch the rest, fast"),
+        rematchButton(),
+        h("a", { class: "btn ghost", href: "#new" }, "Leave"))));
+  }
+
+  let overShown = false;
+  /** Rematch (same decks, seats and AI) or a new game, once the game ends. */
+  function showGameOver(): void {
+    if (overShown) return;
+    overShown = true;
+    options.replaceChildren(rematchButton(), h("a", { class: "btn ghost", href: "#new" }, "New game"));
   }
 
   /** Card choices (discard, choose N): one picker instead of a button per combination. */
@@ -270,9 +317,17 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   function renderTurn(v: GameView, actions: ActionOption[]): void {
     hint.classList.toggle("has-card", !!hintCard());
     const whose = v.activePlayer === seat ? "Your turn" : `${nameOf(v, v.activePlayer)}'s turn`;
-    turn.replaceChildren(h("b", {}, `Turn ${v.turn}`), h("span", {}, v.dayNight ? `${whose} · ${v.dayNight === "day" ? "Day" : "Night"}` : whose));
-    const idx = phaseIndex(v.phase);
-    Array.from(phases.children).forEach((el, i) => el.classList.toggle("on", i === idx));
+    const wait = seat === null ? null : turnsUntil(v.players, v.activePlayer, seat);
+    const until = wait === null ? "" : wait === 1 ? " · you're next" : ` · yours in ${wait}`;
+    turn.replaceChildren(h("b", {}, `Turn ${v.turn}`), h("span", {}, `${whose}${until}${v.dayNight ? ` · ${v.dayNight === "day" ? "Day" : "Night"}` : ""}`));
+    const idx = stepIndex(v.phase);
+    const mine = v.activePlayer === seat;
+    Array.from(phases.children).forEach((el, i) => {
+      const stop = !!v.passing && hasStop(v.passing.stops, STOP_PHASES[i]![0], mine);
+      el.classList.toggle("on", i === idx);
+      el.classList.toggle("stop", stop);
+      (el as HTMLElement).title = `${STOP_PHASES[i]![1]}${stop ? ": you stop here" : ""}`;
+    });
     if (v.over) {
       hint.className = "hint over";
       hint.textContent = v.winner === null ? "Game over: draw." : `Game over. ${nameOf(v, v.winner)} wins.`;
@@ -298,11 +353,14 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     if (!v.stack.length) return void stack.replaceChildren(h("div", { class: "muted", style: "font-size:13px" }, "Empty"));
     stack.replaceChildren(...[...v.stack].reverse().map((s) => {
       const src = v.cards.find((c) => c.id === s.sourceId);
-      return h("div", { class: "item", ...previewOn(src) },
+      const targets = (s.targets ?? []).map((t) => ("seat" in t ? nameOf(v, t.seat) : v.cards.find((c) => c.id === t.card)?.name ?? "a card"));
+      return h("div", { class: "item", title: s.text ?? s.label, ...previewOn(src) },
         src?.scryfallId ? h("img", { src: imageUrl(src.scryfallId, "small"), alt: "" }) : null,
         h("div", {},
           h("div", { class: "who", style: `color:var(--seat-${s.controller})` }, nameOf(v, s.controller)),
-          h("div", {}, s.label)));
+          h("div", {}, s.label),
+          s.text && !s.label.includes(s.text) ? h("div", { class: "full" }, s.text) : null,
+          targets.length ? h("div", { class: "targets" }, `Targets: ${targets.join(", ")}`) : null));
     }));
   }
 
@@ -358,7 +416,14 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     const summary = pendingBlocker !== null
       ? `${name(pendingBlocker)} blocks... click an attacker`
       : blocks.size ? [...blocks].map(([bl, at]) => `${name(bl)} blocks ${name(at)}`).join(", ") : "Click your creatures to block";
+    const me = view?.players.find((p) => p.seat === seat);
+    const blocked = new Set(blocks.values());
+    const incoming = (view?.cards ?? [])
+      .filter((c) => c.attackTarget && "seat" in c.attackTarget && c.attackTarget.seat === seat && !blocked.has(c.id))
+      .reduce((n, c) => n + Math.max(0, c.power ?? 0), 0);
     return [
+      incoming && me ? h("span", { class: `incoming${incoming >= me.life ? " lethal" : ""}`, title: "Unblocked combat damage coming at you, before any tricks" },
+        `Incoming ${incoming}, you have ${me.life}`) : null,
       blocks.size || pendingBlocker !== null
         ? h("button", { class: "ghost", onclick: () => { blocks.clear(); pendingBlocker = null; renderBoard(); renderActions(lastActions); } }, "Clear")
         : null,
@@ -410,8 +475,10 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       options.replaceChildren(...(attack ? attackControls(none) : blockControls(none)),
         ...others.map((a) => h("button", { class: a.id === "ai" ? "ghost" : "", onclick: () => socket.act(a.id) }, a.label)));
       passBtn.classList.add("hidden");
+      numberKeys();
       return;
     }
+    maybeMulligan(actions);
     // Card actions live on the board (click or drag the glowing card); the bar holds the rest.
     const cardPlays = actions.filter((a) => a.cardId !== undefined).length;
     passAction = actions.find((a) => a.kind === "PassPriority");
@@ -424,19 +491,27 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       closePick = null;
       if (choices.length) openPicker(choices);
     }
-    const rest = actions.filter((a) => a.cardId === undefined && a !== passAction && !choices.includes(a));
-    if (choices.length) {
-      const reopen: ActionOption = { id: "pick", kind: "Pick", label: "Choose cards..." };
-      rest.unshift(reopen);
+    // Long named choices (creature types, card names) get a search box instead of hundreds of buttons.
+    const named = actions.filter((a) => a.kind === "ChooseOption");
+    const longList = named.length > 12 ? named : [];
+    const nkey = longList.map((a) => a.id).join();
+    if (nkey !== nameKey) {
+      nameKey = nkey;
+      if (longList.length) openNamePicker(longList);
     }
+    const rest = actions.filter((a) => a.cardId === undefined && a !== passAction && !choices.includes(a) && !longList.includes(a));
+    if (choices.length) rest.unshift({ id: "pick", kind: "Pick", label: "Choose cards..." });
+    if (longList.length) rest.unshift({ id: "name", kind: "Pick", label: "Search choices..." });
+    const run = (a: ActionOption) => (a.id === "pick" ? openPicker(choices) : a.id === "name" ? openNamePicker(longList) : socket.act(a.id));
     // With no pass available the first real choice is the expected one; give it the primary style.
     // Never make a backing-out choice (cancel) the highlighted one that Space triggers.
     const lead = passAction ? undefined : rest.find((a) => a.id !== "ai" && a.kind !== "CancelCast");
     const space = passAction ?? lead;
-    spaceAction = space && (() => (space.id === "pick" ? openPicker(choices) : socket.act(space.id)));
+    spaceAction = space && (() => run(space));
     options.replaceChildren(...rest.map((a) =>
-      h("button", { class: a.id === "ai" ? "ghost" : a === lead ? "primary" : "", onclick: () => (a.id === "pick" ? openPicker(choices) : socket.act(a.id)) },
+      h("button", { class: a.id === "ai" ? "ghost" : a === lead ? "primary" : "", onclick: () => run(a) },
         a.label, a === lead ? h("kbd", {}, "Space") : null)));
+    numberKeys();
     passBtn.classList.toggle("hidden", !passAction);
     if (passAction) {
       const label = view?.stack.length ? "Resolve" : cardPlays ? "Pass" : "Next";
@@ -447,8 +522,76 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   }
   passBtn.addEventListener("click", () => passAction && socket.act(passAction.id));
 
+  /** Show which number key presses each action-bar button (the 1-9 hotkeys). */
+  function numberKeys(): void {
+    options.querySelectorAll<HTMLButtonElement>("button:not(.ghost)").forEach((b, i) => {
+      if (i < 9) b.prepend(h("kbd", { class: "num" }, String(i + 1)));
+    });
+  }
+
+  let nameKey = "";
+  /** Search over a long list of named choices; types your own cards have come first. */
+  function openNamePicker(choices: ActionOption[]): void {
+    const value = (a: ActionOption) => a.label.replace(/^Choose: /, "");
+    const counts = new Map<string, number>();
+    for (const c of view?.cards ?? []) if (c.owner === seat) for (const t of c.subtypes ?? []) counts.set(t, (counts.get(t) ?? 0) + 1);
+    const suggested = choices.filter((a) => counts.has(value(a))).sort((a, b) => counts.get(value(b))! - counts.get(value(a))!);
+    const input = h("input", { type: "search", placeholder: "Type to search", "aria-label": "Search choices" }) as HTMLInputElement;
+    const note = h("div", { class: "muted" });
+    const list = h("div", { class: "name-list" });
+    const pick = (a: ActionOption) => { close(); socket.act(a.id); };
+    const refresh = () => {
+      const q = input.value.trim().toLowerCase();
+      const shown = q ? choices.filter((a) => value(a).toLowerCase().includes(q)).slice(0, 60) : suggested.slice(0, 12);
+      note.textContent = q ? (shown.length ? "" : "No match.") : suggested.length ? "From your cards:" : `${choices.length} choices. Type to search.`;
+      list.replaceChildren(...shown.map((a) => h("button", { onclick: () => pick(a) }, value(a))));
+    };
+    input.addEventListener("input", refresh);
+    input.addEventListener("keydown", (e) => e.key === "Enter" && list.querySelector("button")?.click());
+    const close = openPanel(view?.waiting.prompt ?? "Choose one", h("div", { class: "picker" }, input, note, list));
+    refresh();
+    input.focus();
+  }
+
+  let mullKey = "";
+  let closeMull: (() => void) | null = null;
+  /** The mulligan decision shows your opening hand large, with the choices under it. */
+  function maybeMulligan(actions: ActionOption[]): void {
+    const mull = view?.waiting.kind === "MulliganDecision" ? actions.filter((a) => a.kind === "MulliganDecision") : [];
+    const key = mull.map((a) => a.id).join();
+    if (key === mullKey) return;
+    mullKey = key;
+    closeMull?.();
+    closeMull = null;
+    if (!mull.length) return;
+    const hand = (view?.cards ?? []).filter((c) => c.zone === "hand" && c.owner === seat);
+    void rolled.then(() => {
+      if (mullKey !== key) return;
+      closeMull = openPanel(`Your opening hand (${hand.length})`, h("div", { class: "picker" },
+        h("div", { class: "pile-grid hand-grid" }, ...hand.map(cardTile)),
+        h("div", { class: "picker-foot" }, ...mull.map((a, i) =>
+          h("button", { class: i === 0 ? "primary" : "", onclick: () => { closeMull?.(); socket.act(a.id); } }, a.label)))));
+    });
+  }
+
   let lastTurnHead = "";
   let talkTurnHead = "";
+  // Newest first, and each turn's header sits on top of that turn's own lines.
+  let playBody: HTMLElement = log;
+  let talkBody: HTMLElement = talk;
+  /** The latest play-log lines, oldest first, for the elimination recap. */
+  const recent: string[] = [];
+  function turnGroup(feed: HTMLElement, head: string, seatCls: string): HTMLElement {
+    const body = h("div", { class: "turn-body" });
+    feed.prepend(h("div", { class: "turn-group" }, h("div", { class: `entry turn-head${seatCls}` }, head), body));
+    return body;
+  }
+  /** A line about you or one of your cards. */
+  function aboutMe(e: LogEntry, text: string): boolean {
+    if (seat === null) return false;
+    if (e.seat === seat || /\bYou\b/.test(text)) return true;
+    return (view?.cards ?? []).some((c) => c.owner === seat && c.name.length > 2 && text.includes(c.name));
+  }
   function appendLog(entries: LogEntry[]): void {
     for (const e of entries) {
       if (logSeqs.has(e.seq)) continue;
@@ -457,15 +600,22 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       const turnHeader = /^Turn \d+/.test(e.text);
       const text = turnHeader ? e.text.replace(/\s+\u2014\s+/, " \u00b7 ") : e.text;
       const seatCls = e.seat !== null ? ` s${e.seat}` : "";
-      if (turnHeader) lastTurnHead = text;
+      if (turnHeader) {
+        lastTurnHead = text;
+        playBody = turnGroup(log, text, seatCls);
+        continue;
+      }
       if (e.source === "llm" || (e.source === "system" && /^LLM /.test(text))) {
         addTalk(e, text, seatCls);
         continue;
       }
-      log.prepend(h("div", { class: `entry ${e.source}${turnHeader ? " turn-head" : ""}${seatCls}` }, text));
+      playBody.prepend(h("div", { class: `entry ${e.source}${seatCls}${aboutMe(e, text) ? " mine" : ""}` }, text));
+      recent.push(text);
+      if (recent.length > 80) recent.shift();
       bump("play");
     }
-    for (const f of [log, talk]) while (f.childElementCount > 300) f.lastElementChild?.remove();
+    // Trim whole turns from the bottom (oldest).
+    for (const f of [log, talk]) while (f.childElementCount > 40) f.lastElementChild?.remove();
   }
 
   /** Table talk: quoted lines are speech, everything else is the AI's reasoning. */
@@ -477,12 +627,12 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     talk.querySelector(".empty")?.remove();
     if (lastTurnHead && lastTurnHead !== talkTurnHead) {
       talkTurnHead = lastTurnHead;
-      talk.prepend(h("div", { class: "entry turn-head" }, lastTurnHead));
+      talkBody = turnGroup(talk, lastTurnHead, "");
     }
     const who = e.seat !== null && view ? nameOf(view, e.seat) : "Table";
     const kind = notice ? "notice" : speech ? "say" : "thought";
     const verb = notice ? "advisor" : speech ? "says" : "thinks";
-    talk.prepend(h("div", { class: `entry ${kind}${seatCls}` },
+    talkBody.prepend(h("div", { class: `entry ${kind}${seatCls}` },
       h("span", { class: "who", style: e.seat !== null ? `color:var(--seat-${e.seat % 4})` : "" }, `${who} ${verb}`),
       h("span", {}, text.trim())));
     bump("talk");
@@ -500,14 +650,17 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   function showPile(seat: number, zone: "graveyard" | "exile", cards: CardView[]): void {
     const who = view ? nameOf(view, seat) : "?";
     const title = `${who === "You" ? "Your" : `${who}'s`} ${zone} (${cards.length})`;
-    const grid = h("div", { class: "pile-grid" }, ...[...cards].reverse().map((c) => {
-      const tile = h("button", { class: "pile-card", title: c.name },
-        c.scryfallId && !c.faceDown ? h("img", { src: imageUrl(c.scryfallId, "small"), alt: c.name, loading: "lazy" }) : h("span", {}, c.faceDown ? "Face-down card" : c.name));
-      tile.addEventListener("mouseenter", (e) => showZoom(c, e.clientX, e.clientY));
-      tile.addEventListener("mouseleave", () => zoom.classList.add("hidden"));
-      return tile;
-    }));
+    const grid = h("div", { class: "pile-grid" }, ...[...cards].reverse().map(cardTile));
     openPanel(title, cards.length ? grid : h("p", { class: "muted" }, "Empty."));
+  }
+
+  /** A card image tile that zooms on hover. */
+  function cardTile(c: CardView): HTMLElement {
+    const tile = h("button", { class: "pile-card", title: c.name },
+      c.scryfallId && !c.faceDown ? h("img", { src: imageUrl(c.scryfallId, "small"), alt: c.name, loading: "lazy" }) : h("span", {}, c.faceDown ? "Face-down card" : c.name));
+    tile.addEventListener("mouseenter", (e) => showZoom(c, e.clientX, e.clientY));
+    tile.addEventListener("mouseleave", () => zoom.classList.add("hidden"));
+    return tile;
   }
 
   /** A modal panel over the board; Esc, Close or a click outside closes it. */
@@ -610,6 +763,8 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   }
 
   const onKey = (e: KeyboardEvent) => {
+    // The opening roll overlay takes the key (to skip it); it must not also keep or mulligan a hand.
+    if (root.querySelector(".dice-overlay:not(.leaving)")) return void e.preventDefault();
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
     if (menu.classList.contains("hidden") && !e.repeat && passing.key(e)) return void e.preventDefault();
     if (e.repeat || e.altKey) return;
@@ -647,6 +802,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
 
   return () => {
     window.removeEventListener("keydown", onKey);
+    passing.dispose();
     board.destroy();
     socket.close();
     app.destroy(true, { children: true });

@@ -9,7 +9,10 @@ export interface Trigger {
 /** What an ability does, from the engine's description: no rule citations, no "When ~ enters, you may" lead-in. */
 export function effectText(description: string | undefined, sourceName = "it", max = 50): string {
   let d = String(description ?? "").replace(/^(CR [\w.]+(\s*\+\s*)?)+:\s*/, "").replace(/\s+/g, " ").trim();
-  d = d.replace(/^(when|whenever|at)\b[^,]*,\s*/i, "").replace(/^you may /i, "").replace(/~/g, sourceName);
+  d = d.replace(/^(when|whenever|at)\b[^,]*,\s*/i, "").replace(/^you may /i, "");
+  // Inside quotes, ~ is the object that gets the ability (a token, an enchanted creature), not the source.
+  const self = /\btoken\b/i.test(d) ? "this token" : "this permanent";
+  d = d.replace(/"[^"]*"/g, (q) => q.replace(/~/g, self)).replace(/~/g, sourceName);
   return d.length > max ? `${d.slice(0, max - 3)}...` : d;
 }
 

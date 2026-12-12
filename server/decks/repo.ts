@@ -52,12 +52,8 @@ export function saveDeck(db: DatabaseSync, name: string, rows: DeckRow[], notes:
   }
 }
 
-export function listDecks(db: DatabaseSync): DeckSummary[] {
-  return summaries(db);
-}
-
 /** Deck summaries, all of them or just one deck. */
-function summaries(db: DatabaseSync, id?: number): DeckSummary[] {
+export function listDecks(db: DatabaseSync, id?: number): DeckSummary[] {
   const one = id === undefined ? "" : "WHERE d.id = ?";
   const args = id === undefined ? [] : [id];
   const rows = db.prepare(
@@ -94,7 +90,7 @@ function summaries(db: DatabaseSync, id?: number): DeckSummary[] {
 }
 
 export function getDeck(db: DatabaseSync, id: number): Deck | undefined {
-  const [summary] = summaries(db, id);
+  const [summary] = listDecks(db, id);
   if (!summary) return undefined;
   const cards = (db.prepare(
     // A stored printing missing from the card data (oracle_cards keeps one per card) reads as null,

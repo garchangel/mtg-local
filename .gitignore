@@ -2,6 +2,7 @@
 /node_modules/
 /dist/
 /dist-engine/
+/.live/
 
 # Local data: card database, Scryfall bulk files, cached images (recreated by npm run setup)
 /data/*

@@ -106,6 +106,8 @@ export class Board {
   private drag: DragState | null = null;
   private hoverTimer: ReturnType<typeof setTimeout> | undefined;
   private hovered: number | null = null;
+  /** Land piles per seat; lands sit in a tight fan at the start of the back row. */
+  private landPiles = new Map<number, number>();
   private handTop = Infinity;
   private time = 0;
   private onResize = () => this.view && this.render(this.view, this.actions);
@@ -335,7 +337,7 @@ export class Board {
     const groups = new Map<string, CardView[]>();
     for (const c of view.cards) {
       // Creatures (creature lands too) in front; lands and other permanents behind.
-      const row = c.zone === "battlefield" ? (c.types.includes("Creature") ? "creature" : "back") : "";
+      const row = c.zone === "battlefield" ? (c.types.includes("Creature") ? "creature" : c.types.includes("Land") ? "land" : "back") : "";
       // Graveyard and exile piles belong to the card's owner, whoever controlled it last.
       const seat = c.zone === "graveyard" || c.zone === "exile" ? c.owner : c.controller;
       const key = `${seat}:${c.zone}:${row}`;
@@ -346,6 +348,11 @@ export class Board {
       if (/:(graveyard|exile):/.test(key) && cards.length > PILE_SHOWN) groups.set(key, cards.slice(-PILE_SHOWN));
     }
 
+    this.landPiles.clear();
+    for (const [key, cards] of groups) {
+      const [seatStr, zone, row] = key.split(":");
+      if (zone === "battlefield" && row === "land") this.landPiles.set(Number(seatStr), pileUp(cards, playable).length);
+    }
     for (let [key, cards] of groups) {
       const [seatStr, zone, row] = key.split(":") as [string, string, string];
       const seat = Number(seatStr);
@@ -472,15 +479,28 @@ export class Board {
       default: {
         const right = r.x + r.w - cw * 1.3 - 30; // leave room for the command zone and piles
         const lift = hovered ? { scale: sc * 1.1, z: 2500 } : { scale: sc, z: i };
+        const left = r.x + (region.mine ? 20 : 12);
+        // Lands fan tightly from the left (a third of a card apart); other permanents spread after them.
+        const lands = this.landPiles.get(this.seatOf(region)) ?? 0;
+        const landStep = lands > 1 ? Math.min(cw * 0.34, ((right - left) * 0.4 - cw) / (lands - 1)) : 0;
+        // A tapped land lies sideways, card-height wide; leave room so the first one stays on the table.
+        const landEnd = lands ? left + ch + landStep * (lands - 1) + 14 : left;
+        const x = row === "land" ? left + ch / 2 + landStep * i : this.spread(row === "back" ? landEnd : left, right, cw, i, count);
+        const backRow = row === "back" || row === "land";
         if (region.mine) {
-          const y = row === "back" ? r.y + 30 + ch * 1.5 : r.y + 18 + ch / 2;
-          return { x: this.spread(r.x + 20, right, cw, i, count), y, rotation: 0, ...lift };
+          const y = backRow ? r.y + 30 + ch * 1.5 : r.y + 18 + ch / 2;
+          return { x, y, rotation: 0, ...lift };
         }
         const top = r.y + PLATE_H + 22;
-        const y = row === "back" ? top + ch / 2 : top + ch * 1.5 + 8;
-        return { x: this.spread(r.x + 12, right, cw, i, count), y, rotation: 0, ...lift };
+        const y = backRow ? top + ch / 2 : top + ch * 1.5 + 8;
+        return { x, y, rotation: 0, ...lift };
       }
     }
+  }
+
+  private seatOf(region: Region): number {
+    for (const [seat, r] of this.regions) if (r === region) return seat;
+    return -1;
   }
 
   /** Graveyard and exile sit side by side under the command zone. */
@@ -649,7 +669,8 @@ export class Board {
     name.position.set(PLATE_H + 4, 9);
     c.addChild(name);
     const cmd = Math.max(0, ...Object.values(p.commanderDamage));
-    const extras = [p.poison ? `Poison ${p.poison}` : "", cmd ? `Cmdr ${cmd}` : ""].filter(Boolean).join("  ");
+    // CR 903.10a: 21 combat damage from one commander loses the game.
+    const extras = [p.poison ? `Poison ${p.poison}/10` : "", cmd ? `Cmdr ${cmd}/21` : ""].filter(Boolean).join("  ");
     // Narrow plates break the stats over two lines instead of running past the edge.
     const compact = region.plateW < 200;
     const piles = `GY ${p.graveyardCount}${p.exileCount ? `  Ex ${p.exileCount}` : ""}`;
@@ -678,8 +699,29 @@ export class Board {
       tagBox.position.set(region.plateW - tag.width - 22, -8);
       c.addChild(tagBox);
     }
+    // Hover explains the short labels, with commander damage per commander.
+    const detail = plateDetail(view, p);
+    c.eventMode = "static";
+    c.on("pointerover", (ev) => this.handlers.effect(detail, ev.global.x, ev.global.y));
+    c.on("pointermove", (ev) => this.handlers.effect(detail, ev.global.x, ev.global.y));
+    c.on("pointerout", () => this.handlers.effect(null, 0, 0));
     return c;
   }
+}
+
+/** Nameplate hover text: what Hand, Lib, GY, Ex and Cmdr mean for this player, commander damage by source. */
+export function plateDetail(view: GameView, p: PlayerView): PlayerEffect {
+  const name = (id: string) => view.cards.find((c) => c.id === Number(id))?.name ?? "a commander";
+  const owner = (id: string) => view.players.find((x) => x.seat === view.cards.find((c) => c.id === Number(id))?.owner)?.name;
+  const cmd = Object.entries(p.commanderDamage).filter(([, n]) => n > 0)
+    .map(([id, n]) => `Commander damage: ${n} of 21 from ${name(id)}${owner(id) ? ` (${owner(id)})` : ""}.`);
+  const lines = [
+    `Life ${p.life}. Hand ${p.handCount} cards, library (Lib) ${p.libraryCount}, graveyard (GY) ${p.graveyardCount}, exile (Ex) ${p.exileCount}.`,
+    ...(p.poison ? [`Poison counters: ${p.poison} of 10.`] : []),
+    ...(cmd.length ? cmd : ["No commander damage taken. 21 combat damage from one commander knocks a player out."]),
+    "TAX on a commander: extra mana its next cast from the command zone costs, 2 more per earlier cast.",
+  ];
+  return { kind: "counter", label: p.lost ? `${p.name} (out)` : p.name, detail: lines.join(" ") };
 }
 
 /** Attack arrows (to the attacked player or permanent), block lines, and stack targets (top item brightest). */

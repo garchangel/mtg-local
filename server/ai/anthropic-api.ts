@@ -1,7 +1,9 @@
-// Advisor backend using the Anthropic API. Credentials come from the
-// environment (ANTHROPIC_API_KEY or an `ant auth login` profile); billed to the
-// Console account, not a claude.ai subscription.
+// Advisor backend using the Anthropic Messages API, directly or through Amazon Bedrock.
+// Anthropic: ANTHROPIC_API_KEY or an `ant auth login` profile; billed to the Console account,
+// not a claude.ai subscription. Bedrock: a Bedrock API key in AWS_BEARER_TOKEN_BEDROCK, or AWS
+// credentials (env vars or AWS_PROFILE), plus AWS_REGION; billed to the AWS account.
 import Anthropic from "@anthropic-ai/sdk";
+import { AnthropicBedrockMantle } from "@anthropic-ai/bedrock-sdk";
 import {
   decisionSchema,
   isValidDecision,
@@ -11,10 +13,10 @@ import {
 } from "./advisor.ts";
 import type { Prompts } from "./config.ts";
 
-export function createApiAdvisor(prompts: Prompts, model = "claude-haiku-5-5"): LlmAdvisor {
-  const client = new Anthropic();
+export function createApiAdvisor(prompts: Prompts, model = "claude-haiku-5-5", via: "anthropic" | "bedrock" = "anthropic"): LlmAdvisor {
+  const client = via === "bedrock" ? new AnthropicBedrockMantle() : new Anthropic();
   return {
-    name: `anthropic-api:${model}`,
+    name: `${via}:${model}`,
     async decide(req, signal): Promise<Decision> {
       const response = await client.messages.create(
         {

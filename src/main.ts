@@ -10,6 +10,8 @@ import { icon } from "./ui/icons";
 
 const main = h("main");
 let cleanup: (() => void) | null = null;
+/** Bumped on every route; a screen that finishes loading after the user left is closed at once. */
+let routeId = 0;
 
 const tabs = [
   { key: "decks", label: "Decks", icon: Layers },
@@ -26,6 +28,7 @@ function nav(active: string, inGame: boolean): HTMLElement {
 }
 
 async function route(): Promise<void> {
+  const my = ++routeId;
   cleanup?.();
   cleanup = null;
   const hash = location.hash.slice(1) || "decks";
@@ -34,7 +37,9 @@ async function route(): Promise<void> {
   main.replaceChildren();
   if (game) {
     const seat = game[2] === undefined || game[2] === "watch" ? null : Number(game[2]);
-    cleanup = await gameScreen(main, game[1]!, seat);
+    const close = await gameScreen(main, game[1]!, seat);
+    if (my === routeId) cleanup = close;
+    else close();
   } else if (hash === "precons") await preconsScreen(main);
   else if (hash === "new") {
     await newGameScreen(main, (id, seat) => (location.hash = `game/${id}/${seat ?? "watch"}`));

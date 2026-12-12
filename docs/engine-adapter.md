@@ -46,7 +46,8 @@ phase.rs WASM in a worker thread). Read them as the reference implementation.
 | `dispose()` | game over or abandoned | Free the engine. Idempotent. |
 
 Optional view fields for the board: `CardView.attackTarget`, `blocking` and `attachedTo`, and
-`StackItem.targets` (players or cards). Leaving them out only removes the arrows.
+`StackItem.targets` (players or cards). Leaving them out only removes the arrows. `StackItem.text` (full ability
+text) and `CardView.subtypes` (suggestions when a prompt asks to name a creature type) are optional too.
 
 `view.waiting.attack` and `view.waiting.block` are filled only for the seat being asked, and only
 when the viewer is that seat. Without them the client falls back to the engine's sample

@@ -1,17 +1,6 @@
 {
-  "defaultBrain": "haiku",
+  "defaultBrain": "qwen",
   "brains": {
-    "haiku": {
-      "label": "Haiku",
-      "description": "Engine + Haiku",
-      "backend": "cli",
-      "model": "haiku",
-      "showEngineChoice": true,
-      "timeoutMs": 15000,
-      "maxCallsPerGame": 120,
-      "askOn": ["cast", "attack", "block", "target"],
-      "prompts": { "system": "prompts/advisor-system.md", "user": "prompts/advisor-user.md" }
-    },
     "qwen": {
       "label": "Qwen",
       "description": "Qwen (local, independent)",
@@ -20,9 +9,21 @@
       "showEngineChoice": false,
       "timeoutMs": 30000,
       "maxCallsPerGame": 5000,
-      "askOn": ["cast", "attack", "block", "target"],
-      "options": { "temperature": 0.3, "num_ctx": 8192, "think": false },
-      "prompts": { "system": "prompts/advisor-system.md", "user": "prompts/advisor-user.md" }
+      "askOn": [
+        "cast",
+        "attack",
+        "block",
+        "target"
+      ],
+      "options": {
+        "temperature": 0.3,
+        "num_ctx": 8192,
+        "think": false
+      },
+      "prompts": {
+        "system": "prompts/advisor-system.md",
+        "user": "prompts/advisor-user.md"
+      }
     },
     "local": {
       "label": "Local",
@@ -31,9 +32,145 @@
       "showEngineChoice": false,
       "timeoutMs": 30000,
       "maxCallsPerGame": 5000,
-      "askOn": ["cast", "attack", "block", "target"],
-      "options": { "temperature": 0.3 },
-      "prompts": { "system": "prompts/advisor-system.md", "user": "prompts/advisor-user.md" }
+      "askOn": [
+        "cast",
+        "attack",
+        "block",
+        "target"
+      ],
+      "options": {
+        "temperature": 0.3
+      },
+      "prompts": {
+        "system": "prompts/advisor-system.md",
+        "user": "prompts/advisor-user.md"
+      },
+      "apiKeyEnv": "LOCAL_API_KEY"
+    },
+    "haiku": {
+      "label": "Haiku (Claude Code)",
+      "description": "Engine + Haiku through your Claude Code login",
+      "backend": "cli",
+      "model": "haiku",
+      "showEngineChoice": true,
+      "timeoutMs": 15000,
+      "maxCallsPerGame": 120,
+      "askOn": [
+        "cast",
+        "attack",
+        "block",
+        "target"
+      ],
+      "prompts": {
+        "system": "prompts/advisor-system.md",
+        "user": "prompts/advisor-user.md"
+      }
+    },
+    "anthropic": {
+      "label": "Claude (API)",
+      "description": "Engine + Claude Haiku, Anthropic API (ANTHROPIC_API_KEY)",
+      "backend": "api",
+      "model": "claude-haiku-5-5",
+      "showEngineChoice": true,
+      "timeoutMs": 15000,
+      "maxCallsPerGame": 120,
+      "askOn": [
+        "cast",
+        "attack",
+        "block",
+        "target"
+      ],
+      "prompts": {
+        "system": "prompts/advisor-system.md",
+        "user": "prompts/advisor-user.md"
+      }
+    },
+    "bedrock": {
+      "label": "Claude (Bedrock)",
+      "description": "Engine + Claude Haiku on Amazon Bedrock (AWS_BEARER_TOKEN_BEDROCK, AWS_REGION)",
+      "backend": "bedrock",
+      "model": "anthropic.claude-haiku-5-5",
+      "showEngineChoice": true,
+      "timeoutMs": 15000,
+      "maxCallsPerGame": 120,
+      "askOn": [
+        "cast",
+        "attack",
+        "block",
+        "target"
+      ],
+      "prompts": {
+        "system": "prompts/advisor-system.md",
+        "user": "prompts/advisor-user.md"
+      }
+    },
+    "openai": {
+      "label": "OpenAI",
+      "description": "Engine + OpenAI (OPENAI_API_KEY)",
+      "backend": "openai",
+      "baseUrl": "https://api.openai.com/v1",
+      "apiKeyEnv": "OPENAI_API_KEY",
+      "model": "gpt-6-luna",
+      "showEngineChoice": true,
+      "timeoutMs": 15000,
+      "maxCallsPerGame": 120,
+      "askOn": [
+        "cast",
+        "attack",
+        "block",
+        "target"
+      ],
+      "prompts": {
+        "system": "prompts/advisor-system.md",
+        "user": "prompts/advisor-user.md"
+      }
+    },
+    "google": {
+      "label": "Gemini",
+      "description": "Engine + Google Gemini (GEMINI_API_KEY)",
+      "backend": "openai",
+      "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "apiKeyEnv": "GEMINI_API_KEY",
+      "model": "gemini-3.8-flash",
+      "showEngineChoice": true,
+      "timeoutMs": 15000,
+      "maxCallsPerGame": 120,
+      "askOn": [
+        "cast",
+        "attack",
+        "block",
+        "target"
+      ],
+      "prompts": {
+        "system": "prompts/advisor-system.md",
+        "user": "prompts/advisor-user.md"
+      }
+    },
+    "openrouter": {
+      "label": "OpenRouter",
+      "description": "Engine + any OpenRouter model (OPENROUTER_API_KEY)",
+      "backend": "openai",
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "apiKeyEnv": "OPENROUTER_API_KEY",
+      "model": "openai/gpt-6-luna",
+      "options": {
+        "provider": {
+          "require_parameters": true
+        }
+      },
+      "showEngineChoice": true,
+      "timeoutMs": 15000,
+      "maxCallsPerGame": 120,
+      "askOn": [
+        "cast",
+        "attack",
+        "block",
+        "target"
+      ],
+      "prompts": {
+        "system": "prompts/advisor-system.md",
+        "user": "prompts/advisor-user.md"
+      }
     },
     "engine": {
       "label": "Engine",
@@ -42,10 +179,22 @@
     }
   },
   "styles": {
-    "aggressive": { "label": "Aggressive", "persona": "Aggressive: pressures the weakest opponent, attacks whenever it is favorable." },
-    "political": { "label": "Political", "persona": "Political: targets whoever is ahead, avoids becoming the archenemy, makes deals in table talk." },
-    "controlling": { "label": "Controlling", "persona": "Controlling: holds up interaction, removes the biggest threat, wins late." },
-    "combo": { "label": "Combo", "persona": "Combo-minded: protects its engine, races to assemble its win condition." }
+    "aggressive": {
+      "label": "Aggressive",
+      "persona": "Aggressive: pressures the weakest opponent, attacks whenever it is favorable."
+    },
+    "political": {
+      "label": "Political",
+      "persona": "Political: targets whoever is ahead, avoids becoming the archenemy, makes deals in table talk."
+    },
+    "controlling": {
+      "label": "Controlling",
+      "persona": "Controlling: holds up interaction, removes the biggest threat, wins late."
+    },
+    "combo": {
+      "label": "Combo",
+      "persona": "Combo-minded: protects its engine, races to assemble its win condition."
+    }
   },
   "tableTalk": {
     "enabled": true,
@@ -53,7 +202,14 @@
     "model": "qwen3.5:9b",
     "cooldownMs": 20000,
     "timeoutMs": 20000,
-    "options": { "temperature": 0.7, "num_ctx": 4096, "think": false },
-    "prompts": { "system": "prompts/talk-system.md", "user": "prompts/talk-user.md" }
+    "options": {
+      "temperature": 0.7,
+      "num_ctx": 4096,
+      "think": false
+    },
+    "prompts": {
+      "system": "prompts/talk-system.md",
+      "user": "prompts/talk-user.md"
+    }
   }
 }

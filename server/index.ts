@@ -179,10 +179,17 @@ function originAllowed(origin: string | undefined): boolean {
   return origin === undefined || ALLOWED_ORIGINS.has(origin);
 }
 
+/** Hosts of the allowed origins. Checking Host stops DNS rebinding: a same-origin GET carries no Origin. */
+const ALLOWED_HOSTS = new Set([...ALLOWED_ORIGINS].flatMap((o) => URL.canParse(o) ? [new URL(o).host] : []));
+
+function requestAllowed(req: IncomingMessage): boolean {
+  return ALLOWED_HOSTS.has(req.headers.host ?? "") && originAllowed(req.headers.origin);
+}
+
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
   try {
-    if (!originAllowed(req.headers.origin)) throw new HttpError(403, "origin not allowed");
+    if (!requestAllowed(req)) throw new HttpError(403, "origin not allowed");
     for (const [method, re, handler] of routes) {
       const m = url.pathname.match(re);
       if (m && req.method === method) return await handler(req, res, m);
@@ -196,7 +203,7 @@ const server = createServer(async (req, res) => {
   }
 });
 
-attachGameSockets(new WebSocketServer({ server, path: "/ws", verifyClient: ({ origin }: { origin?: string }) => originAllowed(origin) }));
+attachGameSockets(new WebSocketServer({ server, path: "/ws", verifyClient: ({ req }: { req: IncomingMessage }) => requestAllowed(req) }));
 
 // Bind to loopback only: this is a personal local server.
 server.listen(PORT, "127.0.0.1", () => {

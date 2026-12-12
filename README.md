@@ -29,10 +29,24 @@ Without the GitHub CLI, setup builds the engine from source instead. That needs
 forces it.
 
 Optional, for model-assisted opponents (setup works without them; the menu disables what's missing):
-- [Claude Code](https://claude.com/claude-code), signed in: the *Engine + Haiku* brain, using your Claude subscription.
-- [Ollama](https://ollama.com) with `ollama pull qwen3.5:9b`: the local *Qwen* brain and table talk. Free and offline.
+- [Ollama](https://ollama.com) with `ollama pull qwen3.5:9b`: the local *Qwen* brain (the default) and table talk.
+  Free and offline. Without it, seats fall back to another local brain, else engine only; never to a paid service.
 - Or any local server with the OpenAI chat API ([LM Studio](https://lmstudio.ai), llama.cpp `llama-server`): the *Local* brain,
   using whatever model the server has loaded. Set `OPENAI_BASE_URL` if it is not LM Studio's default port.
+- [Claude Code](https://claude.com/claude-code), signed in: the *Haiku (Claude Code)* brain, using your Claude subscription.
+- Hosted model APIs, each enabled by its key in the environment (you pay the provider per call; each game is
+  capped at 120 calls per brain):
+
+  | Brain | Provider | Set |
+  |---|---|---|
+  | Claude (API) | Anthropic | `ANTHROPIC_API_KEY` (or `ant auth login`) |
+  | Claude (Bedrock) | Amazon Bedrock | `AWS_BEARER_TOKEN_BEDROCK` (a Bedrock API key) or AWS credentials (`AWS_ACCESS_KEY_ID`..., `AWS_PROFILE`), and `AWS_REGION` |
+  | OpenAI | OpenAI | `OPENAI_API_KEY` |
+  | Gemini | Google AI Studio | `GEMINI_API_KEY` |
+  | OpenRouter | OpenRouter (any model it routes) | `OPENROUTER_API_KEY` |
+
+  Models: `claude-haiku-5-5`, `anthropic.claude-haiku-5-5` (request access in the Bedrock console),
+  `gpt-6-luna`, `gemini-3.8-flash` and `openai/gpt-6-luna`. Change one with `model` in `config/ai/brains.local.json`.
 
 ## Getting started
 
@@ -72,10 +86,11 @@ The new-game screen sets three things per AI seat:
 - **Brain**: who makes the contested decisions (casting, attacking, blocking, targeting).
   - *Engine only*: the phase.rs heuristic AI. Fastest, no model calls. A local model writes occasional
     table talk in the background if Ollama is running; the moves never wait for it.
-  - *Engine + Haiku*: Claude Haiku sees the engine's preferred move and may agree or override.
-  - *Qwen (local, independent)*: `qwen3.5:9b` through Ollama decides without seeing the engine's pick.
+  - *Qwen (local, independent)*, the default: `qwen3.5:9b` through Ollama decides without seeing the engine's pick.
     Free and offline, about 5 s per decision on an Apple M-series laptop.
   - *Local model server*: the same, through LM Studio, llama.cpp or another OpenAI-compatible server.
+  - *Haiku (Claude Code)*, *Claude (API)*, *Claude (Bedrock)*, *OpenAI*, *Gemini*, *OpenRouter*: a hosted model sees
+    the engine's preferred move and may agree or override.
 - **Style**: the persona the model plays to (aggressive, political, controlling, combo).
 - **Skill**: the engine AI level, from Very easy to cEDH.
 
@@ -87,7 +102,7 @@ asked and how often it overrode the engine.
 
 Everything about how AI seats think lives in `config/ai/` (see `config/ai/README.md`):
 
-- `brains.json`: each brain's backend (`cli`, `api`, `ollama`, `off`), model, timeout, call budget,
+- `brains.json`: each brain's backend (`cli`, `api`, `bedrock`, `ollama`, `openai`, `off`), model, timeout, call budget,
   sampling options, whether it sees the engine's pick, and which decision kinds it is asked about
   (`askOn`). Fewer kinds means faster games and fewer tokens.
 - `prompts/*.md`: the system and user prompt templates, with `{{placeholders}}`.
@@ -116,23 +131,29 @@ ollama pull qwen3.5:9b
 | `TABLE_TALK=off` | | no background table talk |
 | `OLLAMA_HOST` | `http://127.0.0.1:11434` | Ollama server |
 | `OPENAI_BASE_URL` | `http://127.0.0.1:1234/v1` | OpenAI-compatible local server (LM Studio; llama-server uses `:8080/v1`) |
-| `OPENAI_API_KEY` | | sent as a bearer token if set; local servers usually ignore it |
+| `LOCAL_API_KEY` | | bearer token for the local OpenAI-compatible server, if it needs one |
+| `ANTHROPIC_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK` + `AWS_REGION`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | | enable the hosted brains (see above); each key is sent only to its own provider |
 | `AI_CONFIG_DIR` | `config/ai` | alternative brains and prompts folder |
 | `AI_DIFFICULTY` | `Medium` | engine AI level when a seat has none |
 | `AI_STEP_MS` | `250` | pause between AI actions while someone is watching |
 | `GAME_IDLE_MS` | `600000` | how long an abandoned game is kept before its engine is freed |
-| `PORT` | `5174` | API port (Vite proxies `/api` and `/ws` to it) |
+| `PORT` | `5174` (`npm start`), `5176` (dev scripts) | API port (Vite proxies `/api` and `/ws` to it) |
 | `ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | browser origins allowed to call the API |
 
 Example: `LLM_BACKEND=off npm run dev:all`.
 
 ## Commands
 
+Live and dev run side by side. `npm start` serves a frozen copy of the app (in `.live/`) on :5174, so code
+edits, `npm install` and dev-server restarts never end a game you are playing there. Run `npm start` again
+(after stopping it) to pick up changes. The dev server uses :5176 and :5173 and restarts on every edit. Both
+share `data/` (decks, card database, image cache).
+
 | Command | What it does |
 |---|---|
 | `npm run setup` | first-time setup (see above) |
-| `npm start` | build the app and serve it with the API on http://127.0.0.1:5174 |
-| `npm run dev:all` | development: API server (restarts on edits) and Vite with hot reload on :5173 |
+| `npm start` | live server: copies the app to `.live/`, builds it and serves it on http://127.0.0.1:5174 |
+| `npm run dev:all` | development: API server on :5176 (restarts on edits) and Vite with hot reload on :5173 |
 | `npm run dev` / `npm run dev:server` | either one alone |
 | `npm run typecheck` | TypeScript checks for client and server |
 | `npm test` | unit tests; the engine integration test runs once the engine is built |

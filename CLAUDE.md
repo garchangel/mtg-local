@@ -19,8 +19,8 @@ Unofficial fan project; personal use. Card data/images from Scryfall.
 
 ## Commands (full list in README.md)
 - `npm run setup` first-time setup on a fresh clone (prereq check, packages, card data, prebuilt engine via gh, else source build)
-- `npm start` build client and serve app + API on 127.0.0.1:5174 (no watch)
-- `npm run dev:all` start API server (127.0.0.1:5174) and Vite (localhost:5173)
+- `npm start` live server: frozen copy in .live/, built and served on 127.0.0.1:5174; edits never touch it
+- `npm run dev:all` dev API server (127.0.0.1:5176, restarts on edits) and Vite (localhost:5173)
 - `npm run dev` / `npm run dev:server` start either one
 - `npm run typecheck` client + server; `npm test` unit tests (node:test via tsx; engine test skips if not built)
 - `npm run fetch:scryfall [oracle_cards|default_cards]` then `npm run import:cards` load card data into data/app.sqlite (setup defaults to oracle_cards)
@@ -34,14 +34,17 @@ Unofficial fan project; personal use. Card data/images from Scryfall.
 - src/: Pixi board (render/), DOM menus (ui/), API + socket (net/)
 
 ## AI opponents
-phase.rs heuristic AI plays every seat. Per seat: brain (engine | engine + Haiku | local Qwen via Ollama | any OpenAI-compatible local server),
+phase.rs heuristic AI plays every seat. Per seat: brain (local Qwen via Ollama, the default | any OpenAI-compatible local server |
+Haiku via Claude Code | hosted: Anthropic API, Bedrock, OpenAI, Gemini, OpenRouter | engine only),
 style, skill. Brains, prompts and inference settings live in config/ai/ (brains.json + prompts/*.md),
 never hardcoded in server/ai. Models only pick among the engine's legal options; failures fall back to the engine.
-Env: AI_DEFAULT_BRAIN, LLM_BACKEND=off, TABLE_TALK=off, OLLAMA_HOST, OPENAI_BASE_URL, OPENAI_API_KEY, AI_CONFIG_DIR, AI_DIFFICULTY (Medium),
+Env: AI_DEFAULT_BRAIN, LLM_BACKEND=off, TABLE_TALK=off, OLLAMA_HOST, OPENAI_BASE_URL, LOCAL_API_KEY, provider keys
+(ANTHROPIC_API_KEY, AWS_BEARER_TOKEN_BEDROCK + AWS_REGION, OPENAI_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY), AI_CONFIG_DIR, AI_DIFFICULTY (Medium),
 AI_STEP_MS (250), GAME_IDLE_MS (600000), ALLOWED_ORIGINS. Findings: docs/llm-local.md.
 
 ## Current step
-0.2.0 released: undo, card picker, hotkeys, combat and target arrows, settings, rematch and history,
+0.3.0 released: live/dev servers, persona play-test fixes (docs/persona-feedback.md), hosted AI brains.
+0.2.0: undo, card picker, hotkeys, combat and target arrows, settings, rematch and history,
 deck editing, Archidekt links, bracket estimate, suggestions (server/suggest/: EDHREC + Commander Spellbook).
 Sharing, invite-only (docs/sharing-plan.md): phases 1 and 2 done; phase 3 only if asked.
 Done: pass by turn / phase stops (docs/priority-plan.md), optional sound cues (src/ui/sound.ts).

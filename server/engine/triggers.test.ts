@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { triggerOrderLabel } from "./triggers.ts";
+import { effectText, triggerOrderLabel } from "./triggers.ts";
 
 const squad = { source_name: "Wasteland Raider", description: "CR 702.157a + CR 702.157b: When this permanent enters, create a token" };
 const sac = { source_name: "Wasteland Raider", description: "When ~ enters, each player sacrifices a creature." };
@@ -15,4 +15,10 @@ test("trigger order labels read in resolution order, without rule citations", ()
 test("repeated triggers collapse into a count", () => {
   assert.equal(triggerOrderLabel([counter, counter, counter, sac], [3, 0, 1, 2]),
     "Resolve first: 3x Securitron Squadron (put a +1/+1 counter on it.), then Wasteland Raider (each player sacrifices a creature.)");
+});
+
+test("~ inside a granted ability's quotes is the token, not the source", () => {
+  assert.equal(effectText('At the beginning of your upkeep, you may create a 0/1 colorless Eldrazi Spawn creature token. It has "Sacrifice ~: Add {C}."', "Awakening Zone", 200),
+    'create a 0/1 colorless Eldrazi Spawn creature token. It has "Sacrifice this token: Add {C}."');
+  assert.equal(effectText("~ deals 2 damage to any target.", "Shock"), "Shock deals 2 damage to any target.");
 });

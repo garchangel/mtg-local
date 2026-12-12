@@ -6,12 +6,17 @@ import { fileURLToPath } from "node:url";
 
 export const AI_CONFIG_DIR = resolve(process.env.AI_CONFIG_DIR ?? join(dirname(fileURLToPath(import.meta.url)), "..", "..", "config", "ai"));
 
-export type Backend = "cli" | "api" | "ollama" | "openai" | "off";
-const BACKENDS: Backend[] = ["cli", "api", "ollama", "openai", "off"];
+export type Backend = "cli" | "api" | "bedrock" | "ollama" | "openai" | "off";
+const BACKENDS: Backend[] = ["cli", "api", "bedrock", "ollama", "openai", "off"];
 
-/** Backends running on this machine: one request at a time, so each seat gets its own advisor. */
-export function isLocalBackend(b: Backend | undefined): boolean {
-  return b === "ollama" || b === "openai";
+/** The OpenAI-compatible server a brain talks to when it names none (LM Studio's default). */
+export const OPENAI_BASE_URL = (process.env.OPENAI_BASE_URL ?? "http://127.0.0.1:1234/v1").replace(/\/$/, "");
+
+/** Brains running on this machine: one request at a time, so each seat gets its own advisor. */
+export function isLocalBackend(b: Pick<BrainSpec, "backend" | "baseUrl"> | null | undefined): boolean {
+  if (b?.backend === "ollama") return true;
+  if (b?.backend !== "openai") return false;
+  return /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/.test(b.baseUrl ?? OPENAI_BASE_URL);
 }
 
 /** Prompt templates; `{{name}}` placeholders are filled per call. */
@@ -28,6 +33,8 @@ export interface BrainSpec {
   model?: string;
   /** openai backend: server URL, e.g. http://127.0.0.1:1234/v1. Defaults to OPENAI_BASE_URL. */
   baseUrl?: string;
+  /** openai backend: the environment variable holding the API key, sent as a bearer token. None: no key sent. */
+  apiKeyEnv?: string;
   showEngineChoice: boolean;
   timeoutMs: number;
   maxCallsPerGame: number;
@@ -112,6 +119,7 @@ export function loadAiConfig(env = process.env): AiConfig {
       backend: b,
       ...(typeof v.model === "string" ? { model: v.model } : {}),
       ...(typeof v.baseUrl === "string" ? { baseUrl: v.baseUrl.replace(/\/$/, "") } : {}),
+      ...(typeof v.apiKeyEnv === "string" ? { apiKeyEnv: v.apiKeyEnv } : {}),
       showEngineChoice: v.showEngineChoice !== false,
       timeoutMs: Number(v.timeoutMs ?? 15000),
       maxCallsPerGame: Number(v.maxCallsPerGame ?? 120),

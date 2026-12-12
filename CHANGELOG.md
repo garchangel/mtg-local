@@ -3,7 +3,46 @@
 Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it was tested with
 (`engine.version`, prebuilt as GitHub release `engine-<commit>`). Make one with `bash scripts/release.sh X.Y.Z`.
 
-## Unreleased
+## 0.3.0 (2026-12-12)
+
+Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
+
+- Live and dev servers: `npm start` serves a frozen copy of the app on :5174, so code edits and dev restarts
+  never end a game there. The dev API moved to :5176 (Vite stays on :5173).
+- Play log: each turn's header sits above that turn's own lines; casts come before what they target; tokens
+  name their source; Ring temptations, responses ("in response to") and resolutions on a busy stack are logged;
+  lines about you or your cards are highlighted; a "since your last turn" recap opens your turn.
+- Being knocked out opens a panel with what hit you and Watch fast, Rematch or Leave.
+- No more "stale action" bounces from the server auto-passing a priority window it had just shown you.
+- Faster turns: steps where nothing happens no longer pause; a Fast button skips all pauses between AI moves;
+  the turn header says how many turns until yours.
+- Prompts say what they ask: "Vanquisher's Banner: choose a creature type", "Fleshbag Marauder: sacrifice 1
+  permanent", discards with their source. Token abilities read "Sacrifice this token", not the source's name.
+  Keyword abilities on the stack read "(crew)" or "(equip)".
+- Long named choices (creature types, card names) open a search box with your own cards' types first.
+- Harmful targeted effects list opponents first; your own targets read "yourself" or "(yours)", with
+  graveyard sizes when the effect is about graveyards.
+- Declare blockers shows incoming unblocked damage against your life, red when lethal.
+- The mulligan opens your hand large with Keep and Mulligan; the opening roll skips on any key.
+- Step tracker: upkeep, draw, main, combat, attack, block, damage, main 2 and end, with a dot where you stop.
+- Number keys show on action buttons; Undo shows `Z`.
+- Nameplates: commander damage reads `Cmdr 9/21`; hovering a plate lists damage per commander and explains
+  the labels. Lands sit in a tight fan, so boards stay readable.
+- Stack entries list their targets and full text.
+- Casting a commander says "from the command zone (tax +N)".
+- End-of-game summary counts each AI's blocks and instant-speed plays.
+
+- The local Qwen model (Ollama) is now the default brain. When it can't run, seats use another local brain or
+  the engine alone, never a paid service.
+- New hosted brains, each enabled by its key: Claude through the Anthropic API, Claude on Amazon Bedrock
+  (a Bedrock API key in `AWS_BEARER_TOKEN_BEDROCK`, or AWS credentials), OpenAI, Google Gemini and OpenRouter.
+- Breaking: the local OpenAI-compatible server's key moved from `OPENAI_API_KEY` to `LOCAL_API_KEY`, so an
+  OpenAI key is never sent to a local server.
+
+- Fixes: the live and dev servers wait for each other's database writes instead of failing with "database is
+  locked", and a game that fails to start no longer leaves its engine running; bracket estimates run one at a
+  time instead of one engine per deck at once; leaving a game while it loads closes it; the server refuses
+  requests for any other host name (DNS rebinding).
 
 - Table talk shows the AI players' spoken lines only; their reasoning appears if you turn on
   "Show AI reasoning in table talk" in Settings.

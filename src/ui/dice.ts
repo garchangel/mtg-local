@@ -36,7 +36,7 @@ export async function showOpeningRoll(host: HTMLElement, roll: OpeningRoll, name
   const row = h("div", { class: "dice-row" });
   const overlay = h("div", { class: "dice-overlay", role: "dialog", "aria-label": "Opening roll" },
     h("div", { class: "dice-panel" }, h("h2", {}, "Who goes first?"), row, caption,
-      h("div", { class: "dice-skip" }, "Click to continue")));
+      h("div", { class: "dice-skip" }, "Click or press any key to skip")));
   host.append(overlay);
 
   const dice = new Map<number, { box: HTMLElement; num: SVGTextElement }>();
@@ -55,7 +55,7 @@ export async function showOpeningRoll(host: HTMLElement, roll: OpeningRoll, name
     setTimeout(() => overlay.remove(), reduced() ? 0 : 250);
     removeEventListener("keydown", onKey);
   };
-  const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+  const onKey = (e: KeyboardEvent) => !e.repeat && close();
   overlay.addEventListener("click", close);
   addEventListener("keydown", onKey);
 

@@ -7,7 +7,9 @@ export const DB_PATH = process.env.DB_PATH ?? join(DATA_DIR, "app.sqlite");
 export const SCHEMA_PATH = join(ROOT, "db", "schema.sql");
 export const IMAGE_DIR = join(DATA_DIR, "images");
 export const ENGINE_DIR = process.env.ENGINE_DIR ?? join(ROOT, "engine");
-export const PORT = Number(process.env.PORT ?? 5174);
+/** 5174 is the live server (npm start); the dev scripts default to 5176 so a restart never hits a live game. */
+export const DEV_PORT = 5176;
+export const PORT = Number(process.env.PORT ?? (process.env.npm_lifecycle_event?.startsWith("dev") ? DEV_PORT : 5174));
 
 // Scryfall and MTGJSON both ask clients to identify themselves.
 export const HTTP_HEADERS = {

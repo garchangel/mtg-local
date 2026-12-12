@@ -61,8 +61,8 @@ interface Session {
   /** Brain label per seat ("you" for the human). */
   brainNames: string[];
   talk: TalkSpec;
-  /** Per seat: advised decisions, LLM answers, overrides of the engine's pick. */
-  advice: { asked: number; llm: number; overrides: number }[];
+  /** Per seat: advised decisions, LLM answers, overrides of the engine's pick, and interaction used. */
+  advice: { asked: number; llm: number; overrides: number; blocks: number; responses: number }[];
   lastTalk: number[];
   clients: Map<WebSocket, number | null>;
   log: LogEntry[];
@@ -139,12 +139,12 @@ export async function createGame(
   const brains = specs.map((b): SeatBrain | null => {
     if (!b || b.backend === "off") return null;
     const make = (): SeatBrain => ({ label: b.label, advisor: advisorFor(b), askOn: b.askOn });
-    if (isLocalBackend(b.backend)) return make();
+    if (isLocalBackend(b)) return make();
     if (!shared.has(b.id)) shared.set(b.id, make());
     return shared.get(b.id)!;
   });
   // Local servers answer one request at a time, so table talk would make a local-model seat wait.
-  const localSeat = specs.some((b) => isLocalBackend(b?.backend));
+  const localSeat = specs.some((b) => isLocalBackend(b));
   const talk = { ...cfg.tableTalk, enabled: cfg.tableTalk.enabled && !localSeat };
   const talks = talk.enabled && specs.some((b) => b?.backend === "off");
   for (const m of new Set([...specs.filter((b) => b?.backend === "ollama").map((b) => b!.model), ...(talks ? [cfg.tableTalk.model] : [])])) warmOllama(m);
@@ -155,7 +155,7 @@ export async function createGame(
     brains,
     brainNames: specs.map((b) => b?.label ?? "you"),
     talk,
-    advice: seats.map(() => ({ asked: 0, llm: 0, overrides: 0 })),
+    advice: seats.map(() => ({ asked: 0, llm: 0, overrides: 0, blocks: 0, responses: 0 })),
     lastTalk: seats.map(() => 0),
     clients: new Map(),
     log: [],
@@ -176,20 +176,21 @@ export async function createGame(
       if (source === "llm") a.llm++;
       if (overrode) a.overrides++;
     },
+    onAiPlay: (seat, play) => void (play === "block" ? session.advice[seat]!.blocks++ : session.advice[seat]!.responses++),
     onEngineMove: (seat, persona, situation, move) => engineTalk(session, seat, persona, situation, move),
     onLog: (seat, text, source) => addLog(session, seat, text, source),
     onDice: (rolls) => sendDice(session, rolls),
   });
   try {
     await session.adapter.newGame({ gameId: id, seats });
+    db.prepare("INSERT INTO games (id, setup, players) VALUES (?, ?, ?)").run(id,
+      JSON.stringify({ deckIds: body.deckIds, humanSeat, ai: body.ai ?? null }),
+      JSON.stringify(seats.map((x) => ({ name: x.name, deck: x.deckName, human: x.controller === "human" }))));
   } catch (e) {
     await session.adapter.dispose();
     throw e;
   }
   sessions.set(id, session);
-  db.prepare("INSERT INTO games (id, setup, players) VALUES (?, ?, ?)").run(id,
-    JSON.stringify({ deckIds: body.deckIds, humanSeat, ai: body.ai ?? null }),
-    JSON.stringify(seats.map((x) => ({ name: x.name, deck: x.deckName, human: x.controller === "human" }))));
   addLog(session, null, `Game started. ${seats.map((x, i) => x.controller === "human" ? `${x.name}: you` : `${x.name}: ${session.brainNames[i]}, ${x.difficulty ?? process.env.AI_DIFFICULTY ?? "Medium"}, ${(x.persona ?? "").split(":")[0]}`).join("; ")}.`, "system");
   for (const n of notes) addLog(session, null, n, "system");
   void drive(session);
@@ -211,7 +212,8 @@ function brainSummary(s: Session, winner: number | null): string {
     if (x.controller === "human") return `${x.name} (you)`;
     const a = s.advice[i]!;
     const brain = s.brainNames[i];
-    return a.asked ? `${x.name} (${brain}): ${a.llm}/${a.asked} decisions answered, ${a.overrides} overrode the engine` : `${x.name} (${brain})`;
+    const used = `${a.blocks} block${a.blocks === 1 ? "" : "s"}, ${a.responses} instant-speed play${a.responses === 1 ? "" : "s"}`;
+    return a.asked ? `${x.name} (${brain}): ${a.llm}/${a.asked} decisions answered, ${a.overrides} overrode the engine, ${used}` : `${x.name} (${brain}): ${used}`;
   });
   return `Result: ${winner === null ? "draw" : `${s.seats[winner]!.name} wins`}. ${rows.join("; ")}.`;
 }
@@ -269,19 +271,23 @@ async function sendState(s: Session, ws: WebSocket, seat: number | null): Promis
   ws.send(JSON.stringify({ type: "state", view, actions, log: s.log.slice(-100), opening: s.opening }));
 }
 
-/** Runs AI seats until the game ends or a human must act. Re-entrant safe. */
-async function drive(s: Session): Promise<void> {
+/**
+ * Runs AI seats until the game ends or a human must act. Re-entrant safe. `show`: a player just acted,
+ * so show the result before the first AI move. State goes out only after the human's auto-pass check,
+ * so a client is never shown a priority window the server is about to pass ("stale action" clicks).
+ */
+async function drive(s: Session, show = false): Promise<void> {
   if (s.driving) return;
   s.driving = true;
   try {
-    // Only real AI actions, stack resolutions and step changes are shown and paced. Plain priority
-    // passes (AI or auto-passed human) resolve without a broadcast, so the "deciding" marker does
-    // not flicker around the table.
-    let unseen = false;
+    // Only real AI actions, stack changes and new turns are shown and paced. Plain priority passes
+    // and empty steps resolve without a broadcast, so a land-and-pass turn goes by quickly and the
+    // "deciding" marker does not flicker around the table.
+    let unseen = show;
     let last = "";
     for (;;) {
       const view = await s.adapter.view(null);
-      const mark = `${view.turn}|${view.phase}|${view.stack.length}`;
+      const mark = `${view.turn}|${view.stack.length}`;
       if (mark !== last) unseen ||= last !== "";
       last = mark;
       if (view.over) {
@@ -388,6 +394,16 @@ export async function rematch(db: DatabaseSync, lookup: CardLookup, gameId: stri
 export function attachGameSockets(wss: WebSocketServer): void {
   wss.on("connection", (ws) => {
     let session: Session | undefined;
+    const joined = (): Session => {
+      if (!session) throw new Error("join a game first");
+      return session;
+    };
+    /** The human seat this socket claimed; spectators can't act. */
+    const seatOf = (s: Session): number => {
+      const seat = s.clients.get(ws);
+      if (seat === null || seat === undefined) throw new Error("spectators can't act");
+      return seat;
+    };
     ws.on("message", async (raw) => {
       try {
         const msg = JSON.parse(String(raw)) as
@@ -408,43 +424,32 @@ export function attachGameSockets(wss: WebSocketServer): void {
           await sendState(session, ws, seat);
           void drive(session);
         } else if (msg.type === "action") {
-          if (!session) throw new Error("join a game first");
-          const seat = session.clients.get(ws);
-          if (seat === null || seat === undefined) throw new Error("spectators can't act");
-          await session.adapter.submit(seat, msg.actionId);
-          await broadcast(session);
-          void drive(session);
+          const s = joined();
+          await s.adapter.submit(seatOf(s), msg.actionId);
+          void drive(s, true);
         } else if (msg.type === "attack" || msg.type === "block") {
-          if (!session) throw new Error("join a game first");
-          const seat = session.clients.get(ws);
-          if (seat === null || seat === undefined) throw new Error("spectators can't act");
+          const s = joined();
+          const seat = seatOf(s);
           const pairs = msg.type === "attack" ? msg.attacks : msg.blocks;
           if (!Number.isInteger(msg.revision) || !Array.isArray(pairs) || !pairs.every((a) => Array.isArray(a) && a.length === 2 && a.every(Number.isInteger))) {
             throw new Error(`malformed ${msg.type}`);
           }
-          if (msg.type === "attack") await session.adapter.declareAttacks(seat, msg.revision, pairs);
-          else await session.adapter.declareBlocks(seat, msg.revision, pairs);
-          await broadcast(session);
-          void drive(session);
+          if (msg.type === "attack") await s.adapter.declareAttacks(seat, msg.revision, pairs);
+          else await s.adapter.declareBlocks(seat, msg.revision, pairs);
+          void drive(s, true);
         } else if (msg.type === "passing") {
-          if (!session) throw new Error("join a game first");
-          const seat = session.clients.get(ws);
-          if (seat === null || seat === undefined) throw new Error("spectators can't act");
-          await session.adapter.setPassing(seat, checkPassing(msg.req));
-          await broadcast(session);
-          void drive(session);
+          const s = joined();
+          await s.adapter.setPassing(seatOf(s), checkPassing(msg.req));
+          void drive(s, true);
         } else if (msg.type === "undo") {
-          if (!session) throw new Error("join a game first");
-          const seat = session.clients.get(ws);
-          if (seat === null || seat === undefined) throw new Error("spectators can't act");
-          await session.adapter.undo(seat);
-          await broadcast(session);
-          void drive(session);
+          const s = joined();
+          await s.adapter.undo(seatOf(s));
+          void drive(s, true);
         } else if (msg.type === "pace") {
           // Spectators may set it too: watching four AIs is where pace matters most.
-          if (!session) throw new Error("join a game first");
+          const s = joined();
           if (!Number.isFinite(msg.ms)) throw new Error("malformed pace");
-          session.stepMs = Math.min(3000, Math.max(0, Math.round(msg.ms)));
+          s.stepMs = Math.min(3000, Math.max(0, Math.round(msg.ms)));
         }
       } catch (e) {
         ws.send(JSON.stringify({ type: "error", message: e instanceof Error ? e.message : String(e) }));

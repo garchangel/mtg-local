@@ -8,6 +8,7 @@ import { parentPort, workerData } from "node:worker_threads";
 import { blockProblem } from "./blocks.ts";
 import { mapGet, playerEffects, RING_LEVELS } from "./effects.ts";
 import { effectText, triggerOrderLabel, triggerText } from "./triggers.ts";
+import { storyLines, type Line } from "./story.ts";
 import type { ActionOption, AttackChoice, BlockChoice, CardView, GameView, PassingView, PlayerView, StackItem, Target, Zone, DieRoll } from "./adapter.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -33,6 +34,9 @@ const commanderFormat = (w.getFormatRegistry() as Any[]).find((f) => f.format ==
 let seats: SeatMeta[] = [];
 let printings: Record<string, string> = {}; // oracle id -> Scryfall printing id
 let gameId = "";
+/** The stack and active player as of the last view, to describe what an action responds to. */
+let lastStack: { id: number; name: string }[] = [];
+let lastActive = -1;
 let legalCache: { seat: number; revision: number; actions: Any[] } | null = null;
 /** The engine checkpoint taken before a human's last own action, for undo. Cleared once another seat acts. */
 let checkpoint: { seat: number; json: string; scope: string } | null = null;
@@ -81,6 +85,7 @@ function cardView(o: Any): CardView {
     tapped: !!o.tapped,
     faceDown: !!o.face_down,
     types: o.card_types?.core_types ?? [],
+    ...(o.card_types?.subtypes?.length ? { subtypes: o.card_types.subtypes } : {}),
     ...(typeof o.power === "number" ? { power: o.power } : {}),
     ...(typeof o.toughness === "number" ? { toughness: o.toughness } : {}),
     ...(typeof o.base_power === "number" ? { basePower: o.base_power } : {}),
@@ -219,8 +224,27 @@ function promptFor(st: Any, wf: Any): string {
   }
   if (wf.type === "CommanderZoneChoice") return `${objName(st, d.commander_id)} went to the ${zoneWord(d.current_zone)}. Move it to the command zone?`;
   if (wf.type === "TributeChoice") return `Tribute: put ${d.count} +1/+1 counter${d.count === 1 ? "" : "s"} on ${objName(st, d.source_id)}?`;
+  if (wf.type === "NamedChoice") {
+    const what = words(String(d.choice_type?.type ?? d.choice_type ?? "option"));
+    const name = d.source?.prompt?.display_name;
+    return `${name ? `${name}: ` : ""}choose ${/^[aeiou]/.test(what) ? "an" : "a"} ${what}`;
+  }
+  if (wf.type === "DiscardChoice") return `${src(d.source_id)}: discard ${d.up_to ? "up to " : ""}${d.count} card${d.count === 1 ? "" : "s"}`;
+  if (wf.type === "EffectZoneChoice") {
+    const from = zoneWord(d.zone);
+    const n = `${d.up_to ? "up to " : ""}${d.count}`;
+    const noun = from === "battlefield" ? "permanent" : "card";
+    const what = d.destination ? `choose ${n} ${noun}${d.count === 1 ? "" : "s"} to move from ${from} to ${zoneWord(d.destination)}`
+      : from === "battlefield" ? `sacrifice ${n} ${noun}${d.count === 1 ? "" : "s"}` : `choose ${n} ${noun}${d.count === 1 ? "" : "s"} from ${from}`;
+    return `${src(d.source_id)}: ${what}`;
+  }
   if (wf.type === "MiracleReveal") return `Miracle: cast ${objName(st, d.object_id)} for its miracle cost?`;
   return map[wf.type] ?? wf.type.replace(/([a-z])([A-Z])/g, "$1 $2");
+}
+
+/** "CreatureType" -> "creature type". */
+function words(t: string): string {
+  return t.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
 }
 
 function zoneWord(z: Any): string {
@@ -300,17 +324,22 @@ function view(viewer: number | null): GameView {
   const stack: StackItem[] = (st.stack ?? []).map((e: Any): StackItem => {
     const src = e.source_id;
     const kind = e.kind?.type ?? "Spell";
+    const desc = e.kind?.data?.description ?? e.kind?.data?.ability?.description;
+    const keyword = e.kind?.data?.action?.type;
     return {
       id: e.id,
       controller: e.controller,
       label: kind === "TriggeredAbility"
         ? triggerText({ source_name: objName(st, src), description: e.kind?.data?.description })
-        : kind === "Spell" ? objName(st, src) : `${objName(st, src)} (${kind === "ActivatedAbility" ? "ability" : kind.toLowerCase()})`,
+        : kind === "Spell" ? objName(st, src) : `${objName(st, src)} (${keyword ? words(String(keyword)) : "ability"})`,
+      ...(typeof desc === "string" && desc ? { text: effectText(desc, objName(st, src), 600) } : {}),
       ...(typeof src === "number" ? { sourceId: src } : {}),
       targets: abilityTargets(e.kind?.data?.ability),
     };
   });
 
+  lastStack = stack.map((x) => ({ id: x.id, name: objName(st, x.sourceId ?? x.id) }));
+  lastActive = st.active_player;
   const seat = actorOf(st, derived);
   return {
     gameId,
@@ -460,7 +489,11 @@ function describe(st: Any, a: Any): { label: string; cardId?: number; cardIds?: 
     case "PlayLand": return { label: `Play ${objName(st, d.object_id)}`, cardId: d.object_id };
     case "CastSpell": {
       const t = (d.targets ?? []).map((id: number) => objName(st, id));
-      return { label: `Cast ${objName(st, d.object_id)}${t.length ? ` targeting ${t.join(", ")}` : ""}`, cardId: d.object_id };
+      const o = st.objects?.[d.object_id];
+      const fromCommand = (st.command_zone ?? []).includes(d.object_id);
+      const tax = fromCommand && o ? commanderTax(st, o) : 0;
+      const where = fromCommand ? ` from the command zone${tax ? ` (tax +${tax})` : ""}` : "";
+      return { label: `Cast ${objName(st, d.object_id)}${where}${t.length ? ` targeting ${t.join(", ")}` : ""}`, cardId: d.object_id };
     }
     case "ActivateAbility": {
       const o = st.objects?.[d.source_id];
@@ -479,7 +512,11 @@ function describe(st: Any, a: Any): { label: string; cardId?: number; cardIds?: 
     }
     case "ChooseTarget": {
       const t = toTarget(d.target);
-      return { label: `Target ${targetName(st, d.target)}`, ...(t && "card" in t ? { cardId: t.card } : {}) };
+      const me = st.waiting_for?.data?.player;
+      const mine = t && ("seat" in t ? t.seat === me : st.objects?.[t.card]?.controller === me);
+      const gy = t && "seat" in t && /graveyard/i.test(decisionText(st)) ? ` (graveyard ${st.players?.[t.seat]?.graveyard?.length ?? 0})` : "";
+      const name = t && "seat" in t && t.seat === me ? "yourself" : `${targetName(st, d.target)}${mine ? " (yours)" : ""}`;
+      return { label: `Target ${name}${gy}`, ...(t && "card" in t ? { cardId: t.card } : {}) };
     }
     case "SelectTargets": return { label: `Targets: ${(d.targets ?? []).map((t: Any) => targetName(st, t)).join(", ")}` };
     case "SelectCards": {
@@ -543,12 +580,30 @@ function legal(seat: number): { options: ActionOption[]; autoPass: boolean } {
     const labels = new Set<string>();
     actions = actions.filter((a) => a.type !== "OrderTriggers" || (!labels.has(describe(st, a).label) && !!labels.add(describe(st, a).label)));
   }
+  // Harmful effects list opponents and their things first, so the first option is never yourself.
+  if (HARMFUL.test(decisionText(st))) {
+    const own = (a: Any) => {
+      const t = a.type === "ChooseTarget" ? toTarget(a.data?.target) : null;
+      return t && ("seat" in t ? t.seat === seat : st.objects?.[t.card]?.controller === seat) ? 1 : 0;
+    };
+    actions = actions.map((a, i) => [a, i] as const).sort((x, y) => own(x[0]) - own(y[0]) || x[1] - y[1]).map(([a]) => a);
+  }
   const revision = derived.state_revision ?? -1;
   legalCache = { seat, revision, actions };
   // Ids carry the state revision so a click on an outdated option can never
   // be applied to a different option list.
   const options = actions.map((a, i): ActionOption => ({ id: actionId(revision, i), kind: a.type, ...describe(st, a) }));
   return { options, autoPass: !!la.autoPassRecommended && !targetedBy(st, seat) };
+}
+
+const HARMFUL = /\b(destroy|exile|damage|sacrifice|discard|loses? .*life|counter target|tap target|mill|return target .* to (its|their) owner's hand)\b|-\d+\/-\d+/i;
+
+/** What the current target prompt's effect says: the trigger text, else the abilities of the card being cast. */
+function decisionText(st: Any): string {
+  const d = st.waiting_for?.data ?? {};
+  if (d.description) return String(d.description);
+  const o = st.objects?.[decisionSource(st.waiting_for) ?? -1];
+  return (o?.abilities ?? []).map((a: Any) => a?.description ?? "").join(" ");
 }
 
 /** Cards offered by a choose-cards prompt (they may be in a library or hand), for the picker. */
@@ -590,16 +645,20 @@ function youGrammar(text: string): string {
   });
 }
 
-/** Log lines plus any dice rolled, from one engine result. */
-function outcome(r: Any): { logs: { seat: number | null; text: string }[]; rolls: DieRoll[] } {
+/** Log lines plus any dice rolled, from one engine result. `action`: what was submitted, to say what it responded to. */
+function outcome(r: Any, action?: Any): { logs: Line[]; rolls: DieRoll[] } {
   const events: Any[] = r?.result?.events ?? r?.events ?? [];
   const rolls = events
     .filter((e) => e?.type === "DieRolled" && typeof e.data?.result === "number")
     .map((e): DieRoll => ({ seat: e.data.player_id, sides: e.data.sides, result: e.data.result }));
-  return { logs: logsFrom(r), rolls };
+  return { logs: storyLines(logsFrom(r), events, action, { name: nameNow, seatName, stack: lastStack }), rolls };
 }
 
-function logsFrom(r: Any): { seat: number | null; text: string }[] {
+function nameNow(id: number): string {
+  return objName(state(null).st, id);
+}
+
+function logsFrom(r: Any): Line[] {
   const entries: Any[] = r?.result?.log_entries ?? r?.log_entries ?? [];
   return entries
     .filter((e) => e.presentation?.visibility === "Public" && e.presentation?.importance !== "Detail")
@@ -637,7 +696,7 @@ function submit(seat: number, id: string, capture = true): { logs: { seat: numbe
   const r = w.submit_action(seat, action);
   const err = rejected(r);
   if (err) throw new Error(`engine rejected action: ${err}`);
-  return { ...outcome(r) };
+  return { ...outcome(r, action) };
 }
 
 /** Key order differs between the engine's legal list and its AI proposal, so compare canonically. */
@@ -675,7 +734,7 @@ function aiAct(seat: number, difficulty: string, optionId: string | null): Any {
     const m = /a(\d+)$/.exec(optionId);
     const chosen = m ? legal(seat) && legalCache?.actions[Number(m[1])] : undefined;
     checkpoint = null;
-    return { ...submit(seat, optionId, false), acted: true, passed: chosen?.type === "PassPriority" };
+    return { ...submit(seat, optionId, false), acted: true, passed: chosen?.type === "PassPriority", play: aiPlay(seat, chosen) };
   }
   checkpoint = null;
   const p = w.get_ai_action_proposal(difficulty, seat);
@@ -684,7 +743,14 @@ function aiAct(seat: number, difficulty: string, optionId: string | null): Any {
   const err = rejected(r);
   if (err) throw new Error(`AI action rejected: ${err}`);
   legalCache = null;
-  return { ...outcome(r), acted: true, passed: p.action?.type === "PassPriority" };
+  return { ...outcome(r, p.action), acted: true, passed: p.action?.type === "PassPriority", play: aiPlay(seat, p.action) };
+}
+
+/** Interaction an AI seat used, for the end-of-game summary: blocks, and spells or abilities on another player's turn or in response. */
+function aiPlay(seat: number, action: Any): "block" | "response" | null {
+  if (action?.type === "DeclareBlockers" && (action.data?.assignments ?? []).length) return "block";
+  if ((action?.type === "CastSpell" || action?.type === "ActivateAbility") && (lastActive !== seat || lastStack.length)) return "response";
+  return null;
 }
 
 function situation(st: Any, seat: number): string {

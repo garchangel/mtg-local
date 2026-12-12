@@ -5,10 +5,15 @@ when a game starts, so edits apply to the next game without a restart.
 
 - `brains.json`
   - `brains`: each choice in the new-game "Brain" menu.
-    - `backend`: `cli` (Claude Code CLI, your subscription), `api` (Anthropic API key), `ollama` (local model),
-      `openai` (any local server with the OpenAI chat API: LM Studio, llama.cpp `llama-server`, vLLM) or `off` (engine only).
+    - `backend`: `cli` (Claude Code CLI, your subscription), `api` (Anthropic API key), `bedrock` (Claude on Amazon
+      Bedrock: `AWS_BEARER_TOKEN_BEDROCK` or AWS credentials, plus `AWS_REGION`), `ollama` (local model),
+      `openai` (anything with the OpenAI chat API: local servers like LM Studio, llama.cpp `llama-server`, vLLM, and
+      hosted ones like OpenAI, Google Gemini, OpenRouter) or `off` (engine only).
     - `baseUrl` (`openai` only): the server, e.g. `http://127.0.0.1:8080/v1` for llama-server. Default `OPENAI_BASE_URL`,
       else `http://127.0.0.1:1234/v1` (LM Studio). No `model` means whichever model the server has loaded.
+      A `baseUrl` that is not on this machine makes it a hosted brain: one shared advisor and call budget per game.
+    - `apiKeyEnv` (`openai` only): the environment variable holding this brain's key, sent only to its `baseUrl`.
+      A hosted brain whose variable is unset is disabled in the menu.
     - `model`, `timeoutMs`, `maxCallsPerGame` (seats sharing a brain share the budget, except local `ollama` and `openai` brains which get one each).
     - `askOn`: decision kinds the model is asked about (`cast`, `attack`, `block`, `target`); the engine decides the rest alone, which is faster and uses fewer tokens.
       Within `cast`, the model is not asked when only land drops are on offer, when an opponent's turn has nothing
@@ -19,6 +24,7 @@ when a game starts, so edits apply to the next game without a restart.
       For `openai` they go into the request body (`temperature`, `max_tokens`, ...).
     - `prompts`: template files, relative to this folder.
   - `defaultBrain`: used when a game is created without a brain for a seat (`AI_DEFAULT_BRAIN` overrides it).
+    Shipped as `qwen`. If it can't run here, seats use the first working local brain, else engine only; never a hosted one.
   - `styles`: the "Style" menu; `persona` is the text the model sees.
   - `tableTalk`: in-character lines for engine-only seats, written in the background by a local model.
     It uses Ollama, and is skipped in games with a local-model seat, since local servers answer one request at a time.

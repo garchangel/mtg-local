@@ -32,6 +32,8 @@ export interface PhaseAdapterOptions {
   onLog: (seat: number | null, text: string, source: "engine" | "llm" | "system") => void;
   /** Dice rolled by card effects, for the roll animation. */
   onDice?: (rolls: DieRoll[]) => void;
+  /** An AI seat blocked, or cast or activated outside its own main-phase flow, for the end-of-game summary. */
+  onAiPlay?: (seat: number, play: "block" | "response") => void;
 }
 
 type Logs = { logs: { seat: number | null; text: string }[]; rolls?: DieRoll[] };
@@ -143,7 +145,15 @@ function startWorker(): { worker: Worker; rpc: Rpc } {
 }
 
 /** The engine's Commander bracket estimate (1-4) for a deck, by card names. Null without a commander. */
-export async function estimateBracket(commander: string[], mainDeck: string[]): Promise<unknown> {
+export function estimateBracket(commander: string[], mainDeck: string[]): Promise<unknown> {
+  // Each estimate loads a whole engine (~400 MB of files); run them one at a time.
+  const run = bracketQueue.then(() => bracketOnce(commander, mainDeck));
+  bracketQueue = run.catch(() => undefined);
+  return run;
+}
+let bracketQueue: Promise<unknown> = Promise.resolve();
+
+async function bracketOnce(commander: string[], mainDeck: string[]): Promise<unknown> {
   const { worker, rpc } = startWorker();
   try {
     await rpc.ready;
@@ -301,8 +311,9 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
       }
       if (d.source === "heuristic") opts.onAdvice?.(seat, "heuristic", false);
     }
-    const r = await rpc.call<Logs & { acted?: boolean; passed?: boolean }>("aiAct", seat, skill, choice);
+    const r = await rpc.call<Logs & { acted?: boolean; passed?: boolean; play?: "block" | "response" | null }>("aiAct", seat, skill, choice);
     emit(r);
+    if (r.play) opts.onAiPlay?.(seat, r.play);
     if (r.acted === false) return null;
     return r.passed ? "passed" : "acted";
   }

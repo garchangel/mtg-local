@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 
-const api = `http://127.0.0.1:${process.env.PORT ?? 5174}`;
+// The dev API (npm run dev:server) listens on 5176, so the live server on 5174 is never restarted by edits.
+const api = `http://127.0.0.1:${process.env.PORT ?? 5176}`;
 
 export default defineConfig({
   build: { target: "es2022" },

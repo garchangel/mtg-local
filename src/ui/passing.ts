@@ -68,6 +68,8 @@ export interface Passing {
   update(view: GameView, canPass: boolean): string | null;
   /** Hotkeys: Enter, Shift+Enter, Escape, F. True when handled. */
   key(e: KeyboardEvent): boolean;
+  /** Removes the document listener; call when the game screen closes. */
+  dispose(): void;
 }
 
 export function createPassing(send: (req: PassingRequest) => void, extraSettings: () => HTMLElement[]): Passing {
@@ -94,9 +96,10 @@ export function createPassing(send: (req: PassingRequest) => void, extraSettings
     if (!popover.classList.contains("hidden")) renderPopover();
   });
   const wrap = h("div", { class: "gear-wrap" }, gear, popover);
+  const listeners = new AbortController();
   document.addEventListener("pointerdown", (e) => {
     if (!wrap.contains(e.target as Node)) popover.classList.add("hidden");
-  });
+  }, { signal: listeners.signal });
 
   function start(type: "pass-turn" | "pass-to-my-turn"): void {
     if (canPass) send({ type });
@@ -147,6 +150,7 @@ export function createPassing(send: (req: PassingRequest) => void, extraSettings
     buttons,
     banner,
     gear: wrap,
+    dispose: () => listeners.abort(),
     update(v, can) {
       const prev = until;
       view = v;

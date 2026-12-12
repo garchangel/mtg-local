@@ -21,7 +21,8 @@ export interface AdvisorConfig {
 export function createAdvisor(b: BrainSpec): LlmAdvisor | null {
   if (b.backend === "off") return null;
   if (b.backend === "ollama") return createOllamaAdvisor(b.prompts, b.model, b.options);
-  if (b.backend === "openai") return createOpenAiAdvisor(b.prompts, b.baseUrl ?? OPENAI_BASE_URL, b.model, b.options);
+  if (b.backend === "openai") return createOpenAiAdvisor(b.prompts, b.baseUrl ?? OPENAI_BASE_URL, b.model, b.options, b.apiKeyEnv);
+  if (b.backend === "bedrock") return createApiAdvisor(b.prompts, b.model ?? "anthropic.claude-haiku-5-5", "bedrock");
   return b.backend === "api" ? createApiAdvisor(b.prompts, b.model) : createCliAdvisor(b.prompts, b.model);
 }
 

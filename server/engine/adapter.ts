@@ -15,6 +15,8 @@ export interface CardView {
   tapped: boolean;
   faceDown: boolean;
   types: string[];
+  /** Creature types and other subtypes, for suggestions when a prompt asks to name one. */
+  subtypes?: string[];
   power?: number;
   toughness?: number;
   /** Printed (pre-modifier) power and toughness, to show buffs and debuffs. */
@@ -90,6 +92,8 @@ export interface StackItem {
   label: string;
   controller: number;
   sourceId?: number;
+  /** Full ability text, when the label is shortened. */
+  text?: string;
   /** CR 115.1: chosen targets, for arrows on the board. */
   targets?: Target[];
 }
