@@ -5,6 +5,9 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+- Cards you can choose in a graveyard or exile (a Reanimate target, a flashback cast) are highlighted and
+  clickable in the pile window, and the pile on the board gets a gold outline when it holds one.
+
 ## 0.4.0 (2026-12-12)
 
 Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).

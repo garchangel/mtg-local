@@ -526,10 +526,13 @@ export class Board {
     for (const zone of PILES) {
       const slot = this.pileSlot(region, zone);
       const count = zone === "graveyard" ? p.graveyardCount : p.exileCount;
+      // Only the top cards are drawn, so a choosable card deeper in (a Reanimate target) lights the whole pile.
+      const ids = new Set(this.pileCards(p.seat, zone).map((c) => c.id));
+      const live = this.actions.some((a) => a.cardId !== undefined && ids.has(a.cardId));
       const outline = new Graphics()
         .roundRect(slot.x - slot.w / 2, slot.y - slot.h / 2, slot.w, slot.h, 4)
         .fill({ color: 0x000000, alpha: 0.18 })
-        .stroke({ width: 1, color: 0xffffff, alpha: 0.14 });
+        .stroke(live ? { width: 2.5, color: 0xfbbf24 } : { width: 1, color: 0xffffff, alpha: 0.14 });
       outline.eventMode = "static";
       outline.cursor = count ? "pointer" : "default";
       outline.on("pointertap", () => count && this.openPile(p.seat, zone));

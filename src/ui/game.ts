@@ -657,9 +657,19 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   /** Lists every card in a graveyard or exile pile, newest first; hover a card to zoom. */
   function showPile(seat: number, zone: "graveyard" | "exile", cards: CardView[]): void {
     const who = view ? nameOf(view, seat) : "?";
-    const title = `${who === "You" ? "Your" : `${who}'s`} ${zone} (${cards.length})`;
-    const grid = h("div", { class: "pile-grid" }, ...[...cards].reverse().map(cardTile));
-    openPanel(title, cards.length ? grid : h("p", { class: "muted" }, "Empty."));
+    // Cards with an action here (a Reanimate target, a flashback cast) are clickable and listed first.
+    const acts = (c: CardView) => lastActions.filter((a) => a.cardId === c.id);
+    const newest = [...cards].reverse();
+    const live = newest.filter((c) => acts(c).length);
+    const tiles = [...live, ...newest.filter((c) => !live.includes(c))].map((c) => {
+      const tile = cardTile(c);
+      if (!live.includes(c)) return tile;
+      tile.classList.add("pick", "on");
+      tile.addEventListener("click", (e) => { close(); showCardMenu(c, acts(c), e.clientX, e.clientY); });
+      return tile;
+    });
+    const title = `${who === "You" ? "Your" : `${who}'s`} ${zone} (${cards.length})${live.length ? ": choose a highlighted card" : ""}`;
+    const close = openPanel(title, cards.length ? h("div", { class: "pile-grid" }, ...tiles) : h("p", { class: "muted" }, "Empty."));
   }
 
   /** A card image tile that zooms on hover. */
