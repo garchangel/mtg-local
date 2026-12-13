@@ -6,6 +6,9 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 ## Unreleased
 
 - New game: choose 2, 3 or 4 players. Engine test covers a three-player game.
+- LAN multiplayer: `LAN=1 npm start` lets friends on your network join with an invite link that carries a
+  shared host key. Seats can be set to Player; a new Join screen lists open seats. With several players, undo
+  is off and other machines can't spectate. See docs/adr/0013.
 - Play-test fixes (persona round 5). A seat whose engine AI finds no move now passes (or takes its first legal
   option) instead of freezing the game; a game that does stop says so in the hint line. The play log reads in
   order within a turn and adds what was missing: creatures that die, permanents exiled or bounced, searches

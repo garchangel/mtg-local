@@ -20,7 +20,7 @@ Unofficial fan project; personal use. Card data/images from Scryfall.
 ## Commands (full list in README.md)
 - `bash scripts/install.sh [--dry-run]` new machine: installs prerequisites per OS, gh sign-in, clone, setup, optional Ollama (attached to releases)
 - `npm run setup` first-time setup on a fresh clone (prereq check, packages, card data, prebuilt engine via gh, else source build)
-- `npm start` live server: frozen copy in .live/, built and served on http://commander.localhost:5174 (127.0.0.1 only); edits never touch it
+- `npm start` live server: frozen copy in .live/, built and served on http://commander.localhost:5174 (127.0.0.1 only unless LAN=1); edits never touch it
 - `npm run dev:all` dev API server (127.0.0.1:5176, restarts on edits) and Vite (localhost:5173)
 - `npm run dev` / `npm run dev:server` start either one
 - Live and dev share data/ (one SQLite file); a dev restart ends dev games only. Workflow: README "Live and dev servers"
@@ -42,9 +42,10 @@ style, skill. Brains, prompts and inference settings live in config/ai/ (brains.
 never hardcoded in server/ai. Models only pick among the engine's legal options; failures fall back to the engine.
 Env: AI_DEFAULT_BRAIN, LLM_BACKEND=off, TABLE_TALK=off, OLLAMA_HOST, OLLAMA_MODEL, OPENAI_BASE_URL, LOCAL_API_KEY, provider keys
 (ANTHROPIC_API_KEY, AWS_BEARER_TOKEN_BEDROCK + AWS_REGION, OPENAI_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY), AI_CONFIG_DIR, AI_DIFFICULTY (Medium),
-AI_STEP_MS (250), GAME_IDLE_MS (600000), OTEL_LOGS_EXPORTER (server logs, silent by default: console | otlp, via server/log.ts), ALLOWED_ORIGINS (also sets the accepted Host names), PORT, DB_PATH. Findings: docs/llm-local.md.
+AI_STEP_MS (250), GAME_IDLE_MS (600000), OTEL_LOGS_EXPORTER (server logs, silent by default: console | otlp, via server/log.ts), ALLOWED_ORIGINS (also sets the accepted Host names), LAN=1 + HOST_KEY (LAN play, server/lan.ts), PORT, DB_PATH. Findings: docs/llm-local.md.
 
 ## Current step
+Unreleased: LAN multiplayer (docs/adr/0013: LAN=1, shared host key, several human seats, Join screen), 2 to 4 players.
 0.5.0 released: one Skip turn control, explainability pass (src/ui/explain.ts,
 server/engine/log-lines.ts), OTel server logs (server/log.ts), scripts/install.sh.
 0.4.0: any Ollama model, Claude API with Claude Code fallback, face-down reminder art, choice windows,
