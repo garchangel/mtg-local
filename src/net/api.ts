@@ -58,15 +58,17 @@ export const api = {
   precons: () => req<Precon[]>("GET", "/api/precons"),
   importPrecon: (fileName: string) => req<{ id: number }>("POST", `/api/precons/${fileName}/import`),
   aiChoices: () => req<AiChoices>("GET", "/api/ai-choices"),
-  newGame: (deckIds: number[], humanSeat: number | null, ai: SeatAi[]) =>
-    req<{ id: string }>("POST", "/api/games", { deckIds, humanSeat, ai }),
+  newGame: (deckIds: number[], humanSeats: number[], ai: SeatAi[]) =>
+    req<{ id: string; humanSeats: number[] }>("POST", "/api/games", { deckIds, humanSeats, ai }),
+  /** Invite links when the host runs LAN mode; empty otherwise, and refused off the host machine. */
+  lan: () => req<{ urls: string[] }>("GET", "/api/lan"),
   deck: (id: number) => req<{ deck: DeckSummary & { cards: DeckCardRow[] } }>("GET", `/api/decks/${id}`),
   updateDeck: (id: number, name: string, text: string) => req<{ id: number; validation: Validation }>("PUT", `/api/decks/${id}`, { name, text }),
   archidekt: (link: string) => req<{ name: string; text: string }>("POST", "/api/decks/archidekt", { link }),
   suggestions: (id: number) => req<Suggestions>("GET", `/api/decks/${id}/suggestions`),
   bracket: (id: number) => req<Bracket | null>("GET", `/api/decks/${id}/bracket`),
   games: () => req<GameRecord[]>("GET", "/api/games"),
-  rematch: (gameId: string) => req<{ id: string; humanSeat: number | null }>("POST", `/api/games/${gameId}/rematch`),
+  rematch: (gameId: string) => req<{ id: string; humanSeats: number[] }>("POST", `/api/games/${gameId}/rematch`),
 };
 
 export interface DeckCardRow {

@@ -118,18 +118,29 @@ function seatFromDeck(db: DatabaseSync, lookup: CardLookup, deckId: number, i: n
   };
 }
 
+/** Human seats of a game setup; rows stored before LAN play hold a single `humanSeat`. */
+export function humanSeatsOf(setup: { humanSeats?: number[]; humanSeat?: number | null }): number[] {
+  return setup.humanSeats ?? (setup.humanSeat === undefined || setup.humanSeat === null ? [] : [setup.humanSeat]);
+}
+
 export async function createGame(
   db: DatabaseSync,
   lookup: CardLookup,
-  body: { deckIds: number[]; humanSeat?: number | null; ai?: (SeatAi | null)[] },
-): Promise<{ id: string }> {
+  body: { deckIds: number[]; humanSeats?: number[]; humanSeat?: number | null; ai?: (SeatAi | null)[] },
+): Promise<{ id: string; humanSeats: number[] }> {
   if (!Array.isArray(body.deckIds) || body.deckIds.length < 2 || body.deckIds.length > 4) {
     throw new Error("choose 2 to 4 decks");
   }
-  const humanSeat = body.humanSeat ?? null;
+  const humanSeats = humanSeatsOf(body);
+  if (!Array.isArray(humanSeats) || new Set(humanSeats).size !== humanSeats.length
+    || !humanSeats.every((n) => Number.isInteger(n) && n >= 0 && n < body.deckIds.length)) {
+    throw new Error("malformed human seats");
+  }
   const cfg = loadAiConfig();
   const aiCfg = (i: number): SeatAi => body.ai?.[i] ?? {};
-  const seats = body.deckIds.map((id, i) => seatFromDeck(db, lookup, Number(id), i, i === humanSeat, cfg.styles, aiCfg(i)));
+  const seats = body.deckIds.map((id, i) => seatFromDeck(db, lookup, Number(id), i, humanSeats.includes(i), cfg.styles, aiCfg(i)));
+  // With one human the seat is "You"; with several, each needs its own name.
+  if (humanSeats.length > 1) for (const i of humanSeats) seats[i]!.name = `Player ${i + 1}`;
   const id = randomUUID();
   const list = Object.values(cfg.brains);
   const problems = await brainProblems(list);
@@ -202,17 +213,17 @@ export async function createGame(
   try {
     await session.adapter.newGame({ gameId: id, seats });
     db.prepare("INSERT INTO games (id, setup, players) VALUES (?, ?, ?)").run(id,
-      JSON.stringify({ deckIds: body.deckIds, humanSeat, ai: body.ai ?? null }),
+      JSON.stringify({ deckIds: body.deckIds, humanSeats, ai: body.ai ?? null }),
       JSON.stringify(seats.map((x) => ({ name: x.name, deck: x.deckName, human: x.controller === "human" }))));
   } catch (e) {
     await session.adapter.dispose();
     throw e;
   }
   sessions.set(id, session);
-  addLog(session, null, `Game started. ${seats.map((x, i) => x.controller === "human" ? `${x.name}: you` : `${x.name}: ${session.brainNames[i]}, ${x.difficulty ?? process.env.AI_DIFFICULTY ?? "Medium"}, ${(x.persona ?? "").split(":")[0]}`).join("; ")}.`, "system");
+  addLog(session, null, `Game started. ${seats.map((x, i) => x.controller === "human" ? `${x.name}: ${humanSeats.length > 1 ? "player" : "you"}` : `${x.name}: ${session.brainNames[i]}, ${x.difficulty ?? process.env.AI_DIFFICULTY ?? "Medium"}, ${(x.persona ?? "").split(":")[0]}`).join("; ")}.`, "system");
   for (const n of notes) addLog(session, null, n, "system");
   void drive(session);
-  return { id };
+  return { id, humanSeats };
 }
 
 /** One fire-and-forget line of table talk from the local model, at most one per seat per cooldown. */
@@ -232,7 +243,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** End-of-game result and how each AI seat's brain played. */
 export function brainSummary(s: Pick<Session, "seats" | "advice" | "brainNames" | "log">, winner: number | null): string {
-  const result = winner === null ? "The game is a draw." : s.seats[winner]!.controller === "human" ? "You win!" : `${s.seats[winner]!.name} wins.`;
+  const result = winner === null ? "The game is a draw." : s.seats[winner]!.controller === "human" && s.seats.filter((x) => x.controller === "human").length === 1 ? "You win!" : `${s.seats[winner]!.name} wins.`;
   // The knockout lines already say why; repeat them so the game's story is in one place.
   const kos = s.log.filter((e) => e.source === "engine" && / loses? the game\b/.test(e.text)).map((e) => e.text.replace(/ loses? the game:? ?/, " out: "));
   const head = kos.length ? `${result} Knockouts: ${kos.join(". ")}.` : result;
@@ -424,11 +435,11 @@ export function listGames(db: DatabaseSync, limit = 50): GameRecord[] {
 }
 
 /** A new game with the same decks, seats and AI settings as an earlier one. */
-export async function rematch(db: DatabaseSync, lookup: CardLookup, gameId: string): Promise<{ id: string; humanSeat: number | null }> {
+export async function rematch(db: DatabaseSync, lookup: CardLookup, gameId: string): Promise<{ id: string; humanSeats: number[] }> {
   const row = db.prepare("SELECT setup FROM games WHERE id = ?").get(gameId) as { setup: string } | undefined;
   if (!row) throw new Error("game not found");
   const setup = JSON.parse(row.setup) as Parameters<typeof createGame>[2];
-  return { ...(await createGame(db, lookup, setup)), humanSeat: setup.humanSeat ?? null };
+  return createGame(db, lookup, setup);
 }
 
 export function attachGameSockets(wss: WebSocketServer): void {

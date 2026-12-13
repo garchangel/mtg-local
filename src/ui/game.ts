@@ -253,7 +253,8 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       btn.disabled = true;
       try {
         const r = await api.rematch(gameId);
-        location.hash = `game/${r.id}/${r.humanSeat ?? "watch"}`;
+        // Same setup, so each player keeps their seat.
+        location.hash = `game/${r.id}/${seat !== null && r.humanSeats.includes(seat) ? seat : r.humanSeats[0] ?? "watch"}`;
       } catch (e) {
         hint.textContent = e instanceof Error ? e.message : String(e);
         btn.disabled = false;

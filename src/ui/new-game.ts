@@ -22,7 +22,7 @@ function choice(label: string, items: { id: string; label: string; detail?: stri
 }
 
 export async function newGameScreen(root: HTMLElement, start: (gameId: string, seat: number | null) => void): Promise<void> {
-  const [decks, ai] = await Promise.all([api.decks(), api.aiChoices()]) as [DeckSummary[], AiChoices];
+  const [decks, ai, lan] = await Promise.all([api.decks(), api.aiChoices(), api.lan().catch(() => ({ urls: [] }))]) as [DeckSummary[], AiChoices, { urls: string[] }];
   const skills = ai.skills.map((id) => ({ id, label: SKILL_LABEL[id] ?? id }));
   if (decks.length === 0) {
     root.replaceChildren(h("div", { class: "page" },
@@ -46,12 +46,25 @@ export async function newGameScreen(root: HTMLElement, start: (gameId: string, s
     const aiBox = h("div", { class: "ai-profile" },
       h("label", {}, "Brain", brain), h("label", {}, "Style", style), h("label", {}, "Skill", skill));
     const profile = (): SeatAi => ({ brain: brain.value, style: style.value, skill: skill.value });
+    // LAN mode only: another person on the network takes this seat.
+    let player = false;
+    const aiBtn = h("button", { class: "on" }, "AI");
+    const playerBtn = h("button", {}, "Player");
+    const kind = h("div", { class: `segmented${i > 0 && lan.urls.length ? "" : " hidden"}`, role: "group", "aria-label": `Seat ${i + 1} played by` }, aiBtn, playerBtn);
+    const setKind = (p: boolean) => {
+      player = p;
+      aiBtn.classList.toggle("on", !p);
+      playerBtn.classList.toggle("on", p);
+      paint();
+    };
+    aiBtn.addEventListener("click", () => setKind(false));
+    playerBtn.addEventListener("click", () => setKind(true));
     const art = h("div", { class: "art" });
     const meta = h("div", { class: "meta" });
     const who = h("span");
     const card = h("div", { class: "seat-card" },
       h("div", { class: "who" }, h("span", { class: "dot", style: `background:${SEAT_COLORS[i]}` }), who),
-      art, sel, meta, aiBox);
+      art, sel, meta, kind, aiBox);
     const paint = () => {
       const d = byId.get(Number(sel.value)) as DeckSummary;
       art.replaceChildren(...d.commanderImages.slice(0, 1).map((id) => h("img", { src: imageUrl(id, "normal"), alt: d.commanders.join(" + ") })));
@@ -64,12 +77,14 @@ export async function newGameScreen(root: HTMLElement, start: (gameId: string, s
         chip.classList.remove("hidden");
       });
       const you = i === 0 && !watch;
-      who.textContent = you ? "You" : `AI ${i + 1}`;
+      const open = player && !watch;
+      who.textContent = you ? "You" : open ? "Open seat" : `AI ${i + 1}`;
       card.classList.toggle("you", you);
-      aiBox.classList.toggle("hidden", you);
+      aiBox.classList.toggle("hidden", you || open);
+      kind.classList.toggle("hidden", watch || i === 0 || !lan.urls.length);
     };
     sel.addEventListener("change", paint);
-    return { sel, paint, card, profile };
+    return { sel, paint, card, profile, isPlayer: () => player };
   });
   const repaint = () => {
     seatCards.forEach((s, i) => (s.paint(), s.card.classList.toggle("hidden", i >= count)));
@@ -104,10 +119,10 @@ export async function newGameScreen(root: HTMLElement, start: (gameId: string, s
     go.disabled = true;
     status.textContent = "Shuffling up...";
     try {
-      const humanSeat = watch ? null : 0;
       const seats = seatCards.slice(0, count);
-      const g = await api.newGame(seats.map((s) => Number(s.sel.value)), humanSeat, seats.map((s) => s.profile()));
-      start(g.id, humanSeat);
+      const humanSeats = watch ? [] : seats.flatMap((s, i) => i === 0 || s.isPlayer() ? [i] : []);
+      const g = await api.newGame(seats.map((s) => Number(s.sel.value)), humanSeats, seats.map((s) => s.profile()));
+      start(g.id, watch ? null : 0);
     } catch (e) {
       status.textContent = errorText(e);
       go.disabled = false;
@@ -134,7 +149,7 @@ export async function newGameScreen(root: HTMLElement, start: (gameId: string, s
           btn.disabled = true;
           try {
             const r = await api.rematch(g.id);
-            start(r.id, r.humanSeat);
+            start(r.id, r.humanSeats[0] ?? null);
           } catch (e) {
             status.textContent = errorText(e);
             btn.disabled = false;
