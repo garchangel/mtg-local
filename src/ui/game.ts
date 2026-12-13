@@ -200,6 +200,10 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     renderBoard();
     renderTurn(m.view, m.actions);
     if (stopped) hint.textContent = `Auto-pass stopped. ${stopped}. ${hint.textContent}`;
+    if (m.stalled) {
+      hint.textContent = `This game has stopped: ${m.stalled.replace(/\.?$/, ".")} Leave it, then use Rematch on New game to play the same decks again.`;
+      hint.className = "hint active";
+    }
     if (lastError) hint.textContent = `${lastError.replace(/\.?$/, ".")} ${hint.textContent}`;
     lastError = null;
     renderStack(m.view);
@@ -239,7 +243,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
         ...(lost.length ? [`lost ${lost.join(", ")}`] : []),
       ];
       since = null;
-      if (parts.length) playBody.prepend(h("div", { class: "entry system mine recap" }, `Since your last turn: ${parts.join("; ")}.`));
+      if (parts.length) playBody.append(h("div", { class: "entry system mine recap" }, `Since your last turn: ${parts.join("; ")}.`));
     }
   }
 
@@ -372,6 +376,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     if (seat !== null && actions.length) {
       hint.className = `hint active${hintCard() ? " has-card" : ""}`;
       hint.textContent = v.waiting.kind === "Priority" ? `Your move: ${priorityHint(v, plays)}`
+        : plays && /Target/.test(v.waiting.kind) ? `Your move: ${prompt} Click a glowing card (gold: an opponent's, blue: yours), or pick a button below.`
         : plays ? `Your move: ${prompt} Drag a glowing card onto the battlefield, or click it.` : `Your move: ${prompt}`;
     } else {
       hint.className = `hint${hintCard() ? " has-card" : ""}`;
@@ -558,6 +563,9 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     const nkey = nameChoices.map((a) => a.id).join();
     if (nkey !== nameKey) {
       nameKey = nkey;
+      // The prompt moved on (answered, or the AI decided): its window goes too, like the card picker.
+      closeName?.();
+      closeName = null;
       if (nameChoices.length) openNamePicker(nameChoices);
     }
     const rest = actions.filter((a) => a.cardId === undefined && a !== passAction && !choices.includes(a) && !nameChoices.includes(a));
@@ -575,7 +583,8 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     numberKeys();
     passBtn.classList.toggle("hidden", !passAction);
     if (passAction) {
-      const label = view?.stack.length ? "Resolve" : cardPlays ? "Pass" : "Next";
+      // With a stack, passing only resolves the top item once every player passes in turn; "Resolve" overpromised.
+      const label = view?.stack.length || cardPlays ? "Pass" : "Next";
       passBtn.replaceChildren(label, h("kbd", {}, "Space"));
       passBtn.title = cardPlays ? `Pass priority, skipping ${cardPlays} available play${cardPlays === 1 ? "" : "s"}` : passAction.label;
       passBtn.className = `${cardPlays ? "" : "primary "}lg pass`;
@@ -593,12 +602,14 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   }
 
   let nameKey = "";
+  let closeName: (() => void) | null = null;
   /** Named choices in a window: a short list as buttons, a long one (creature types, card names) behind a search box. */
   function openNamePicker(choices: ActionOption[]): void {
     const value = (a: ActionOption) => a.label.replace(/^Choose: /, "");
     if (choices.length <= 12) {
       const close = openPanel(view?.waiting.prompt ?? "Choose one", h("div", { class: "picker" }, h("div", { class: "name-list" },
         ...choices.map((a) => h("button", { onclick: () => { close(); socket.act(a.id); } }, value(a))))));
+      closeName = close;
       return;
     }
     const counts = new Map<string, number>();
@@ -617,6 +628,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     input.addEventListener("input", refresh);
     input.addEventListener("keydown", (e) => e.key === "Enter" && list.querySelector("button")?.click());
     const close = openPanel(view?.waiting.prompt ?? "Choose one", h("div", { class: "picker" }, input, note, list));
+    closeName = close;
     refresh();
     input.focus();
   }
@@ -644,7 +656,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
 
   let lastTurnHead = "";
   let talkTurnHead = "";
-  // Newest first, and each turn's header sits on top of that turn's own lines.
+  // Turns newest first; inside a turn, lines read top to bottom in the order they happened.
   let playBody: HTMLElement = log;
   let talkBody: HTMLElement = talk;
   /** The latest play-log lines, oldest first, for the elimination recap. */
@@ -677,7 +689,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
         addTalk(e, text, seatCls);
         continue;
       }
-      playBody.prepend(h("div", { class: `entry ${e.source}${seatCls}${aboutMe(e, text) ? " mine" : ""}` }, text));
+      playBody.append(h("div", { class: `entry ${e.source}${seatCls}${aboutMe(e, text) ? " mine" : ""}` }, text));
       countHit(text);
       recent.push(text);
       if (recent.length > 80) recent.shift();
@@ -701,7 +713,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     const who = e.seat !== null && view ? nameOf(view, e.seat) : "Table";
     const kind = notice ? "notice" : speech ? "say" : "thought";
     const verb = notice ? "advisor" : speech ? "says" : "thinks";
-    talkBody.prepend(h("div", { class: `entry ${kind}${seatCls}` },
+    talkBody.append(h("div", { class: `entry ${kind}${seatCls}` },
       h("span", { class: "who", style: e.seat !== null ? `color:var(--seat-${e.seat % 4})` : "" }, `${who} ${verb}`),
       h("span", {}, text.trim())));
     bump("talk");

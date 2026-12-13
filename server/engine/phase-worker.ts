@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { parentPort, workerData } from "node:worker_threads";
 import { blockProblem } from "./blocks.ts";
 import { mapGet, playerEffects, RING_LEVELS } from "./effects.ts";
-import { effectText, triggerOrderLabel, triggerText } from "./triggers.ts";
+import { effectText, thirdPerson, triggerOrderLabel, triggerText } from "./triggers.ts";
 import { storyLines } from "./story.ts";
 import { collapse, logLines, whose, type Line } from "./log-lines.ts";
 import type { ActionOption, AttackChoice, BlockChoice, CardView, GameView, PassingView, PlayerView, StackItem, Target, Zone, DieRoll } from "./adapter.ts";
@@ -40,6 +40,7 @@ let lastStack: { id: number; name: string }[] = [];
 let lastActive = -1;
 /** Per seat, the last thing that cost them life, for the knockout line. */
 const lastHit = new Map<number, string>();
+const hurtBy = new Map<number, Map<string, number>>();
 let legalCache: { seat: number; revision: number; actions: Any[] } | null = null;
 /** The engine checkpoint taken before a human's last own action, for undo. Cleared once another seat acts. */
 let checkpoint: { seat: number; json: string; scope: string } | null = null;
@@ -95,6 +96,7 @@ function cardView(o: Any): CardView {
     ...((o.face_down || o.foretold) && o.name && o.name !== "Hidden Card" ? { hiddenName: o.name } : {}),
     ...(o.foretold ? { foretold: true } : {}),
     types: o.card_types?.core_types ?? [],
+    ...(o.has_mana_ability ? { manaSource: true } : {}),
     ...(o.mana_cost?.type === "Cost" ? { manaValue: (o.mana_cost.generic ?? 0) + (o.mana_cost.shards ?? []).filter((x: Any) => x !== "X").length } : {}),
     ...(o.card_types?.subtypes?.length ? { subtypes: o.card_types.subtypes } : {}),
     ...(typeof o.power === "number" ? { power: o.power } : {}),
@@ -173,7 +175,7 @@ function costText(c: Any): string {
 function optionalCost(wf: Any): { name: string; costs: string[]; repeatable: boolean; paid: number; choice: boolean } {
   const d = wf.data ?? {};
   const add = d.cost ?? {};
-  const origin = d.origin && d.origin !== "Other" ? String(d.origin).toLowerCase() : add.type === "Kicker" ? "kicker" : "additional cost";
+  const origin = d.origin && d.origin !== "Other" ? String(d.origin).toLowerCase() : add.type === "Kicker" ? (add.data?.repeatable ? "multikicker" : "kicker") : "additional cost";
   const ctx = d.pending_cast?.ability?.context ?? {};
   const paid = Number(d.times_kicked || ctx.additional_cost_payment_count || 0);
   if (add.type === "Choice") return { name: origin, costs: (add.data ?? []).map(costText), repeatable: false, paid, choice: true };
@@ -257,6 +259,12 @@ function promptFor(st: Any, wf: Any): string {
   }
   if (wf.type === "SeparatePilesChooseOpponent") return "Choose an opponent to separate the cards into two piles";
   if (wf.type === "SeparatePilesChoice") return `Choose a pile${typeof d.current?.subject === "number" && d.current.subject !== d.player ? ` (${seatName(d.current.subject)}'s cards)` : ""}`;
+  if (wf.type === "ChooseXValue") return `${src(d.pending_cast?.object_id)}: choose a value for X (${d.min ?? 0} to ${d.max})`;
+  if (wf.type === "CastOffer") {
+    const k = d.kind?.type ?? d.kind;
+    const id = d.kind?.data?.object_id ?? d.kind?.data?.hit_card;
+    return `${words(String(k ?? "Offer"))}: cast ${id !== undefined ? objName(st, id) : "the offered card"} now?`;
+  }
   if (wf.type === "MiracleReveal") return `Miracle: cast ${objName(st, d.object_id)} for its miracle cost?`;
   return map[wf.type] ?? wf.type.replace(/([a-z])([A-Z])/g, "$1 $2");
 }
@@ -355,18 +363,30 @@ function view(viewer: number | null): GameView {
   const bearers = new Set(st.players.map((p: Any) => mapGet(st.ring_bearer, p.id)).filter((id: Any) => typeof id === "number"));
   for (const c of cards) if (bearers.has(c.id)) c.ringBearer = true;
 
+  // A spell mid-cast (choosing targets, paying) can still be hidden in an opponent's filtered view, though
+  // casting makes it public (CR 601.2a). Name it from the full state unless it really is face down.
+  let full: Any = null;
+  const stackName = (id: number): string => {
+    const name = objName(st, id);
+    if (!/^a face-down/.test(name) && name !== "a card") return name;
+    full ??= state(null).st;
+    return full.objects?.[id]?.face_down ? name : objName(full, id);
+  };
   const stack: StackItem[] = (st.stack ?? []).map((e: Any): StackItem => {
     const src = e.source_id;
     const kind = e.kind?.type ?? "Spell";
-    const desc = e.kind?.data?.description ?? e.kind?.data?.ability?.description;
+    const raw = e.kind?.data?.description ?? e.kind?.data?.ability?.description;
+    // Shown to anyone but its controller, "you" in the text means the controller.
+    const desc = typeof raw === "string" && viewer !== null && e.controller !== viewer
+      ? thirdPerson(raw, seatName(e.controller) === "You" ? "the human player" : seatName(e.controller)) : raw;
     const keyword = e.kind?.data?.action?.type;
     return {
       id: e.id,
       controller: e.controller,
       label: kind === "TriggeredAbility"
-        ? triggerText({ source_name: objName(st, src), description: e.kind?.data?.description })
-        : kind === "Spell" ? objName(st, src) : `${objName(st, src)} (${keyword ? words(String(keyword)) : "ability"})`,
-      ...(typeof desc === "string" && desc ? { text: effectText(desc, objName(st, src), 600) } : {}),
+        ? triggerText({ source_name: stackName(src), description: desc })
+        : kind === "Spell" ? stackName(src) : `${stackName(src)} (${keyword ? words(String(keyword)) : "ability"})`,
+      ...(typeof desc === "string" && desc ? { text: effectText(desc, stackName(src), 600) } : {}),
       ...(typeof src === "number" ? { sourceId: src } : {}),
       targets: abilityTargets(e.kind?.data?.ability),
     };
@@ -374,7 +394,7 @@ function view(viewer: number | null): GameView {
 
   // Abilities say so, or "X resolves" reads as the card being cast again.
   lastStack = (st.stack ?? []).map((e: Any) => {
-    const name = objName(st, e.source_id ?? e.id);
+    const name = stackName(e.source_id ?? e.id);
     const kind = e.kind?.type ?? "Spell";
     return { id: e.id, name: kind === "Spell" ? name : `${name}'s ${kind === "TriggeredAbility" ? "trigger" : "ability"}` };
   });
@@ -506,7 +526,11 @@ function ownedName(st: Any, id: number, me: number): string {
   // The shared names call the human "You"; an AI seat reading this needs a third-person owner.
   const who = holder === me ? "your" : seatName(holder) === "You" ? "the human player's" : whose(holder, seatName);
   const zone = o.zone === "Battlefield" ? "" : ` in ${who} ${zoneWord(o.zone)}`;
-  return zone ? `${objName(st, id)}${zone}` : `${who} ${objName(st, id)}`;
+  const name = objName(st, id);
+  if (zone) return `${name}${zone}`;
+  // "AI 3's face-down creature", not "AI 3's a face-down creature"; "The Balrog of Moria (yours)", not "your The Balrog".
+  if (/^(The|An?) /.test(name)) return `${name} (${who === "your" ? "yours" : who})`;
+  return `${who} ${name.replace(/^an? /, "")}`;
 }
 
 function targetName(st: Any, t: Any): string {
@@ -608,6 +632,7 @@ function describe(st: Any, a: Any): { label: string; cardId?: number; cardIds?: 
       return { label: c ? `${c.source_name}: ${effectText(c.description, c.source_name, 80)}` : `Option ${(d.index ?? 0) + 1}` };
     }
     case "CancelCast": return { label: "Cancel casting" };
+    case "ChooseAdventureFace": return { label: d.creature ? "Cast the creature" : "Cast the Adventure" };
     case "DecideOptionalCost": return { label: optionalCostLabel(st, d.index ?? 0) };
     case "OrderTriggers": return { label: triggerOrderLabel(st.waiting_for?.data?.triggers ?? [], d.order ?? []) };
     case "ActivateStation":
@@ -640,6 +665,8 @@ function legal(seat: number): { options: ActionOption[]; autoPass: boolean } {
   }
   // CR 903.9a: moving your commander back is almost always right; offer it first so a quick click keeps it.
   if (st.waiting_for?.type === "CommanderZoneChoice") actions = [...actions].sort((a, b) => Number(!!b.data?.accept) - Number(!!a.data?.accept));
+  // "Target nothing" first made Space (the first option) skip an optional target; real targets come first.
+  if (/TargetSelection$/.test(st.waiting_for?.type ?? "")) actions = [...actions].sort((a, b) => Number(a.type === "ChooseTarget" && !a.data?.target) - Number(b.type === "ChooseTarget" && !b.data?.target));
   // Harmful effects list opponents and their things first, so the first option is never yourself.
   if (HARMFUL.test(decisionText(st))) {
     const own = (a: Any) => {
@@ -694,6 +721,14 @@ function outcome(r: Any, action?: Any): { logs: Line[]; rolls: DieRoll[] } {
     const line = logs.find((l) => / casts? /.test(l.text) && l.text.includes(cast.name));
     if (line) line.text = `${line.text} (commander; next cast from the command zone costs ${commanderTax(state(null).st, cast)} more)`;
   }
+  // Life paid as part of casting (Toxic Deluge, Snuff Out) has no "effect resolves" source; say it was a cost.
+  const st = state(null).st;
+  const added = (st.stack ?? []).filter((x: Any) => !lastStack.some((y) => y.id === x.id) && x.kind?.type === "Spell");
+  for (const item of added) {
+    const who = seatName(item.controller);
+    const spell = objName(st, item.source_id ?? item.id);
+    for (const l of logs) if (l.text.startsWith(`${who} `) && /^.+ loses? \d+ life$/.test(l.text)) l.text = `${l.text} (paid to cast ${spell})`;
+  }
   return { logs, rolls };
 }
 
@@ -704,7 +739,9 @@ function nameNow(id: number): string {
 function logsFrom(r: Any): Line[] {
   const st = state(null).st;
   const controller = (id: number): number | undefined => st.objects?.[id]?.controller ?? st.objects?.[id]?.owner;
-  return logLines(r?.result?.log_entries ?? r?.log_entries ?? [], r?.result?.events ?? r?.events ?? [], { seatName, controller, lastHit });
+  const owner = (id: number): number | undefined => st.objects?.[id]?.owner;
+  const creature = (id: number): boolean => (st.objects?.[id]?.card_types?.core_types ?? []).includes("Creature");
+  return logLines(r?.result?.log_entries ?? r?.log_entries ?? [], r?.result?.events ?? r?.events ?? [], { seatName, controller, owner, creature, lastHit, hurtBy });
 }
 
 function rejected(r: Any): string | null {
@@ -749,10 +786,31 @@ function sameAction(a: Any, b: Any): boolean {
 }
 
 /** Heuristic AI's choice plus the labelled legal options, for the LLM advisor. */
+/**
+ * The engine AI sometimes proposes nothing (seen with two triggers on the stack mid-combat). Rather than freeze
+ * the table, pass priority if that is legal, else take the first legal option.
+ */
+function fallbackId(seat: number): string | null {
+  legal(seat);
+  if (!legalCache?.actions.length || legalCache.seat !== seat) return null;
+  const pass = legalCache.actions.findIndex((a) => a.type === "PassPriority");
+  return actionId(legalCache.revision, pass >= 0 ? pass : 0);
+}
+
 function aiPreview(seat: number, difficulty: string): Any {
   const opts = legal(seat);
   const p = w.get_ai_action_proposal(difficulty, seat);
-  if (!p) return { ok: false };
+  if (!p) {
+    const id = fallbackId(seat);
+    if (!id) return { ok: false };
+    const { st } = state(seat);
+    const label = opts.options.find((o) => o.id === id)?.label ?? "Pass";
+    return {
+      ok: true, kind: st.waiting_for.type, options: opts.options, heuristicId: id, heuristicLabel: label,
+      situation: situation(st, seat),
+      context: { ownTurn: st.active_player === seat, stack: st.stack?.length ?? 0, phase: String(st.phase), turn: st.turn_number },
+    };
+  }
   const idx = legalCache?.actions.findIndex((a) => sameAction(a, p.action)) ?? -1;
   const { st } = state(seat);
   return {
@@ -776,7 +834,10 @@ function aiAct(seat: number, difficulty: string, optionId: string | null): Any {
   }
   checkpoint = null;
   const p = w.get_ai_action_proposal(difficulty, seat);
-  if (!p) return { logs: [], acted: false };
+  if (!p) {
+    const id = fallbackId(seat);
+    return id ? aiAct(seat, difficulty, id) : { logs: [], acted: false };
+  }
   const r = w.submit_ai_action_proposal(p.token, seat, p.action);
   const err = rejected(r);
   if (err) throw new Error(`AI action rejected: ${err}`);
@@ -828,6 +889,7 @@ function newGame(cfg: { gameId: string; seats: SeatMeta[]; printings: Record<str
   printings = cfg.printings;
   legalCache = null;
   lastHit.clear();
+  hurtBy.clear();
   const lists = seats.map((s) => ({ commander: s.commander, main_deck: s.mainDeck }));
   const r = w.initialize_game(
     { player: lists[0], opponent: lists[1], ai_decks: lists.slice(2) },

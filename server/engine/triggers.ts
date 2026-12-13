@@ -34,3 +34,26 @@ export function triggerOrderLabel(triggers: Trigger[], order: number[]): string 
   }
   return `Resolve first: ${runs.map((r) => (r.n > 1 ? `${r.n}x ${r.text}` : r.text)).join(", then ")}`;
 }
+
+const S_VERBS = "lose|gain|draw|create|sacrifice|discard|put|return|search|mill|scry|surveil|look|reveal|choose|cast|pay|get|exile|shuffle|amass|investigate|proliferate|attack|win|control|untap|tap|copy|venture|take|add|play";
+
+/**
+ * Card text says "you" for its controller. Shown to someone else, "you" would read as the viewer:
+ * "you lose 1 life" becomes "AI 2 loses 1 life", "your graveyard" becomes "AI 2's graveyard".
+ */
+export function thirdPerson(text: string, who: string): string {
+  const s = (verb: string) => (/(ch|sh|ss|x)$/.test(verb) ? `${verb}es` : `${verb}s`);
+  return text
+    .replace(/\byour\b/gi, `${who}'s`)
+    .replace(/\byou (don't|do not)\b/gi, `${who} doesn't`)
+    .replace(/\byou (may|can|can't|cannot|must|would)\b/gi, (_a, m: string) => `${who} ${m}`)
+    .replace(/\byou have\b/gi, `${who} has`).replace(/\byou are\b/gi, `${who} is`).replace(/\byou do\b/gi, `${who} does`)
+    .replace(new RegExp(`\\byou (${S_VERBS})\\b`, "gi"), (_a, v: string) => `${who} ${s(v.toLowerCase())}`)
+    .replace(/\byou\b/gi, who)
+    // "AI 2 loses 1 life and amass" -> "and amasses": the second verb shares the rewritten subject.
+    .replace(new RegExp(`(${escape(who)} (?:${S_VERBS})e?s\\b[^.;]*? and )(${S_VERBS})\\b`, "gi"), (_a, head: string, v: string) => `${head}${s(v.toLowerCase())}`);
+}
+
+function escape(t: string): string {
+  return t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}

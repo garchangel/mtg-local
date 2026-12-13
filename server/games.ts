@@ -306,7 +306,9 @@ function withTokenArt(s: Session, view: GameView): GameView {
 async function sendState(s: Session, ws: WebSocket, seat: number | null): Promise<void> {
   const view = withTokenArt(s, await s.adapter.view(seat));
   const actions = seat !== null && view.waiting.seat === seat ? await s.adapter.legalActions(seat) : [];
-  ws.send(JSON.stringify({ type: "state", view, actions, log: s.log.slice(-100), opening: s.opening }));
+  // An errored game stops for good; say so instead of leaving a seat "deciding" forever.
+  const stalled = s.status === "error" ? [...s.log].reverse().find((l) => l.source === "system" && /could not act|Engine error/.test(l.text))?.text ?? "The game stopped." : undefined;
+  ws.send(JSON.stringify({ type: "state", view, actions, log: s.log.slice(-100), opening: s.opening, ...(stalled ? { stalled } : {}) }));
 }
 
 /**
@@ -363,7 +365,7 @@ async function drive(s: Session, show = false): Promise<void> {
       s.status = "running";
       const step = await s.adapter.stepAi(seat);
       if (!step) {
-        addLog(s, seat, "AI could not act; game paused.", "system");
+        addLog(s, seat, "AI could not act, so the game stopped.", "system");
         s.status = "error";
         break;
       }

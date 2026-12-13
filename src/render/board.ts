@@ -340,7 +340,9 @@ export class Board {
     const seen = new Set<number>();
     const playable = new Set(this.actions.filter((a) => a.cardId !== undefined).map((a) => a.cardId!));
     const groups = new Map<string, CardView[]>();
+    const out = new Set(view.players.filter((p) => p.lost).map((p) => p.seat));
     for (const c of view.cards) {
+      if (out.has(c.owner) && (c.zone === "graveyard" || c.zone === "exile")) continue;
       // Creatures (creature lands too) in front; lands and other permanents behind.
       const row = c.zone === "battlefield" ? (c.types.includes("Creature") ? "creature" : c.types.includes("Land") ? "land" : "back") : "";
       // Graveyard and exile piles belong to the card's owner, whoever controlled it last.
@@ -382,7 +384,7 @@ export class Board {
         } else {
           s.update(c);
         }
-        s.setPlayable(playable.has(c.id));
+        s.setPlayable(playable.has(c.id), /Target/.test(view.waiting.kind) && c.controller === view.viewer && c.zone === "battlefield");
         const at = where.get(c.id)!;
         s.setPileCount(at.depth === at.size - 1 ? at.size : 1);
         if (this.drag?.moved && this.drag.sprite === s) return;
@@ -523,6 +525,8 @@ export class Board {
 
   /** Outline, label and click target for each pile, drawn under the cards. */
   private drawPiles(p: PlayerView, region: Region): void {
+    // A knocked-out player's cards have left the game; no piles to show ("Ex 100").
+    if (p.lost) return;
     for (const zone of PILES) {
       const slot = this.pileSlot(region, zone);
       const count = zone === "graveyard" ? p.graveyardCount : p.exileCount;
@@ -544,7 +548,9 @@ export class Board {
       label.anchor.set(0.5, 0);
       const shown = Math.max(1, Math.min(count, PILE_SHOWN));
       label.position.set(slot.x, slot.y + slot.h / 2 + (shown - 1) * slot.h * PILE_STEP + 3);
-      this.chrome.addChild(outline, label);
+      this.chrome.addChild(outline);
+      // The label goes above the cards so a neighbouring pile never covers it.
+      this.hud.addChild(label);
     }
   }
 
@@ -570,7 +576,8 @@ export class Board {
       this.drawPiles(p, region);
       // Drawn before the nameplate so the cards peek out from behind it.
       if (!region.mine && p.handCount) this.chrome.addChild(this.handBacks(p.handCount, region));
-      this.chrome.addChild(this.nameplate(view, p, region));
+      // Above the cards (in the HUD) so permanents never hide hand size, Open or commander damage.
+      this.hud.addChild(this.nameplate(view, p, region));
       if (p.effects.length) this.hud.addChild(this.effectChips(p, region));
     }
   }
@@ -676,11 +683,14 @@ export class Board {
     });
     name.position.set(PLATE_H + 4, 9);
     c.addChild(name);
-    const cmd = Math.max(0, ...Object.values(p.commanderDamage));
-    // Untapped lands: roughly what the player can still cast or respond with this turn.
-    const open = boardOf(view, p.seat).openLands;
+    // The commander closest to 21, with whose it is ("Cmdr 14/21 AI 3"); the hover lists them all.
+    const [cmdId, cmd] = Object.entries(p.commanderDamage).sort((a, b) => b[1] - a[1])[0] ?? ["", 0];
+    const cmdOwner = view.cards.find((x) => x.id === Number(cmdId))?.owner;
+    const cmdFrom = cmdOwner === undefined ? "" : cmdOwner === view.viewer ? " yours" : ` ${view.players.find((x) => x.seat === cmdOwner)?.name ?? ""}`;
+    // Untapped mana sources: roughly what the player can still cast or respond with this turn.
+    const open = boardOf(view, p.seat).open;
     // CR 903.10a: 21 combat damage from one commander loses the game.
-    const extras = [`Open ${open}`, p.poison ? `Poison ${p.poison}/10` : "", cmd ? `Cmdr ${cmd}/21` : ""].filter(Boolean).join("  ");
+    const extras = [`Open ${open}`, p.poison ? `Poison ${p.poison}/10` : "", cmd ? `Cmdr ${cmd}/21${cmdFrom}` : ""].filter(Boolean).join("  ");
     const danger = cmd >= 15 || p.poison >= 7;
     // Narrow plates break the stats over two lines instead of running past the edge.
     const compact = region.plateW < 200;
@@ -722,15 +732,16 @@ export class Board {
 }
 
 /** A player's board at a glance: creatures and their total power, lands and how many are untapped. */
-export function boardOf(view: GameView, seat: number): { creatures: number; power: number; lands: number; openLands: number } {
+export function boardOf(view: GameView, seat: number): { creatures: number; power: number; sources: number; open: number } {
   const mine = view.cards.filter((c) => c.zone === "battlefield" && c.controller === seat);
   const creatures = mine.filter((c) => c.types.includes("Creature"));
-  const lands = mine.filter((c) => c.types.includes("Land"));
+  // Lands, mana rocks, Treasures, mana creatures. Each counts once; a Sol Ring makes two.
+  const sources = mine.filter((c) => c.manaSource || c.types.includes("Land"));
   return {
     creatures: creatures.length,
     power: creatures.reduce((n, c) => n + Math.max(0, c.power ?? 0), 0),
-    lands: lands.length,
-    openLands: lands.filter((c) => !c.tapped).length,
+    sources: sources.length,
+    open: sources.filter((c) => !c.tapped).length,
   };
 }
 
@@ -743,7 +754,7 @@ export function plateDetail(view: GameView, p: PlayerView): PlayerEffect {
   const b = boardOf(view, p.seat);
   const lines = [
     `Life ${p.life}. Hand ${p.handCount} cards, library (Lib) ${p.libraryCount}, graveyard (GY) ${p.graveyardCount}, exile (Ex) ${p.exileCount}.`,
-    `Board: ${b.creatures} creature${b.creatures === 1 ? "" : "s"} with ${b.power} total power; ${b.openLands} of ${b.lands} lands untapped (Open).`,
+    `Board: ${b.creatures} creature${b.creatures === 1 ? "" : "s"} with ${b.power} total power; ${b.open} of ${b.sources} mana sources untapped (Open; lands, mana rocks, Treasures).`,
     ...(p.poison ? [`Poison counters: ${p.poison} of 10.`] : []),
     ...(cmd.length ? cmd : ["No commander damage taken. 21 combat damage from one commander knocks a player out."]),
     "TAX on a commander: extra mana its next cast from the command zone costs, 2 more per earlier cast.",

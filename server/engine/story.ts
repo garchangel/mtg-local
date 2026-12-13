@@ -42,9 +42,17 @@ export function storyLines(lines: Line[], events: Any[], action: Any, ctx: Story
       // CR 725.2: who the monarch is changes the end-step draw; the chip alone moves silently.
       const who = seatName(d.player_id);
       out.push({ seat: d.player_id, text: `${who} ${who === "You" ? "become" : "becomes"} the monarch` });
-    } else if (e?.type === "StackResolved" && lastStack.length >= 2 && (d.outcome ?? "Resolved") === "Resolved") {
+    } else if (e?.type === "StackResolved" && (d.outcome ?? "Resolved") === "Resolved") {
+      // A spell alone on the stack resolves as cast; a trigger or ability alone would otherwise go unmentioned.
       const item = lastStack.find((x) => x.id === d.object_id);
-      if (item) out.push({ seat: null, text: `${item.name} resolves` });
+      if (item && (lastStack.length >= 2 || / (trigger|ability)$/.test(item.name))) out.push({ seat: null, text: `${item.name} resolves` });
+    } else if (e?.type === "PlayerCounterChanged" && typeof d.player === "number" && d.delta) {
+      // CR 122.1f: ten poison counters lose the game, so each change is worth a line.
+      const kind = String(d.counter_kind?.type ?? d.counter_kind ?? "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+      const who = seatName(d.player);
+      const n = Math.abs(d.delta);
+      const verb = d.delta > 0 ? (who === "You" ? "get" : "gets") : (who === "You" ? "lose" : "loses");
+      out.push({ seat: d.player, text: `${who} ${verb} ${n} ${kind} counter${n === 1 ? "" : "s"}` });
     }
   }
   // Milled cards are public; one line per player.
@@ -53,6 +61,15 @@ export function storyLines(lines: Line[], events: Any[], action: Any, ctx: Story
   for (const [seat, n] of milled) {
     const who = seatName(seat);
     out.push({ seat, text: `${who} ${who === "You" ? "mill" : "mills"} ${n} card${n === 1 ? "" : "s"}` });
+  }
+  // Hand sizes are public; the turn's normal draw is not news, extra draws are.
+  const drawStep = events.some((e) => e?.type === "PhaseChanged" && e.data?.phase === "Draw");
+  const drew = new Map<number, number>();
+  for (const e of events) if (e?.type === "CardDrawn" && typeof e.data?.player_id === "number") drew.set(e.data.player_id, (drew.get(e.data.player_id) ?? 0) + 1);
+  for (const [seat, n] of drew) {
+    if (drawStep && n === 1) continue;
+    const who = seatName(seat);
+    out.push({ seat, text: `${who} ${who === "You" ? "draw" : "draws"} ${n} card${n === 1 ? "" : "s"}` });
   }
   // A cast or activation with something already on the stack responds to the top item.
   const top = lastStack[lastStack.length - 1];

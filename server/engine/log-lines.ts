@@ -11,8 +11,14 @@ export interface LogContext {
   seatName: (seat: number) => string;
   /** Controller of an object (its owner once it has left the battlefield); undefined when unknown. */
   controller: (id: number) => number | undefined;
+  /** Owner of an object, for lines about control changing. */
+  owner?: (id: number) => number | undefined;
+  /** Whether an object is a creature (it "dies" rather than "goes to the graveyard"). */
+  creature?: (id: number) => boolean;
   /** Per seat, the last thing that cost them life. Kept across calls so a knockout can name it. */
   lastHit: Map<number, string>;
+  /** Per seat, life lost to each source this game. Kept across calls so a knockout can name the main one. */
+  hurtBy?: Map<number, Map<string, number>>;
 }
 
 const LOSS_REASONS: Record<string, string> = {
@@ -62,15 +68,40 @@ function list(names: string[]): string {
 
 type LifeLine = Line & { life?: { key: string; who: number[]; gain: boolean; n: number; src: string } };
 
-export function logLines(entries: Any[], events: Any[], ctx: LogContext): Line[] {
+export function logLines(entries: Any[], events: Any[], base: LogContext): Line[] {
+  // A token that died is gone from the state by now; the engine's zone-change record still knows it.
+  const rec = new Map<number, Any>();
+  for (const e of events) if (e?.type === "ZoneChanged" && e.data?.record) rec.set(e.data.object_id, e.data.record);
+  const ctx: LogContext = {
+    ...base,
+    controller: (id) => base.controller(id) ?? rec.get(id)?.controller,
+    owner: (id) => (base.owner ?? base.controller)(id) ?? rec.get(id)?.owner,
+    creature: (id) => !!base.creature?.(id) || (rec.get(id)?.core_types ?? []).includes("Creature"),
+  };
   const { seatName } = ctx;
   const text = (segs: Seg[]) => entryText(segs, seatName);
-  const owned = (card: Any) => {
-    const c = typeof card?.object_id === "number" ? ctx.controller(card.object_id) : undefined;
-    return card?.name && c !== undefined ? `${whose(c, seatName)} ${card.name}` : (card?.name || "a face-down card");
+  const owned = (card: Any, by: ((id: number) => number | undefined) = ctx.controller) => {
+    const c = typeof card?.object_id === "number" ? by(card.object_id) : undefined;
+    if (c === undefined) return card?.name || "a face-down card";
+    // "your The Balrog" reads badly; names that start with an article take the owner after them.
+    if (/^(The|A|An) /.test(card?.name ?? "")) return `${card.name} (${seatName(c) === "You" ? "yours" : `${seatName(c)}'s`})`;
+    return `${whose(c, seatName)} ${card?.name || "face-down card"}`;
   };
+  const hurt = (who: number, src: string, n: number) => {
+    if (!ctx.hurtBy) return;
+    const m = ctx.hurtBy.get(who) ?? new Map<string, number>();
+    m.set(src, (m.get(src) ?? 0) + n);
+    ctx.hurtBy.set(who, m);
+  };
+  // Cards an Essential line already accounts for (destroyed, sacrificed, exiled by name), so a zone move adds nothing.
+  const told = new Set<number>();
+  for (const e of entries) {
+    if (e.presentation?.importance === "Detail" || !["Destroy", "Zone"].includes(e.category)) continue;
+    for (const sg of e.segments ?? []) if (sg.type === "CardName" && typeof sg.value?.object_id === "number") told.add(sg.value.object_id);
+  }
   const lost = new Map<number, string[]>();
   for (const e of events) if (e?.type === "PlayerLost") lost.set(e.data.player_id, (e.data.reasons ?? []).map(String));
+  const gone = new Set<number>([...lost.keys(), ...events.filter((e) => e?.type === "PlayerEliminated").map((e) => e.data?.player_id)]);
   const pub: Any[] = entries.filter((e) => e.presentation?.visibility === "Public");
   const out: LifeLine[] = [];
   let lastDamage: { card: Any; n: number } | null = null;
@@ -80,11 +111,44 @@ export function logLines(entries: Any[], events: Any[], ctx: LogContext): Line[]
     const raw = text(segs);
     const first = segs[0];
     if (pub[i].presentation?.importance === "Detail") {
-      // Of the detail lines only public cards leaving a graveyard or exile matter (reanimation, a card returned).
-      const m = /^.+ moves from (graveyard|exile) to (battlefield|hand)$/.exec(raw);
+      // Detail lines that matter: public cards changing zones with no other line saying so, and searches.
+      const m = /^.+ moves from (\w+) to (\w+)$/.exec(raw);
       if (m && first?.type === "CardName") {
-        const c = ctx.controller(first.value.object_id);
-        out.push({ seat: c ?? null, text: `${owned(first.value)} returns from the ${m[1]} to the ${m[2]}` });
+        const id: number = first.value.object_id;
+        const c = ctx.controller(id);
+        const name = owned(first.value);
+        const moved: Record<string, string> = {
+          "graveyard>battlefield": `${name} returns from the graveyard to the battlefield`,
+          "graveyard>hand": `${name} returns from the graveyard to its owner's hand`,
+          "exile>battlefield": `${name} returns from exile to the battlefield`,
+          "exile>hand": `${name} returns from exile to its owner's hand`,
+          "library>battlefield": `${name} is put onto the battlefield from the library`,
+          "library>exile": `${name} is exiled from the top of the library`,
+          "battlefield>hand": `${name} returns to its owner's hand`,
+          "battlefield>exile": `${name} is exiled`,
+          "battlefield>library": `${name} is put into its owner's library`,
+          // CR 700.4: "dies" means a creature put into a graveyard from the battlefield.
+          "battlefield>graveyard": `${name} ${ctx.creature?.(id) ? "dies" : "is put into its owner's graveyard"}`,
+        };
+        const text = moved[`${m[1]}>${m[2]}`];
+        const fromBattlefield = m[1] === "battlefield";
+        // CR 800.4a: a player who leaves the game takes their cards along; the knockout line covers it.
+        const by = (ctx.owner ?? ctx.controller)(id);
+        if (by !== undefined && gone.has(by)) continue;
+        if (text && !(fromBattlefield && told.has(id))) {
+          out.push({ seat: c ?? null, text });
+          told.add(id);
+        }
+        continue;
+      }
+      const search = /^(.+) searches their library$/.exec(raw);
+      if (search && first?.type === "PlayerName") {
+        const who: number = first.value.player_id;
+        const next: Seg[] = pub[i + 1]?.segments ?? [];
+        const via = next[0]?.type === "CardName" && /'s effect resolves$/.test(text(next)) ? ` (${owned(next[0].value)})` : "";
+        const found = events.some((e) => e?.type === "ZoneChanged" && e.data?.from === "Library" && e.data?.to !== "Graveyard");
+        const n = seatName(who);
+        out.push({ seat: who, text: `${n} ${n === "You" ? "search your" : "searches their"} library${via}${found ? "" : " and finds nothing"}` });
       }
       continue;
     }
@@ -95,7 +159,10 @@ export function logLines(entries: Any[], events: Any[], ctx: LogContext): Line[]
     if (dmg && first?.type === "CardName") {
       lastDamage = { card: first.value, n: Number(dmg[1]) };
       const to = segs.slice(1).find((s) => s.type === "PlayerName")?.value.player_id;
-      if (typeof to === "number") ctx.lastHit.set(to, `${dmg[1]} ${dmg[2] ?? ""}damage from ${owned(first.value)}`);
+      if (typeof to === "number") {
+        ctx.lastHit.set(to, `${dmg[1]} ${dmg[2] ?? ""}damage from ${owned(first.value)}`);
+        hurt(to, owned(first.value), Number(dmg[1]));
+      }
     }
 
     const life = /^(.+) (loses|gains) (\d+) life$/.exec(raw);
@@ -114,7 +181,10 @@ export function logLines(entries: Any[], events: Any[], ctx: LogContext): Line[]
         src = `lifelink, ${owned(lastDamage.card)}`;
         srcSeat = who;
       }
-      if (!gain && src) ctx.lastHit.set(who, `${n} life lost to ${src}`);
+      if (!gain && src) {
+        ctx.lastHit.set(who, `${n} life lost to ${src}`);
+        hurt(who, src, n);
+      }
       const key = `${src}|${gain}|${n}`;
       const prev = out[out.length - 1];
       if (src && prev?.life?.key === key && !prev.life.who.includes(who)) prev.life.who.push(who);
@@ -127,17 +197,29 @@ export function logLines(entries: Any[], events: Any[], ctx: LogContext): Line[]
       const who: number = first.value.player_id;
       const reasons = lost.get(who) ?? [];
       const why = reasons.map((r) => LOSS_REASONS[r] ?? r.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()).join(", ");
-      const hit = reasons.some((r) => r === "LifeTotal" || r === "CommanderDamage") ? ctx.lastHit.get(who) : undefined;
-      out.push({ seat: who, text: `${youGrammar(raw)}${why ? `: ${why}` : ""}${hit ? `; last hit: ${hit}` : ""}` });
+      const byLife = reasons.some((r) => r === "LifeTotal" || r === "CommanderDamage");
+      const hit = byLife ? ctx.lastHit.get(who) : undefined;
+      // The last hit can be a 1/1 finishing the job; name who did the most too.
+      const most = byLife ? [...(ctx.hurtBy?.get(who) ?? new Map<string, number>())].sort((a, b) => b[1] - a[1])[0] : undefined;
+      const mostText = most && !(hit ?? "").endsWith(most[0]) ? `; most life lost to ${most[0]} (${most[1]})` : "";
+      out.push({ seat: who, text: `${youGrammar(raw)}${why ? `: ${why}` : ""}${hit ? `; last hit: ${hit}` : ""}${mostText}` });
       continue;
     }
     // "is eliminated" repeats the knockout line above it.
     if (/ is eliminated$/.test(raw) && playerSeg && lost.has(playerSeg.value.player_id)) continue;
 
-    // A line about a card names whose card it is, and belongs to that player (its colour in the log).
-    if (first?.type === "CardName" && first.value?.name) {
+    // Control changes: the card is still its owner's, whoever controls it now.
+    const ctrl = /^.+ changed controller from (.+) to (.+)$/.exec(raw);
+    if (ctrl && first?.type === "CardName") {
       const c = ctx.controller(first.value.object_id);
-      out.push({ seat: c ?? playerSeg?.value.player_id ?? null, text: youGrammar(`${owned(first.value)}${raw.slice(first.value.name.length)}`) });
+      out.push({ seat: c ?? null, text: `${owned(first.value, ctx.owner ?? ctx.controller)}: control passes from ${ctrl[1]} to ${ctrl[2]}` });
+      continue;
+    }
+    // A line about a card names whose card it is, and belongs to that player (its colour in the log).
+    if (first?.type === "CardName") {
+      const c = ctx.controller(first.value?.object_id);
+      const shown = first.value?.name || "a face-down card";
+      out.push({ seat: c ?? playerSeg?.value.player_id ?? null, text: youGrammar(`${owned(first.value)}${raw.slice(shown.length)}`) });
       continue;
     }
     out.push({ seat: playerSeg ? playerSeg.value.player_id : null, text: youGrammar(raw) });
@@ -167,9 +249,11 @@ export function collapse(lines: Line[]): Line[] {
   const out: Line[] = [];
   for (let i = 0; i < same.length;) {
     let j = i;
-    while (j < same.length && / is destroyed$/.test(same[j]!.text)) j++;
-    if (j - i >= 3) {
-      out.push({ seat: null, text: `${j - i} permanents are destroyed: ${same.slice(i, j).map((l) => l.text.replace(/ is destroyed$/, "").replace(/^Your /, "your ")).join(", ")}` });
+    const verb = / (is destroyed|is exiled|dies)$/.exec(same[i]!.text)?.[1];
+    while (verb && j < same.length && same[j]!.text.endsWith(` ${verb}`)) j++;
+    if (verb && j - i >= 3) {
+      const what = verb === "dies" ? "creatures die" : `permanents are ${verb.slice(3)}`;
+      out.push({ seat: null, text: `${j - i} ${what}: ${same.slice(i, j).map((l) => l.text.slice(0, -verb.length - 1).replace(/^Your /, "your ")).join(", ")}` });
       i = j;
     } else out.push(same[i++]!);
   }

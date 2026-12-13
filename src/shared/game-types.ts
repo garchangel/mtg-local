@@ -23,7 +23,7 @@ export type {
 import type { ActionOption, DieRoll, GameView, LogEntry, OpeningRoll, PassingRequest } from "../../server/engine/adapter";
 
 export type ServerMessage =
-  | { type: "state"; view: GameView; actions: ActionOption[]; log: LogEntry[]; opening: OpeningRoll }
+  | { type: "state"; view: GameView; actions: ActionOption[]; log: LogEntry[]; opening: OpeningRoll; stalled?: string }
   | { type: "dice"; rolls: DieRoll[] }
   | { type: "error"; message: string };
 

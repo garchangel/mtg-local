@@ -28,3 +28,13 @@ test("responses and resolutions are marked only when the stack is in play", () =
   assert.deepEqual(storyLines([], [{ type: "StackResolved", data: { object_id: 2 } }], { type: "PassPriority" }, ctx(stack)).map((l) => l.text), ["Disallow resolves"]);
   assert.deepEqual(storyLines([], [{ type: "StackResolved", data: { object_id: 1 } }], { type: "PassPriority" }, ctx([stack[0]!])), []);
 });
+
+test("poison counters and extra draws are logged; the draw step's card is not", () => {
+  const out = storyLines([], [
+    { type: "PlayerCounterChanged", data: { player: 1, counter_kind: "Poison", delta: 3 } },
+    { type: "CardDrawn", data: { player_id: 1 } }, { type: "CardDrawn", data: { player_id: 1 } },
+  ], undefined, ctx());
+  assert.deepEqual(out.map((l) => l.text), ["AI 2 gets 3 poison counters", "AI 2 draws 2 cards"]);
+  const step = storyLines([], [{ type: "PhaseChanged", data: { phase: "Draw" } }, { type: "CardDrawn", data: { player_id: 1 } }], undefined, ctx());
+  assert.deepEqual(step, []);
+});

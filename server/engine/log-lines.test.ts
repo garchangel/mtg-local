@@ -68,3 +68,46 @@ test("repeats get a count and board wipes one line", () => {
   assert.deepEqual(texts(collapse(L("Your Soldier is destroyed", "AI 2's Dragon is destroyed", "AI 3's Elf is destroyed"))),
     ["3 permanents are destroyed: your Soldier, AI 2's Dragon, AI 3's Elf"]);
 });
+
+const Z = (value: string) => ({ type: "Zone", value });
+const move = (id: number, name: string, from: string, to: string) => E("Zone", "Detail", C(id, name), T(" moves from "), Z(from), T(" to "), Z(to));
+
+test("cards leaving the battlefield get a line unless another line already says so", () => {
+  const c = { ...ctx(), creature: (id: number) => id === 30 };
+  const out = logLines([
+    move(30, "Giada, Font of Hope", "Battlefield", "Graveyard"),
+    move(47, "Sol Ring", "Battlefield", "Exile"),
+    move(7, "Shivan Devastator", "Battlefield", "Graveyard"),
+    E("Destroy", "Essential", C(7, "Shivan Devastator"), T(" is destroyed")),
+  ], [], c);
+  assert.deepEqual(texts(out), ["Your Giada, Font of Hope dies", "Your Sol Ring is exiled", "AI 3's Shivan Devastator is destroyed"]);
+});
+
+test("searches name their source and say when nothing was found", () => {
+  const search = E("Special", "Detail", P(1), T(" searches their library"));
+  assert.deepEqual(texts(logLines([search, resolves(67, "Green Sun's Zenith")], [], ctx())), ["AI 2 searches their library (AI 2's Green Sun's Zenith) and finds nothing"]);
+  const found = [{ type: "ZoneChanged", data: { from: "Library", to: "Battlefield" } }];
+  assert.deepEqual(texts(logLines([search], found, ctx())), ["AI 2 searches their library"]);
+});
+
+test("control changes keep the owner; face-down cards keep their controller", () => {
+  const c = { ...ctx(), owner: (id: number) => (id === 47 ? 1 : controllers[id]) };
+  const out = logLines([
+    E("State", "Context", C(47, "Astral Cornucopia"), T(" changed controller from "), P(1), T(" to "), P(0)),
+    E("Combat", "Essential", C(7, ""), T(" attacks "), P(0)),
+  ], [], c);
+  assert.deepEqual(texts(out), ["AI 2's Astral Cornucopia: control passes from AI 2 to You", "AI 3's face-down card attacks You"]);
+  assert.equal(out[1]!.seat, 2, "the attacker's colour, not the defender's");
+});
+
+test("a knocked-out player's cards leaving the game add no lines", () => {
+  const out = logLines([move(47, "Plains", "Battlefield", "Exile"), E("Game", "Essential", P(0), T(" loses the game"))],
+    [{ type: "PlayerLost", data: { player_id: 0, reasons: ["LifeTotal"] } }], ctx());
+  assert.deepEqual(texts(out), ["You lose the game: life fell to 0"]);
+});
+
+test("a token that died is named with its owner from the engine's record", () => {
+  const out = logLines([move(900, "Zombie", "Battlefield", "Graveyard")],
+    [{ type: "ZoneChanged", data: { object_id: 900, from: "Battlefield", to: "Graveyard", record: { controller: 3, owner: 3, core_types: ["Creature"] } } }], ctx());
+  assert.deepEqual(texts(out), ["AI 4's Zombie dies"]);
+});

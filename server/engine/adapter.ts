@@ -38,6 +38,8 @@ export interface CardView {
   commanderTax?: number;
   /** Printed mana value (X counts 0); spells only, for "why can't I play anything". */
   manaValue?: number;
+  /** A permanent with a mana ability (lands, mana rocks, Treasures, mana creatures). */
+  manaSource?: boolean;
   /** CR 701.54: the creature the Ring is on. */
   ringBearer?: boolean;
   /** CR 508.1b: what this attacking creature attacks. */

@@ -11,6 +11,9 @@ test("the note follows what is asked: a decision, the stack, your main phase, or
   assert.match(explainNow(view({}), 0)!, /one land per turn/);
   assert.equal(explainNow(view({ waiting: { seat: 2, kind: "Priority", prompt: "" }, activePlayer: 2 }), 0), null);
   assert.equal(explainNow(view({}), null), null, "spectators get no notes");
+  const other = { waiting: { seat: 2, kind: "Priority", prompt: "" }, activePlayer: 2 };
+  assert.equal(explainNow(view({ ...other, phase: "Pre Combat Main" }), 0), null, "a main phase is not combat");
+  assert.match(explainNow(view({ ...other, phase: "Declare Attackers" }), 0)!, /unblocked attackers/);
 });
 
 test("commander hover: one line for experts, the rules when explaining", () => {

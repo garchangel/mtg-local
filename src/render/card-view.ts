@@ -12,6 +12,8 @@ const RADIUS = 5;
 
 const GLOW_PLAYABLE = 0xfbbf24;
 const GLOW_ATTACK = 0xef4444;
+/** A choosable target you control: told apart from opponents' cards so you don't aim at your own by mistake. */
+const GLOW_OWN = 0x60a5fa;
 
 const textureCache = new Map<string, Promise<Texture>>();
 function loadTexture(id: string): Promise<Texture> {
@@ -148,12 +150,12 @@ export class CardSprite extends Container {
         /* keep placeholder */
       });
     }
-    this.setGlow(card.attacking ? GLOW_ATTACK : this.glowColor === GLOW_PLAYABLE ? GLOW_PLAYABLE : null);
+    this.setGlow(card.attacking ? GLOW_ATTACK : this.glowColor === GLOW_PLAYABLE || this.glowColor === GLOW_OWN ? this.glowColor : null);
   }
 
-  setPlayable(on: boolean): void {
+  setPlayable(on: boolean, own = false): void {
     if (this.card.attacking) return;
-    this.setGlow(on ? GLOW_PLAYABLE : null);
+    this.setGlow(on ? (own ? GLOW_OWN : GLOW_PLAYABLE) : null);
   }
 
   /** Count chip on the top card of a pile of identical permanents; 1 hides it. */

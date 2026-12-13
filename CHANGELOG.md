@@ -5,6 +5,21 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+- Play-test fixes (persona round 5). A seat whose engine AI finds no move now passes (or takes its first legal
+  option) instead of freezing the game; a game that does stop says so in the hint line. The play log reads in
+  order within a turn and adds what was missing: creatures that die, permanents exiled or bounced, searches
+  (with their source, or "finds nothing"), extra draws, poison counters, triggers resolving alone, control
+  changes (owner kept), life paid to cast a spell, and the main damage source in knockouts. Opponents' card
+  text on the stack reads in the third person ("AI 2 loses 1 life"), not as if it meant you. The explain notes
+  show combat notes in combat (not main phases) and are corrected against the rules. Nameplates sit above the
+  cards, count untapped mana rocks and Treasures in Open, and name the commander behind Cmdr damage. Your own
+  targetable permanents glow blue; real targets come before "Target nothing". Knocked-out players show no
+  piles. Readable prompts for X costs, cast offers and Adventures; "multikicker"; the pass button no longer
+  says Resolve; a spell being cast shows its name, not "a face-down card"; the creature-type window closes
+  when its prompt ends.
+- Docs: architecture decision records in `docs/adr/` replace the spike, research, decision and plan docs and
+  the play-test feedback docs; CONTRIBUTING.md; README covers the explain notes and links both.
+
 ## 0.5.0 (2026-12-13)
 
 Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
