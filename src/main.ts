@@ -1,10 +1,11 @@
 // App shell: top bar with tabs for decks, precons, new game, and the game screen.
 import "./style.css";
-import { Crown, Layers, Package, Swords } from "lucide";
+import { Crown, Layers, LogIn, Package, Swords } from "lucide";
 import { decksScreen } from "./ui/decks";
 import { preconsScreen } from "./ui/precons";
 import { newGameScreen } from "./ui/new-game";
 import { gameScreen } from "./ui/game";
+import { joinScreen } from "./ui/join";
 import { h } from "./ui/dom";
 import { icon } from "./ui/icons";
 
@@ -17,6 +18,7 @@ const tabs = [
   { key: "decks", label: "Decks", icon: Layers },
   { key: "precons", label: "Precons", icon: Package },
   { key: "new", label: "New game", icon: Swords },
+  { key: "join", label: "Join", icon: LogIn },
 ] as const;
 
 function nav(active: string, inGame: boolean): HTMLElement {
@@ -38,6 +40,10 @@ async function route(): Promise<void> {
   if (game) {
     const seat = game[2] === undefined || game[2] === "watch" ? null : Number(game[2]);
     const close = await gameScreen(main, game[1]!, seat);
+    if (my === routeId) cleanup = close;
+    else close();
+  } else if (hash === "join") {
+    const close = await joinScreen(main);
     if (my === routeId) cleanup = close;
     else close();
   } else if (hash === "precons") await preconsScreen(main);

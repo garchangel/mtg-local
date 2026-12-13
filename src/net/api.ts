@@ -62,6 +62,7 @@ export const api = {
     req<{ id: string; humanSeats: number[] }>("POST", "/api/games", { deckIds, humanSeats, ai }),
   /** Invite links when the host runs LAN mode; empty otherwise, and refused off the host machine. */
   lan: () => req<{ urls: string[] }>("GET", "/api/lan"),
+  liveGames: () => req<LiveGame[]>("GET", "/api/games/live"),
   deck: (id: number) => req<{ deck: DeckSummary & { cards: DeckCardRow[] } }>("GET", `/api/decks/${id}`),
   updateDeck: (id: number, name: string, text: string) => req<{ id: number; validation: Validation }>("PUT", `/api/decks/${id}`, { name, text }),
   archidekt: (link: string) => req<{ name: string; text: string }>("POST", "/api/decks/archidekt", { link }),
@@ -70,6 +71,11 @@ export const api = {
   games: () => req<GameRecord[]>("GET", "/api/games"),
   rematch: (gameId: string) => req<{ id: string; humanSeats: number[] }>("POST", `/api/games/${gameId}/rematch`),
 };
+
+export interface LiveGame {
+  id: string;
+  players: { name: string; deck: string; human: boolean; taken: boolean }[];
+}
 
 export interface DeckCardRow {
   name: string;

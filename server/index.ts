@@ -14,7 +14,7 @@ import { parseDeckText, resolve } from "./decks/parse.ts";
 import { validateDeck, type DeckCard } from "./decks/validate.ts";
 import { deleteDeck, getDeck, listDecks, saveDeck, toDeckCards, type DeckRow } from "./decks/repo.ts";
 import { fetchPrecon, listRecentPrecons, mtgjsonToRows } from "./decks/precons.ts";
-import { aiChoices, attachGameSockets, createGame, listGames, rematch } from "./games.ts";
+import { aiChoices, attachGameSockets, createGame, listGames, liveGames, rematch } from "./games.ts";
 import { fetchArchidekt } from "./decks/archidekt.ts";
 import { edhrecSuggestions, spellbookCombos } from "./suggest/index.ts";
 import { estimateBracket } from "./engine/phase.ts";
@@ -170,6 +170,7 @@ const routes: [string, RegExp, Handler][] = [
     send(res, 201, await createGame(db, lookup, body));
   }],
   ["GET", /^\/api\/games$/, async (_q, res) => send(res, 200, listGames(db))],
+  ["GET", /^\/api\/games\/live$/, async (_q, res) => send(res, 200, liveGames())],
   ["GET", /^\/api\/lan$/, async (q, res) => {
     if (!isLoopback(q.socket.remoteAddress)) throw new HttpError(403, "only the host can see invite links");
     send(res, 200, { urls: LAN ? inviteUrls() : [] });

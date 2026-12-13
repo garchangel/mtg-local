@@ -441,6 +441,19 @@ export function listGames(db: DatabaseSync, limit = 50): GameRecord[] {
   }));
 }
 
+export interface LiveGame {
+  id: string;
+  players: { name: string; deck: string; human: boolean; taken: boolean }[];
+}
+
+/** Games still being played, for the Join screen. A human seat is taken while a socket holds it. */
+export function liveGames(list: Iterable<Pick<Session, "id" | "status" | "seats"> & { clients: Map<unknown, number | null> }> = sessions.values()): LiveGame[] {
+  return [...list].filter((s) => s.status !== "over" && s.status !== "error").map((s) => {
+    const held = new Set(s.clients.values());
+    return { id: s.id, players: s.seats.map((x, i) => ({ name: x.name, deck: x.deckName, human: x.controller === "human", taken: held.has(i) })) };
+  });
+}
+
 /** A new game with the same decks, seats and AI settings as an earlier one. */
 export async function rematch(db: DatabaseSync, lookup: CardLookup, gameId: string): Promise<{ id: string; humanSeats: number[] }> {
   const row = db.prepare("SELECT setup FROM games WHERE id = ?").get(gameId) as { setup: string } | undefined;

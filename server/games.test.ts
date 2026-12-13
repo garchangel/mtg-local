@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { brainSummary, checkPassing, humanSeatsOf } from "./games.ts";
+import { brainSummary, checkPassing, humanSeatsOf, liveGames } from "./games.ts";
 import type { SeatConfig } from "./engine/adapter.ts";
 
 test("passing requests are validated and stripped of extra fields", () => {
@@ -30,4 +30,18 @@ test("brainSummary names the winning human when several play", () => {
 test("brainSummary still says You win! with one human", () => {
   const s = { seats: [summarySeat("You", true), summarySeat("AI 2", false)], advice: [noAdvice, noAdvice], brainNames: ["you", "Engine"], log: [] };
   assert.match(brainSummary(s, 0), /^You win!/);
+});
+
+test("liveGames lists running games with which human seats are taken", () => {
+  const seat = (name: string, human: boolean) => ({ ...summarySeat(name, human), deckName: `${name} deck` }) as SeatConfig;
+  const seats = [seat("Player 1", true), seat("AI 2", false), seat("Player 3", true)];
+  const games = liveGames([
+    { id: "a", status: "running", seats, clients: new Map([[{}, 0], [{}, null]]) },
+    { id: "b", status: "over", seats, clients: new Map() },
+  ]);
+  assert.deepEqual(games, [{ id: "a", players: [
+    { name: "Player 1", deck: "Player 1 deck", human: true, taken: true },
+    { name: "AI 2", deck: "AI 2 deck", human: false, taken: false },
+    { name: "Player 3", deck: "Player 3 deck", human: true, taken: false },
+  ] }]);
 });
