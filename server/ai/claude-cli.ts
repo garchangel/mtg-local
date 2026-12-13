@@ -8,7 +8,6 @@ import {
   isValidDecision,
   userPrompt,
   type Decision,
-  type DecisionRequest,
   type LlmAdvisor,
 } from "./advisor.ts";
 import type { Prompts } from "./config.ts";

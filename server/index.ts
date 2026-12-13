@@ -2,6 +2,8 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { WebSocketServer } from "ws";
 import { ALLOWED_ORIGINS, PORT } from "./config.ts";
+import { networkInterfaces } from "node:os";
+import { HOST_KEY, isLoopback, KEY_COOKIE, LAN, lanAllowed, lanOrigins } from "./lan.ts";
 import { CLIENT_DIR, serveClient } from "./static.ts";
 import { existsSync } from "node:fs";
 import { getDb } from "./db.ts";
@@ -12,21 +14,16 @@ import { parseDeckText, resolve } from "./decks/parse.ts";
 import { validateDeck, type DeckCard } from "./decks/validate.ts";
 import { deleteDeck, getDeck, listDecks, saveDeck, toDeckCards, type DeckRow } from "./decks/repo.ts";
 import { fetchPrecon, listRecentPrecons, mtgjsonToRows } from "./decks/precons.ts";
-import { aiChoices, attachGameSockets, createGame, listGames, rematch } from "./games.ts";
+import { aiChoices, attachGameSockets, createGame, listGames, liveGames, rematch } from "./games.ts";
 import { fetchArchidekt } from "./decks/archidekt.ts";
 import { edhrecSuggestions, spellbookCombos } from "./suggest/index.ts";
 import { estimateBracket } from "./engine/phase.ts";
+import { HttpError } from "./http-error.ts";
 
 const db = getDb();
 /** Bracket estimates per deck id (each spins up an engine worker); dropped when the deck is edited. */
 const brackets = new Map<number, Promise<unknown>>();
 const lookup = createLookup(db);
-
-class HttpError extends Error {
-  constructor(public status: number, message: string) {
-    super(message);
-  }
-}
 
 async function readJson<T>(req: IncomingMessage): Promise<T> {
   const chunks: Buffer[] = [];
@@ -61,7 +58,7 @@ function previewDeck(text: string) {
   }));
   return {
     rows,
-    unresolved: unresolved.map((u) => ({ line: u.line, name: u.name })),
+    unresolved: unresolved.map((u) => ({ line: u.line, name: u.name, problem: u.problem })),
     ignored: parsed.ignored,
     inferredCommander: parsed.inferredCommander,
     validation: validateDeck(cards),
@@ -168,8 +165,18 @@ const routes: [string, RegExp, Handler][] = [
     send(res, 201, await createGame(db, lookup, body));
   }],
   ["GET", /^\/api\/games$/, async (_q, res) => send(res, 200, listGames(db))],
+  ["GET", /^\/api\/games\/live$/, async (_q, res) => send(res, 200, liveGames())],
+  ["GET", /^\/api\/lan$/, async (q, res) => {
+    if (!isLoopback(q.socket.remoteAddress)) throw new HttpError(403, "only the host can see invite links");
+    send(res, 200, { urls: LAN ? inviteUrls() : [] });
+  }],
   ["POST", /^\/api\/games\/([0-9a-f-]{36})\/rematch$/, async (_q, res, m) => send(res, 201, await rematch(db, lookup, m[1]!))],
 ];
+
+/** Links that let another machine on the network in: they carry the host key. */
+function inviteUrls(): string[] {
+  return lanOrigins(PORT, networkInterfaces()).map((o) => `${o}/?key=${HOST_KEY}`);
+}
 
 /**
  * Blocks cross-site requests. Browsers attach Origin to cross-site calls, and
@@ -184,12 +191,18 @@ function originAllowed(origin: string | undefined): boolean {
 const ALLOWED_HOSTS = new Set([...ALLOWED_ORIGINS].flatMap((o) => URL.canParse(o) ? [new URL(o).host] : []));
 
 function requestAllowed(req: IncomingMessage): boolean {
-  return ALLOWED_HOSTS.has(req.headers.host ?? "") && originAllowed(req.headers.origin);
+  return ALLOWED_HOSTS.has(req.headers.host ?? "") && originAllowed(req.headers.origin) && lanAllowed(req);
 }
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
   try {
+    // An invite link (?key=) sets the key cookie once, then drops the key from the address bar.
+    if (LAN && req.method === "GET" && url.searchParams.get("key") === HOST_KEY && ALLOWED_HOSTS.has(req.headers.host ?? "")) {
+      res.writeHead(302, { "Set-Cookie": `${KEY_COOKIE}=${HOST_KEY}; HttpOnly; SameSite=Strict; Path=/`, Location: "/#join" });
+      return void res.end();
+    }
+    if (!lanAllowed(req)) throw new HttpError(403, "host key needed: open the invite link from the host");
     if (!requestAllowed(req)) throw new HttpError(403, "origin not allowed");
     for (const [method, re, handler] of routes) {
       const m = url.pathname.match(re);
@@ -206,7 +219,8 @@ const server = createServer(async (req, res) => {
 
 attachGameSockets(new WebSocketServer({ server, path: "/ws", verifyClient: ({ req }: { req: IncomingMessage }) => requestAllowed(req) }));
 
-// Bind to loopback only: this is a personal local server.
-server.listen(PORT, "127.0.0.1", () => {
+// Loopback only unless LAN mode is on; then other machines need the host key (server/lan.ts).
+server.listen(PORT, LAN ? "0.0.0.0" : "127.0.0.1", () => {
   console.log(`API on http://127.0.0.1:${PORT}${existsSync(CLIENT_DIR) ? ` (app: open http://commander.localhost:${PORT})` : ""}`);
+  if (LAN) for (const u of inviteUrls()) console.log(`LAN invite: ${u}`);
 });

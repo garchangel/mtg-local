@@ -15,6 +15,10 @@ import { ollamaTalk, warmOllama } from "./ai/ollama.ts";
 import { tableContext, type TableContext } from "./ai/table-context.ts";
 import { brainProblems, ollamaModel, runnable, usableDefault } from "./ai/availability.ts";
 import type { SeatBrain } from "./engine/phase.ts";
+import { isLoopback } from "./lan.ts";
+import { HttpError } from "./http-error.ts";
+import { claimSeat, undoAllowed } from "./seats.ts";
+import { HEARTBEAT_MS, sweep } from "./heartbeat.ts";
 
 /** Config lookup by a name from a request; ignores inherited keys like "constructor". */
 function own<T>(table: Record<string, T>, key: string | undefined): T | undefined {
@@ -94,7 +98,7 @@ const sessions = new Map<string, Session>();
 
 function seatFromDeck(db: DatabaseSync, lookup: CardLookup, deckId: number, i: number, human: boolean, styles: AiConfig["styles"], ai: SeatAi = {}): SeatConfig {
   const deck = getDeck(db, deckId);
-  if (!deck) throw new Error(`deck ${deckId} not found`);
+  if (!deck) throw new HttpError(400, `deck ${deckId} not found`);
   const commander: string[] = [];
   const mainDeck: string[] = [];
   const printings: Record<string, string> = {};
@@ -105,7 +109,7 @@ function seatFromDeck(db: DatabaseSync, lookup: CardLookup, deckId: number, i: n
     if (c.board === "commander") commander.push(c.name);
     else for (let n = 0; n < c.qty; n++) mainDeck.push(c.name);
   }
-  if (!commander.length) throw new Error(`${deck.name} has no commander`);
+  if (!commander.length) throw new HttpError(400, `${deck.name} has no commander`);
   return {
     name: human ? "You" : `AI ${i + 1}`,
     deckName: deck.name,
@@ -118,18 +122,29 @@ function seatFromDeck(db: DatabaseSync, lookup: CardLookup, deckId: number, i: n
   };
 }
 
+/** Human seats of a game setup; rows stored before LAN play hold a single `humanSeat`. */
+export function humanSeatsOf(setup: { humanSeats?: number[]; humanSeat?: number | null }): number[] {
+  return setup.humanSeats ?? (setup.humanSeat === undefined || setup.humanSeat === null ? [] : [setup.humanSeat]);
+}
+
 export async function createGame(
   db: DatabaseSync,
   lookup: CardLookup,
-  body: { deckIds: number[]; humanSeat?: number | null; ai?: (SeatAi | null)[] },
-): Promise<{ id: string }> {
+  body: { deckIds: number[]; humanSeats?: number[]; humanSeat?: number | null; ai?: (SeatAi | null)[] },
+): Promise<{ id: string; humanSeats: number[] }> {
   if (!Array.isArray(body.deckIds) || body.deckIds.length < 2 || body.deckIds.length > 4) {
-    throw new Error("choose 2 to 4 decks");
+    throw new HttpError(400, "choose 2 to 4 decks");
   }
-  const humanSeat = body.humanSeat ?? null;
+  const humanSeats = humanSeatsOf(body);
+  if (!Array.isArray(humanSeats) || new Set(humanSeats).size !== humanSeats.length
+    || !humanSeats.every((n) => Number.isInteger(n) && n >= 0 && n < body.deckIds.length)) {
+    throw new HttpError(400, "malformed human seats");
+  }
   const cfg = loadAiConfig();
   const aiCfg = (i: number): SeatAi => body.ai?.[i] ?? {};
-  const seats = body.deckIds.map((id, i) => seatFromDeck(db, lookup, Number(id), i, i === humanSeat, cfg.styles, aiCfg(i)));
+  const seats = body.deckIds.map((id, i) => seatFromDeck(db, lookup, Number(id), i, humanSeats.includes(i), cfg.styles, aiCfg(i)));
+  // With one human the seat is "You"; with several, each needs its own name.
+  if (humanSeats.length > 1) for (const i of humanSeats) seats[i]!.name = `Player ${i + 1}`;
   const id = randomUUID();
   const list = Object.values(cfg.brains);
   const problems = await brainProblems(list);
@@ -202,17 +217,17 @@ export async function createGame(
   try {
     await session.adapter.newGame({ gameId: id, seats });
     db.prepare("INSERT INTO games (id, setup, players) VALUES (?, ?, ?)").run(id,
-      JSON.stringify({ deckIds: body.deckIds, humanSeat, ai: body.ai ?? null }),
+      JSON.stringify({ deckIds: body.deckIds, humanSeats, ai: body.ai ?? null }),
       JSON.stringify(seats.map((x) => ({ name: x.name, deck: x.deckName, human: x.controller === "human" }))));
   } catch (e) {
     await session.adapter.dispose();
     throw e;
   }
   sessions.set(id, session);
-  addLog(session, null, `Game started. ${seats.map((x, i) => x.controller === "human" ? `${x.name}: you` : `${x.name}: ${session.brainNames[i]}, ${x.difficulty ?? process.env.AI_DIFFICULTY ?? "Medium"}, ${(x.persona ?? "").split(":")[0]}`).join("; ")}.`, "system");
+  addLog(session, null, `Game started. ${seats.map((x, i) => x.controller === "human" ? `${x.name}: ${humanSeats.length > 1 ? "player" : "you"}` : `${x.name}: ${session.brainNames[i]}, ${x.difficulty ?? process.env.AI_DIFFICULTY ?? "Medium"}, ${(x.persona ?? "").split(":")[0]}`).join("; ")}.`, "system");
   for (const n of notes) addLog(session, null, n, "system");
   void drive(session);
-  return { id };
+  return { id, humanSeats };
 }
 
 /** One fire-and-forget line of table talk from the local model, at most one per seat per cooldown. */
@@ -232,7 +247,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** End-of-game result and how each AI seat's brain played. */
 export function brainSummary(s: Pick<Session, "seats" | "advice" | "brainNames" | "log">, winner: number | null): string {
-  const result = winner === null ? "The game is a draw." : s.seats[winner]!.controller === "human" ? "You win!" : `${s.seats[winner]!.name} wins.`;
+  const result = winner === null ? "The game is a draw." : s.seats[winner]!.controller === "human" && s.seats.filter((x) => x.controller === "human").length === 1 ? "You win!" : `${s.seats[winner]!.name} wins.`;
   // The knockout lines already say why; repeat them so the game's story is in one place.
   const kos = s.log.filter((e) => e.source === "engine" && / loses? the game\b/.test(e.text)).map((e) => e.text.replace(/ loses? the game:? ?/, " out: "));
   const head = kos.length ? `${result} Knockouts: ${kos.join(". ")}.` : result;
@@ -303,8 +318,13 @@ function withTokenArt(s: Session, view: GameView): GameView {
   return view;
 }
 
+function humansOf(s: Session): number[] {
+  return s.seats.flatMap((x, i) => x.controller === "human" ? [i] : []);
+}
+
 async function sendState(s: Session, ws: WebSocket, seat: number | null): Promise<void> {
-  const view = withTokenArt(s, await s.adapter.view(seat));
+  const raw = withTokenArt(s, await s.adapter.view(seat));
+  const view = raw.canUndo && !undoAllowed(humansOf(s)) ? { ...raw, canUndo: false } : raw;
   const actions = seat !== null && view.waiting.seat === seat ? await s.adapter.legalActions(seat) : [];
   // An errored game stops for good; say so instead of leaving a seat "deciding" forever.
   const stalled = s.status === "error" ? [...s.log].reverse().find((l) => l.source === "system" && /could not act|Engine error/.test(l.text))?.text ?? "The game stopped." : undefined;
@@ -423,16 +443,36 @@ export function listGames(db: DatabaseSync, limit = 50): GameRecord[] {
   }));
 }
 
+export interface LiveGame {
+  id: string;
+  players: { name: string; deck: string; human: boolean; taken: boolean }[];
+}
+
+/** Games still being played, for the Join screen. A human seat is taken while a socket holds it. */
+export function liveGames(list: Iterable<Pick<Session, "id" | "status" | "seats"> & { clients: Map<unknown, number | null> }> = sessions.values()): LiveGame[] {
+  return [...list].filter((s) => s.status !== "over" && s.status !== "error").map((s) => {
+    const held = new Set(s.clients.values());
+    return { id: s.id, players: s.seats.map((x, i) => ({ name: x.name, deck: x.deckName, human: x.controller === "human", taken: held.has(i) })) };
+  });
+}
+
 /** A new game with the same decks, seats and AI settings as an earlier one. */
-export async function rematch(db: DatabaseSync, lookup: CardLookup, gameId: string): Promise<{ id: string; humanSeat: number | null }> {
+export async function rematch(db: DatabaseSync, lookup: CardLookup, gameId: string): Promise<{ id: string; humanSeats: number[] }> {
   const row = db.prepare("SELECT setup FROM games WHERE id = ?").get(gameId) as { setup: string } | undefined;
-  if (!row) throw new Error("game not found");
+  if (!row) throw new HttpError(404, "game not found");
   const setup = JSON.parse(row.setup) as Parameters<typeof createGame>[2];
-  return { ...(await createGame(db, lookup, setup)), humanSeat: setup.humanSeat ?? null };
+  return createGame(db, lookup, setup);
 }
 
 export function attachGameSockets(wss: WebSocketServer): void {
-  wss.on("connection", (ws) => {
+  const answered = new Set<WebSocket>();
+  const beat = setInterval(() => sweep(wss.clients, answered), HEARTBEAT_MS);
+  beat.unref();
+  wss.on("close", () => clearInterval(beat));
+  wss.on("connection", (ws, req) => {
+    const local = isLoopback(req.socket.remoteAddress);
+    answered.add(ws);
+    ws.on("pong", () => answered.add(ws));
     let session: Session | undefined;
     const joined = (): Session => {
       if (!session) throw new Error("join a game first");
@@ -455,10 +495,11 @@ export function attachGameSockets(wss: WebSocketServer): void {
           | { type: "undo" }
           | { type: "pace"; ms: number };
         if (msg.type === "join") {
-          session = sessions.get(msg.gameId);
-          if (!session) throw new Error("game not found");
-          // Only the human seat can be claimed; anything else is spectator view.
-          const seat = msg.seat !== null && session.seats[msg.seat]?.controller === "human" ? msg.seat : null;
+          const found = sessions.get(msg.gameId);
+          if (!found) throw new Error("game not found");
+          // Set the session only once the seat is granted: the error path resends state to it.
+          const seat = claimSeat(found.clients, humansOf(found), ws, msg.seat, local);
+          session = found;
           session.clients.set(ws, seat);
           clearTimeout(session.idleTimer);
           await sendState(session, ws, seat);
@@ -483,11 +524,14 @@ export function attachGameSockets(wss: WebSocketServer): void {
           void drive(s, true);
         } else if (msg.type === "undo") {
           const s = joined();
+          if (!undoAllowed(humansOf(s))) throw new Error("Undo is off with several players.");
           await s.adapter.undo(seatOf(s));
           void drive(s, true);
         } else if (msg.type === "pace") {
-          // Spectators may set it too: watching four AIs is where pace matters most.
+          // Spectators may set it too: watching four AIs is where pace matters most. Only the host, though.
           const s = joined();
+          // Ignored, not refused: every client sends its pace on opening a game.
+          if (!local) return;
           if (!Number.isFinite(msg.ms)) throw new Error("malformed pace");
           s.stepMs = Math.min(3000, Math.max(0, Math.round(msg.ms)));
         }

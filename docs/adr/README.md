@@ -17,6 +17,7 @@ gets the next number; a reversed one stays, marked `Superseded by NNNN`.
 | [0010](0010-passing.md) | Passing uses the engine's auto-pass, behind one Skip control | Accepted |
 | [0011](0011-explainability.md) | Explain the game in the server's log lines and an optional client layer | Accepted |
 | [0012](0012-logging.md) | Server logs are OpenTelemetry log records, silent by default | Accepted |
+| [0013](0013-lan-multiplayer.md) | LAN multiplayer behind one shared host key | Accepted |
 
 Reference docs that stay current with the code: [engine adapter contract](../engine-adapter.md),
 [phase.rs integration notes](../engine-phase.md), [local model findings](../llm-local.md).

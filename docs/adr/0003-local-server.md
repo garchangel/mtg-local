@@ -1,6 +1,6 @@
 # 0003: A local Node server owns games and data
 
-Date: 2026-12-09. Status: Accepted.
+Date: 2026-12-09. Status: Accepted, amended by [0013](0013-lan-multiplayer.md) (opt-in LAN play).
 
 ## Context
 The app needs a database, a card image cache, calls to outside services and a long-running engine. A

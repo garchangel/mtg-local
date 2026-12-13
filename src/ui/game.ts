@@ -156,6 +156,12 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   let rolled: Promise<void> = Promise.resolve();
   function onMessage(m: ServerMessage): void {
     if (m.type === "error") {
+      // Refused before any state (no open seat, seat taken, game gone), or the seat went to someone
+      // else while this player was disconnected: there is no table to show.
+      if ((!view && !m.message.startsWith("Disconnected")) || / is taken by another player\./.test(m.message)) {
+        root.replaceChildren(h("div", { class: "page" }, h("div", { class: "empty" }, m.message, " ", h("a", { href: "#join" }, "Back to Join"))));
+        return;
+      }
       // The server resends state right after an error; keep the message for that render.
       // A dropped connection is over once state arrives again, so that one is not kept.
       const msg = m.message.startsWith("stale action") ? "The game moved on before that landed. Choose again" : m.message;
@@ -253,7 +259,8 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       btn.disabled = true;
       try {
         const r = await api.rematch(gameId);
-        location.hash = `game/${r.id}/${r.humanSeat ?? "watch"}`;
+        // Same setup, so each player keeps their seat.
+        location.hash = `game/${r.id}/${seat !== null && r.humanSeats.includes(seat) ? seat : r.humanSeats[0] ?? "watch"}`;
       } catch (e) {
         hint.textContent = e instanceof Error ? e.message : String(e);
         btn.disabled = false;

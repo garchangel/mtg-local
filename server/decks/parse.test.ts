@@ -59,3 +59,11 @@ test("resolve handles DFC front names and reports unknown cards", () => {
   assert.equal(resolved.length, 2);
   assert.deepEqual(unresolved.map((u) => u.name), ["Not A Real Card"]);
 });
+
+test("a quantity over 100 is refused, not saved", () => {
+  const lookup = fakeLookup([card("Island", "Basic Land — Island", [])]);
+  const { resolved, unresolved } = resolve(parseDeckText("999999999 Island\n100 Island"), lookup);
+  assert.deepEqual(resolved.map((r) => r.qty), [100]);
+  assert.equal(unresolved.length, 1);
+  assert.match(unresolved[0]!.problem ?? "", /quantity 999999999 is too large/);
+});

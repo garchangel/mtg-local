@@ -198,6 +198,8 @@ this project are in `docs/llm-local.md`; settings such as `OLLAMA_HOST` are in t
 | `GAME_IDLE_MS` | `600000` | how long an abandoned game is kept before its engine is freed |
 | `PORT` | `5174` (`npm start`), `5176` (dev scripts) | API port (Vite proxies `/api` and `/ws` to it) |
 | `ALLOWED_ORIGINS` | `localhost` and `127.0.0.1` on :5173 and on `PORT` | browser origins allowed to call the API; requests for any other host name are refused too |
+| `LAN=1` | off | play on your network: listen on every interface, other machines need the host key (see [Play on your network](#play-on-your-network)) |
+| `HOST_KEY` | random per start | fixed host key for LAN mode, so invite links survive a restart; letters, digits, `-` and `_` only |
 | `DB_PATH` | `data/app.sqlite` | SQLite file (decks, card data, caches, game history); point a test server at a copy |
 | `OTEL_LOGS_EXPORTER` | none (silent) | server logs as OpenTelemetry log records: `console` (JSON lines on stdout), `otlp` (OTLP/HTTP JSON to `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, else `OTEL_EXPORTER_OTLP_ENDPOINT` + `/v1/logs`, default `http://localhost:4318`; `OTEL_EXPORTER_OTLP_HEADERS` for auth), or `console,otlp`. `OTEL_SERVICE_NAME` defaults to `mtg-commander-sim` |
 
@@ -228,6 +230,20 @@ Two servers can run side by side, so changing the code never ends a game you are
 
 Typical loop: start live once and play there; run `npm run dev:all` in a second terminal while you change
 code; when a change is ready, stop live and `npm start` again.
+
+## Play on your network
+
+Friends on the same network can join a game on your machine, each in their own browser.
+
+1. Start the live server in LAN mode: `LAN=1 npm start`. It prints an invite link per network address, also
+   shown on the **Join** screen. The link carries the host key; share it only with players.
+2. In **New game**, set each seat for a friend to **Player** instead of AI, then start.
+3. Friends open the invite link, then **Take seat** on the Join screen. A reload gets the same seat back.
+
+Everyone uses your deck library, and anyone with the key can use the whole app, including your AI brains.
+With several players, undo is off, nobody can watch as a spectator, and only you set the AI pace. A player
+who leaves holds up the game until they come back. Your firewall may ask to allow incoming connections
+for Node. Decision record: [docs/adr/0013](docs/adr/0013-lan-multiplayer.md).
 
 ## Commands
 
@@ -291,6 +307,9 @@ a bug.
 - **"origin not allowed"**: you opened the app from a host or port that isn't in `ALLOWED_ORIGINS`. Use
   http://commander.localhost:5174 (live) or http://commander.localhost:5173 (dev); 127.0.0.1 and localhost work too.
   Any other address goes in `ALLOWED_ORIGINS`.
+- **"host key needed"**: another machine opened the app without the invite link. Open the link from the
+  host's Join screen once; the browser keeps the key in a cookie. A new random key at each start means old
+  links stop working: set `HOST_KEY` to keep one.
 - **`npm start` says the port is in use**: a live server is already running. Stop it (`Ctrl+C` in its
   terminal), then run `npm start` again.
 - **A game ended while I edited code**: it was on the dev server, which restarts on edits. Play on live.
