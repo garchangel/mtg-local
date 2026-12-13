@@ -5,6 +5,10 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+## 0.6.0 (2026-12-13)
+
+Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
+
 - New game: choose 2, 3 or 4 players. Engine test covers a three-player game.
 - LAN multiplayer: `LAN=1 npm start` lets friends on your network join with an invite link that carries a
   shared host key. Seats can be set to Player; a new Join screen lists open seats. With several players, undo
