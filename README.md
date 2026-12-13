@@ -86,8 +86,9 @@ In the app:
 1. **Precons**: import a few recent Commander precons, or go to **Decks** and paste your own list.
 2. **New game**: pick a deck for each of the four seats and choose *Play seat 1* or *Watch 4 AIs*.
 3. Play. Glowing cards can be played: drag one onto the battlefield or click it. Hover over any card
-   to read it. Keys: `Space` passes priority or takes the highlighted choice, `Enter` passes the turn
-   (or confirms attackers and blockers), `Shift+Enter` passes to your next turn, `Esc` closes menus or
+   to read it. Keys: `Space` passes priority or takes the highlighted choice, `Enter` skips the rest of
+   the turn, opponents' spells included (or confirms attackers and blockers); press it again, or `Shift+Enter`,
+   to skip to your next turn. Stops and required choices still stop a skip. `Esc` closes menus or
    clears a half-built attack, `1`-`9` pick the nth button or menu entry, `Z` takes back your last action
    (until another player acts), `F` toggles full control. **Fast** skips the pause between AI moves. Click a
    step in the tracker to stop there while passing; **Settings** holds stops, sound, card size and AI pace.

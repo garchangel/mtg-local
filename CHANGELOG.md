@@ -5,6 +5,11 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+- Passing reworked into one Skip turn button (End turn on your own turn, `Enter`): it passes everything
+  until the turn ends, opponents' spells included, even when you hold an answer. Press it again, or
+  `To my turn` on the banner, to keep skipping until your next turn (`Shift+Enter` goes straight there).
+  Your stops and required choices (blockers, discards, targets) still stop it, and the skip resumes after
+  a required choice.
 - Cards you can choose in a graveyard or exile (a Reanimate target, a flashback cast) are highlighted and
   clickable in the pile window, and the pile on the board gets a gold outline when it holds one.
 

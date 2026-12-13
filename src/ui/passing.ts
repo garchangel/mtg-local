@@ -20,8 +20,8 @@ const MODES: [PassingMode, string, string][] = [
 ];
 
 const UNTIL: Record<string, string> = {
-  "end-of-turn": "Passing until end of turn",
-  "my-turn": "Passing until your turn",
+  "end-of-turn": "Skipping this turn",
+  "my-turn": "Skipping to your turn",
   stack: "Resolving the stack",
 };
 
@@ -66,7 +66,7 @@ export interface Passing {
   gear: HTMLElement;
   /** Call with every new state. Returns why an auto-pass session just stopped, if it did. */
   update(view: GameView, canPass: boolean): string | null;
-  /** Hotkeys: Enter, Shift+Enter, Escape, F. True when handled. */
+  /** Hotkeys: Enter (skip turn, again: to my turn), Shift+Enter, Escape, F. True when handled. */
   key(e: KeyboardEvent): boolean;
   /** Removes the document listener; call when the game screen closes. */
   dispose(): void;
@@ -80,15 +80,16 @@ export function createPassing(send: (req: PassingRequest) => void, extraSettings
   let fullControl = false;
   let view: GameView | null = null;
 
-  const passTurn = h("button", { title: "Pass priority until the end of this turn. Stops still apply." }, "Pass turn", h("kbd", {}, "Enter"));
-  const toMine = h("button", { title: "Pass priority until your next turn. Opponent spells and your stops still stop it." }, "To my turn", h("kbd", {}, "Shift+Enter"));
-  passTurn.addEventListener("click", () => start("pass-turn"));
-  toMine.addEventListener("click", () => start("pass-to-my-turn"));
-  const buttons = h("div", { class: "pass-group" }, passTurn, toMine);
+  // One control for both intents: press once to be done with this turn, again to be done until your turn.
+  const skipBtn = h("button", { title: "Pass everything until this turn ends, opponents' spells included. Your stops and required choices still stop it. Shift+Enter: skip to your turn." });
+  skipBtn.addEventListener("click", () => start("pass-turn"));
+  const buttons = h("div", { class: "pass-group" }, skipBtn);
   const bannerText = h("span", {});
+  const toMine = h("button", { class: "ghost sm", title: "Keep passing until your next turn" }, "To my turn", h("kbd", {}, "Enter"));
+  toMine.addEventListener("click", () => send({ type: "pass-to-my-turn" }));
   const stop = h("button", { class: "ghost sm" }, "Stop", h("kbd", {}, "Esc"));
   stop.addEventListener("click", () => send({ type: "cancel" }));
-  const banner = h("div", { class: "pass-banner hidden", role: "status", "aria-live": "polite" }, bannerText, stop);
+  const banner = h("div", { class: "pass-banner hidden", role: "status", "aria-live": "polite" }, bannerText, toMine, stop);
   const popover = h("div", { class: "settings-pop hidden", role: "dialog", "aria-label": "Game settings" });
   const gear = h("button", { class: "ghost gear", "aria-label": "Passing and sound settings", "aria-haspopup": "dialog", title: "Passing and sound settings" }, "Settings");
   gear.addEventListener("click", () => {
@@ -164,7 +165,10 @@ export function createPassing(send: (req: PassingRequest) => void, extraSettings
       }
       buttons.classList.toggle("hidden", !can || until !== null);
       banner.classList.toggle("hidden", until === null && !fullControl);
-      bannerText.textContent = until ? `${UNTIL[until] ?? "Passing"}` : fullControl ? "Full control: every priority window stops" : "";
+      const mine = v.activePlayer === v.viewer;
+      skipBtn.replaceChildren(mine ? "End turn" : "Skip turn", h("kbd", {}, "Enter"));
+      bannerText.textContent = until === "end-of-turn" && mine ? "Ending your turn" : until ? `${UNTIL[until] ?? "Passing"}` : fullControl ? "Full control: every priority window stops" : "";
+      toMine.classList.toggle("hidden", until !== "end-of-turn");
       stop.classList.toggle("hidden", until === null);
       banner.classList.toggle("full", fullControl && until === null);
       // A session that ended before its boundary was interrupted; say by what.
@@ -175,7 +179,13 @@ export function createPassing(send: (req: PassingRequest) => void, extraSettings
       return null;
     },
     key(e) {
-      if (e.key === "Enter" && canPass && view) {
+      // Enter while skipping this turn extends the skip to your turn (no priority needed).
+      // Not while a choice is ours (blockers): there Enter confirms it.
+      if (e.key === "Enter" && until === "end-of-turn" && (canPass || view?.waiting.seat !== view?.viewer)) {
+        send({ type: "pass-to-my-turn" });
+        return true;
+      }
+      if (e.key === "Enter" && canPass && view && !until) {
         start(e.shiftKey ? "pass-to-my-turn" : "pass-turn");
         return true;
       }

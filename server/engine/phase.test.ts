@@ -165,8 +165,8 @@ test("pass to my turn skips the opponent's turn without asking", { skip: !built 
       }
       if (await adapter.autoPass(0)) continue;
       if (armedTurn && v.waiting.kind === "Priority") {
-        // Back to us only on our own next turn (or an opponent spell on the stack).
-        assert.ok(v.activePlayer === 0 && v.turn > armedTurn + 1 || v.stack.length > 0, `asked on turn ${v.turn} ${v.phase}`);
+        // Back to us only on our own next turn, even past opponent spells.
+        assert.ok(v.activePlayer === 0 && v.turn > armedTurn + 1, `asked on turn ${v.turn} ${v.phase}`);
         assert.equal(v.passing?.until, null);
         return;
       }
@@ -180,6 +180,45 @@ test("pass to my turn skips the opponent's turn without asking", { skip: !built 
       await adapter.submit(0, (opts.find((o) => o.kind === "PassPriority") ?? opts[0]!).id);
     }
     assert.fail("never got priority back");
+  } finally {
+    await adapter.dispose();
+  }
+});
+
+test("skip to my turn passes opponent spells the player could answer", { skip: !built && "engine not built", timeout: 300_000 }, async () => {
+  let cast = 0;
+  const adapter = await createPhaseAdapter({ brainFor: () => null, onLog: (s, t) => { if (s === 1 && /casts Relentless Rats/.test(t)) cast++; } });
+  const instants = ["Swords to Plowshares", "Path to Exile", "Condemn", "Raise the Alarm", "Disenchant", "Holy Day", "Dawn Charm",
+    "Gods Willing", "Brave the Elements", "Valorous Stance", "Generous Gift", "Mana Tithe", "Swift Justice", "Righteousness", "Moment of Heroism"];
+  try {
+    await adapter.newGame({
+      gameId: "skip",
+      seed: 7,
+      seats: [{ ...seat("You", "Giada, Font of Hope", "Plains"), mainDeck: [...instants, ...Array(99 - instants.length).fill("Plains")] },
+        { ...seat("AI", "Sheoldred, the Apocalypse", "Swamp"), mainDeck: [...Array(40).fill("Relentless Rats"), ...Array(59).fill("Swamp")], controller: "ai" }],
+    });
+    await adapter.setPassing(0, { type: "stops", stops: [] });
+    let armedTurn = 0;
+    for (let i = 0; i < 4000; i++) {
+      const v = await adapter.view(0);
+      if (v.over || v.turn > 14 || v.waiting.seat === null) break;
+      if (v.waiting.seat === 1) {
+        assert.ok(await adapter.stepAi(1));
+        continue;
+      }
+      if (await adapter.autoPass(0)) continue;
+      if (armedTurn && v.waiting.kind === "Priority" && v.activePlayer === 0 && v.turn > armedTurn) armedTurn = 0;
+      if (armedTurn) assert.ok(v.waiting.kind !== "Priority", `asked on turn ${v.turn} ${v.phase} with ${v.stack.length} on the stack`);
+      if (!armedTurn && v.waiting.kind === "Priority" && v.activePlayer === 0 && v.turn >= 3) {
+        await adapter.setPassing(0, { type: "pass-to-my-turn" });
+        armedTurn = v.turn;
+        continue;
+      }
+      const opts = await adapter.legalActions(0);
+      const o = opts.find((o) => /^Keep|^Play /.test(o.label)) ?? opts.find((o) => o.kind === "PassPriority") ?? opts[0]!;
+      await adapter.submit(0, o.id);
+    }
+    assert.ok(cast >= 2, `the AI cast ${cast} Relentless Rats`);
   } finally {
     await adapter.dispose();
   }

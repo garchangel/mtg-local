@@ -166,6 +166,8 @@ async function bracketOnce(commander: string[], mainDeck: string[]): Promise<unk
   }
 }
 
+type Skip = "end-of-turn" | "my-turn";
+
 export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<EngineAdapter> {
   const { worker, rpc } = startWorker();
   await rpc.ready;
@@ -173,6 +175,10 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
   // Per seat: the last question asked and the label the model picked, to answer repeats without a call.
   const answered = new Map<number, { key: string; label: string }>();
   let skills: (string | undefined)[] = [];
+  // Per human seat: "skip this turn" or "skip to my turn". The engine's session pauses at every opposing
+  // object the seat could answer (CR 117.3d); a skip is the player's word that they won't, so we pass
+  // through those pauses. `installed` is the engine session last set for it.
+  const skips = new Map<number, { until: Skip; turn: number; installed: Skip | null }>();
 
   const emit = (r: Logs) => {
     for (const l of r.logs) opts.onLog(l.seat, l.text, "engine");
@@ -194,8 +200,11 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
       }));
     },
 
-    view(viewer) {
-      return rpc.call<GameView>("view", viewer);
+    async view(viewer) {
+      const v = await rpc.call<GameView>("view", viewer);
+      const skip = viewer === null ? undefined : skips.get(viewer);
+      if (skip && v.passing) v.passing.until = skip.until;
+      return v;
     },
 
     async legalActions(seat) {
@@ -205,6 +214,7 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
     },
 
     async submit(seat, actionId) {
+      chose(seat);
       if (actionId === "ai") {
         const r = await rpc.call<Logs & { acted: boolean }>("aiAct", seat, DIFFICULTY, null);
         emit(r);
@@ -214,14 +224,26 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
     },
 
     async declareAttacks(seat, revision, attacks) {
+      chose(seat);
       emit(await rpc.call<Logs>("declareAttacks", seat, revision, attacks));
     },
 
     async declareBlocks(seat, revision, blocks) {
+      chose(seat);
       emit(await rpc.call<Logs>("declareBlocks", seat, revision, blocks));
     },
 
     async setPassing(seat, req) {
+      if (req.type === "pass-turn" || req.type === "pass-to-my-turn") {
+        const v = await rpc.call<GameView>("view", seat);
+        const until = req.type === "pass-turn" ? "end-of-turn" : "my-turn";
+        const old = skips.get(seat);
+        skips.set(seat, { until, turn: old?.turn ?? v.turn, installed: old?.installed ?? null });
+        // Without priority (asked mid-skip) the engine refuses a session; autoPass sets it at the next window.
+        if (v.waiting.seat === seat && v.waiting.kind === "Priority") await install(seat);
+        return;
+      }
+      if (req.type === "cancel") skips.delete(seat);
       emit(await rpc.call<Logs>("setPassing", seat, req));
     },
 
@@ -260,9 +282,45 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
     },
   };
 
+  /** A choice by the seat (discard, blockers, a trigger's target) ends the engine's session; the skip goes on. */
+  function chose(seat: number): void {
+    const skip = skips.get(seat);
+    if (skip) skip.installed = null;
+  }
+
+  /** Sets the engine session for the seat's skip; its first pass is immediate. */
+  async function install(seat: number): Promise<void> {
+    const skip = skips.get(seat)!;
+    emit(await rpc.call<Logs>("setPassing", seat, { type: skip.until === "my-turn" ? "pass-to-my-turn" : "pass-turn" }));
+    skip.installed = skip.until;
+  }
+
+  /** True when a skip passed this priority window for the seat. Clears a skip that is done. */
+  async function skipOnce(seat: number, passId: string): Promise<boolean> {
+    const skip = skips.get(seat);
+    if (!skip) return false;
+    const v = await rpc.call<GameView>("view", seat);
+    const done = v.turn > skip.turn && (skip.until === "end-of-turn" || v.activePlayer === seat);
+    if (!done) {
+      // Not set, extended, or ended by a choice the player made: set it. A session that ended on its own hit a stop.
+      if (skip.installed !== skip.until) {
+        await install(seat);
+        return true;
+      }
+      // The session paused for an object we could answer: pass it, as the player asked.
+      if (v.passing?.until) {
+        emit(await rpc.call<Logs>("submit", seat, passId, false));
+        return true;
+      }
+    }
+    skips.delete(seat);
+    return false;
+  }
+
   async function autoPassOnce(seat: number): Promise<boolean> {
     const { options, autoPass } = await rpc.call<{ options: ActionOption[]; autoPass: boolean }>("legal", seat);
     const pass = options.find((o) => o.kind === "PassPriority");
+    if (pass && (await skipOnce(seat, pass.id))) return true;
     const onlyPass = options.length === 1 && pass;
     if (pass && (autoPass || onlyPass)) {
       emit(await rpc.call<Logs>("submit", seat, pass.id, false));
@@ -272,6 +330,7 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
     // that is no choice, so declare no blocks. The stop's priority window in the step still follows.
     const noBlocks = options.find((o) => o.kind === "DeclareBlockers" && o.label === "No blocks");
     if (!noBlocks || ((await rpc.call<GameView>("view", seat)).waiting.block?.blockers.length ?? 1) > 0) return false;
+    chose(seat);
     emit(await rpc.call<Logs>("submit", seat, noBlocks.id, false));
     return true;
   }
