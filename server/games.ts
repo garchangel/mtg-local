@@ -17,6 +17,7 @@ import { brainProblems, ollamaModel, runnable, usableDefault } from "./ai/availa
 import type { SeatBrain } from "./engine/phase.ts";
 import { isLoopback } from "./lan.ts";
 import { claimSeat, undoAllowed } from "./seats.ts";
+import { HEARTBEAT_MS, sweep } from "./heartbeat.ts";
 
 /** Config lookup by a name from a request; ignores inherited keys like "constructor". */
 function own<T>(table: Record<string, T>, key: string | undefined): T | undefined {
@@ -463,8 +464,14 @@ export async function rematch(db: DatabaseSync, lookup: CardLookup, gameId: stri
 }
 
 export function attachGameSockets(wss: WebSocketServer): void {
+  const answered = new Set<WebSocket>();
+  const beat = setInterval(() => sweep(wss.clients, answered), HEARTBEAT_MS);
+  beat.unref();
+  wss.on("close", () => clearInterval(beat));
   wss.on("connection", (ws, req) => {
     const local = isLoopback(req.socket.remoteAddress);
+    answered.add(ws);
+    ws.on("pong", () => answered.add(ws));
     let session: Session | undefined;
     const joined = (): Session => {
       if (!session) throw new Error("join a game first");

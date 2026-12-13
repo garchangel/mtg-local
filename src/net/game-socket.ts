@@ -3,11 +3,20 @@ import type { ClientMessage, PassingRequest, ServerMessage } from "../shared/gam
 /** Retry delay after the connection drops; the server keeps an unwatched game for GAME_IDLE_MS. */
 const RECONNECT_MS = 2000;
 
+/**
+ * After a network drop the server may still hold this player's seat on the dead socket until its
+ * heartbeat clears it; retry then, instead of treating the seat as someone else's.
+ */
+export function retakeSeat(m: ServerMessage, hadState: boolean): boolean {
+  return hadState && m.type === "error" && / is taken by another player\./.test(m.message);
+}
+
 export class GameSocket {
   private ws!: WebSocket;
   private queue: ClientMessage[] = [];
   private closed = false;
   private dropped = false;
+  private hadState = false;
 
   constructor(private gameId: string, private seat: number | null, private onMessage: (m: ServerMessage) => void) {
     this.connect();
@@ -22,7 +31,13 @@ export class GameSocket {
       this.ws.send(JSON.stringify({ type: "join", gameId: this.gameId, seat: this.seat } satisfies ClientMessage));
       for (const m of this.queue.splice(0)) this.ws.send(JSON.stringify(m));
     });
-    this.ws.addEventListener("message", (e) => this.onMessage(JSON.parse(String(e.data)) as ServerMessage));
+    this.ws.addEventListener("message", (e) => {
+      const m = JSON.parse(String(e.data)) as ServerMessage;
+      if (m.type === "state") this.hadState = true;
+      // Closing runs the reconnect loop below.
+      if (retakeSeat(m, this.hadState)) return void this.ws.close();
+      this.onMessage(m);
+    });
     this.ws.addEventListener("close", () => {
       if (this.closed) return;
       if (!this.dropped) this.onMessage({ type: "error", message: "Disconnected from server, reconnecting" });
