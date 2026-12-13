@@ -35,7 +35,8 @@ async function route(): Promise<void> {
   cleanup = null;
   const hash = location.hash.slice(1) || "decks";
   const game = /^game\/([\w-]+)(?:\/(\d+|watch))?$/.exec(hash);
-  document.body.replaceChildren(nav(game ? "" : hash, !!game), main);
+  const newGame = /^new(?:\/(\d+))?$/.exec(hash);
+  document.body.replaceChildren(nav(game ? "" : newGame ? "new" : hash, !!game), main);
   main.replaceChildren();
   if (game) {
     const seat = game[2] === undefined || game[2] === "watch" ? null : Number(game[2]);
@@ -47,8 +48,9 @@ async function route(): Promise<void> {
     if (my === routeId) cleanup = close;
     else close();
   } else if (hash === "precons") await preconsScreen(main);
-  else if (hash === "new") {
-    await newGameScreen(main, (id, seat) => (location.hash = `game/${id}/${seat ?? "watch"}`));
+  else if (newGame) {
+    const deck = newGame[1] === undefined ? undefined : Number(newGame[1]);
+    await newGameScreen(main, (id, seat) => (location.hash = `game/${id}/${seat ?? "watch"}`), deck);
   } else await decksScreen(main);
 }
 

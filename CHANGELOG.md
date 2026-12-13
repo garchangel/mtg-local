@@ -5,6 +5,8 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+- The Play button on a deck opens New game with that deck in seat 1 (it used to pick the first deck).
+
 ## 0.6.0 (2026-12-13)
 
 Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).

@@ -146,7 +146,7 @@ export async function decksScreen(root: HTMLElement): Promise<void> {
           h("span", { class: "tile-actions" },
             h("button", { class: "ghost", "aria-label": `Suggestions for ${d.name}`, title: "Bracket, suggestions and combos", onclick: () => void showDetails(d) }, icon(Lightbulb)),
             h("button", { class: "ghost", "aria-label": `Edit ${d.name}`, title: "Edit", onclick: () => void edit(d) }, icon(Pencil)),
-            h("a", { class: "btn ghost", href: "#new", "aria-label": "Play" }, icon(Swords)),
+            h("a", { class: "btn ghost", href: `#new/${d.id}`, "aria-label": `Play ${d.name}`, title: "Play this deck" }, icon(Swords)),
             del))));
   };
 

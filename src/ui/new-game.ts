@@ -21,7 +21,8 @@ function choice(label: string, items: { id: string; label: string; detail?: stri
   return sel;
 }
 
-export async function newGameScreen(root: HTMLElement, start: (gameId: string, seat: number | null) => void): Promise<void> {
+/** `deckId` preselects that deck for seat 1 (the Play button on a deck tile). */
+export async function newGameScreen(root: HTMLElement, start: (gameId: string, seat: number | null) => void, deckId?: number): Promise<void> {
   const [decks, ai, lan] = await Promise.all([api.decks(), api.aiChoices(), api.lan().catch(() => ({ urls: [] }))]) as [DeckSummary[], AiChoices, { urls: string[] }];
   const skills = ai.skills.map((id) => ({ id, label: SKILL_LABEL[id] ?? id }));
   if (decks.length === 0) {
@@ -39,6 +40,11 @@ export async function newGameScreen(root: HTMLElement, start: (gameId: string, s
   const seatCards = [0, 1, 2, 3].map((i) => {
     const sel = h("select", { "aria-label": `Seat ${i + 1} deck` }, ...decks.map((d) => h("option", { value: d.id }, d.name)));
     sel.selectedIndex = i % decks.length;
+    // Seat 1 takes the chosen deck; a seat that would have had it takes seat 1's default instead.
+    if (deckId !== undefined && byId.has(deckId)) {
+      if (i === 0) sel.value = String(deckId);
+      else if (sel.value === String(deckId)) sel.selectedIndex = 0;
+    }
     // AI profile: brain, play style, engine skill. Hidden for the human seat.
     const brain = choice(`Seat ${i + 1} brain`, ai.brains, ai.defaultBrain);
     const style = choice(`Seat ${i + 1} style`, ai.styles, ai.styles[i % ai.styles.length]?.id ?? "");
