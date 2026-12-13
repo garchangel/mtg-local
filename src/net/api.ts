@@ -74,7 +74,7 @@ export const api = {
 
 export interface LiveGame {
   id: string;
-  players: { name: string; deck: string; human: boolean; taken: boolean }[];
+  players: { name: string; deck: string; human: boolean; taken: boolean; host: boolean }[];
 }
 
 export interface DeckCardRow {

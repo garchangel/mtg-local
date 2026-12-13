@@ -60,6 +60,15 @@ export function whose(seat: number, seatName: (seat: number) => string): string 
   return n === "You" ? "your" : `${n}'s`;
 }
 
+/**
+ * `who` ("your", "AI 2's") before a card name: "AI 3's face-down creature", not "AI 3's a face-down creature".
+ * A name starting with an article takes the owner after it: "The Balrog of Moria (yours)", not "your The Balrog".
+ */
+export function ownedPhrase(name: string, who: string): string {
+  if (/^(The|An?) /.test(name)) return `${name} (${who === "your" ? "yours" : who})`;
+  return `${who} ${name.replace(/^an? /, "")}`;
+}
+
 /** "A", "A and B", "A, B and C"; "You" first. */
 function list(names: string[]): string {
   const sorted = [...names].sort((a, b) => Number(b === "You") - Number(a === "You"));
@@ -83,9 +92,7 @@ export function logLines(entries: Any[], events: Any[], base: LogContext): Line[
   const owned = (card: Any, by: ((id: number) => number | undefined) = ctx.controller) => {
     const c = typeof card?.object_id === "number" ? by(card.object_id) : undefined;
     if (c === undefined) return card?.name || "a face-down card";
-    // "your The Balrog" reads badly; names that start with an article take the owner after them.
-    if (/^(The|A|An) /.test(card?.name ?? "")) return `${card.name} (${seatName(c) === "You" ? "yours" : `${seatName(c)}'s`})`;
-    return `${whose(c, seatName)} ${card?.name || "face-down card"}`;
+    return ownedPhrase(card?.name || "face-down card", whose(c, seatName));
   };
   const hurt = (who: number, src: string, n: number) => {
     if (!ctx.hurtBy) return;

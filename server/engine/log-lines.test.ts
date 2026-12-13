@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { collapse, logLines, type LogContext } from "./log-lines.ts";
+import { collapse, logLines, ownedPhrase, type LogContext } from "./log-lines.ts";
 
 // Entry shapes as the engine writes them (recorded from real games).
 const P = (id: number) => ({ type: "PlayerName", value: { name: `Player ${id + 1}`, player_id: id } });
@@ -110,4 +110,11 @@ test("a token that died is named with its owner from the engine's record", () =>
   const out = logLines([move(900, "Zombie", "Battlefield", "Graveyard")],
     [{ type: "ZoneChanged", data: { object_id: 900, from: "Battlefield", to: "Graveyard", record: { controller: 3, owner: 3, core_types: ["Creature"] } } }], ctx());
   assert.deepEqual(texts(out), ["AI 4's Zombie dies"]);
+});
+
+test("ownedPhrase puts the owner after an article and drops a lowercase one", () => {
+  assert.equal(ownedPhrase("Sol Ring", "AI 2's"), "AI 2's Sol Ring");
+  assert.equal(ownedPhrase("The Balrog of Moria", "your"), "The Balrog of Moria (yours)");
+  assert.equal(ownedPhrase("An Offer You Can't Refuse", "AI 3's"), "An Offer You Can't Refuse (AI 3's)");
+  assert.equal(ownedPhrase("a face-down creature", "AI 3's"), "AI 3's face-down creature");
 });

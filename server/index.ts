@@ -161,6 +161,8 @@ const routes: [string, RegExp, Handler][] = [
 
   ["GET", /^\/api\/ai-choices$/, async (_q, res) => send(res, 200, await aiChoices())],
   ["POST", /^\/api\/games$/, async (req, res) => {
+    // A guest could only watch a game it starts, and guests never spectate.
+    if (!isLoopback(req.socket.remoteAddress)) throw new HttpError(403, "Only the host starts new games. Join one from Join.");
     const body = await readJson<Parameters<typeof createGame>[2]>(req);
     send(res, 201, await createGame(db, lookup, body));
   }],
@@ -170,12 +172,17 @@ const routes: [string, RegExp, Handler][] = [
     if (!isLoopback(q.socket.remoteAddress)) throw new HttpError(403, "only the host can see invite links");
     send(res, 200, { urls: LAN ? inviteUrls() : [] });
   }],
-  ["POST", /^\/api\/games\/([0-9a-f-]{36})\/rematch$/, async (_q, res, m) => send(res, 201, await rematch(db, lookup, m[1]!))],
+  ["POST", /^\/api\/games\/([0-9a-f-]{36})\/rematch$/, async (q, res, m) => send(res, 201, await rematch(db, lookup, m[1]!, isLoopback(q.socket.remoteAddress)))],
 ];
+
+/** This machine's network origins, read per request so a new address (Wi-Fi joined late, DHCP) works at once. */
+function lanNow(): string[] {
+  return LAN ? lanOrigins(PORT, networkInterfaces()) : [];
+}
 
 /** Links that let another machine on the network in: they carry the host key. */
 function inviteUrls(): string[] {
-  return lanOrigins(PORT, networkInterfaces()).map((o) => `${o}/?key=${HOST_KEY}`);
+  return lanNow().map((o) => `${o}/?key=${HOST_KEY}`);
 }
 
 /**
@@ -184,22 +191,26 @@ function inviteUrls(): string[] {
  * loopback alone does not stop a web page from driving this API.
  */
 function originAllowed(origin: string | undefined): boolean {
-  return origin === undefined || ALLOWED_ORIGINS.has(origin);
+  return origin === undefined || ALLOWED_ORIGINS.has(origin) || lanNow().includes(origin);
 }
 
 /** Hosts of the allowed origins. Checking Host stops DNS rebinding: a same-origin GET carries no Origin. */
 const ALLOWED_HOSTS = new Set([...ALLOWED_ORIGINS].flatMap((o) => URL.canParse(o) ? [new URL(o).host] : []));
 
+function hostAllowed(host: string | undefined): boolean {
+  return ALLOWED_HOSTS.has(host ?? "") || lanNow().some((o) => new URL(o).host === host);
+}
+
 function requestAllowed(req: IncomingMessage): boolean {
-  return ALLOWED_HOSTS.has(req.headers.host ?? "") && originAllowed(req.headers.origin) && lanAllowed(req);
+  return hostAllowed(req.headers.host) && originAllowed(req.headers.origin) && lanAllowed(req);
 }
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
   try {
     // An invite link (?key=) sets the key cookie once, then drops the key from the address bar.
-    if (LAN && req.method === "GET" && url.searchParams.get("key") === HOST_KEY && ALLOWED_HOSTS.has(req.headers.host ?? "")) {
-      res.writeHead(302, { "Set-Cookie": `${KEY_COOKIE}=${HOST_KEY}; HttpOnly; SameSite=Strict; Path=/`, Location: "/#join" });
+    if (LAN && req.method === "GET" && url.searchParams.get("key") === HOST_KEY && hostAllowed(req.headers.host)) {
+      res.writeHead(302, { "Set-Cookie": `${KEY_COOKIE}=${HOST_KEY}; HttpOnly; SameSite=Lax; Path=/`, Location: "/#join" });
       return void res.end();
     }
     if (!lanAllowed(req)) throw new HttpError(403, "host key needed: open the invite link from the host");

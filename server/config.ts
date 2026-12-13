@@ -1,7 +1,5 @@
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
-import { networkInterfaces } from "node:os";
-import { LAN, lanOrigins } from "./lan.ts";
 
 export const ROOT = fileURLToPath(new URL("..", import.meta.url));
 export const DATA_DIR = join(ROOT, "data");
@@ -23,9 +21,11 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
 /** Outside requests give up after this; Node's fetch would otherwise wait up to 5 minutes on a stalled connection. */
 export const FETCH_TIMEOUT_MS = 15_000;
 
-/** Browser origins allowed to call the API (the Vite dev server, and this server when it serves the built app). Requests from any other site are refused. */
+/**
+ * Browser origins allowed to call the API (the Vite dev server, and this server when it serves the built app).
+ * Requests from any other site are refused. LAN mode adds this machine's current network addresses (server/index.ts).
+ */
 export const ALLOWED_ORIGINS = new Set(
   (process.env.ALLOWED_ORIGINS ?? `http://commander.localhost:5173,http://localhost:5173,http://127.0.0.1:5173,http://commander.localhost:${PORT},http://localhost:${PORT},http://127.0.0.1:${PORT}`)
-    .split(",").map((o) => o.trim())
-    .concat(LAN ? lanOrigins(PORT, networkInterfaces()) : []),
+    .split(",").map((o) => o.trim()),
 );

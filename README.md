@@ -255,7 +255,7 @@ browser on a computer on the same network. No internet play, no accounts.
    links with a **Copy** button. Send one to each friend (chat, message, email). Pick the address on the
    network your friends use, usually the one starting `192.168.` or `10.`.
 3. In **New game**, choose the number of players and a deck for every seat, friends' seats included (they
-   play from your deck library). Keep *Play seat 1*: seat 1 is you. Each other seat now has an **AI** /
+   play from your deck library). Keep *Play seat 1*: seat 1 is you, and only your machine can take it. Each other seat now has an **AI** /
    **Player** switch: set it to **Player** for each friend. Leave the rest on AI.
 4. **Start game**. The game waits at each friend's seat until that friend joins.
 
@@ -282,10 +282,12 @@ LAN=1 HOST_KEY=friday-night-magic npm start
 
 - Undo is off, since it would let a player see a result and take it back.
 - Nobody watches as a spectator from another machine; every guest takes a seat. Watch mode is for the host only.
-- Only the host sets the AI pace (the **Fast** button and Settings).
+- Only the host sets the AI pace (the **Fast** button and Settings) and starts new games.
+- At the end, **Rematch** from any player starts one new game for the whole table; the others press
+  **Rematch** too to join it.
 - A player who leaves holds up the game until they come back; their seat does not pass to the AI.
-- Anyone with the key can use the whole app: edit or delete your decks and start games on your AI brains,
-  hosted paid ones included. Share the link only with the people you play with.
+- Anyone with the key can use the rest of the app: edit or delete your decks, and rematch a shared game,
+  which runs your AI brains again, hosted paid ones included. Share the link only with the people you play with.
 
 Decision record: [docs/adr/0013](docs/adr/0013-lan-multiplayer.md).
 

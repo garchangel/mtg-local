@@ -445,23 +445,50 @@ export function listGames(db: DatabaseSync, limit = 50): GameRecord[] {
 
 export interface LiveGame {
   id: string;
-  players: { name: string; deck: string; human: boolean; taken: boolean }[];
+  /** `host`: the first human seat, which only the host machine may take. */
+  players: { name: string; deck: string; human: boolean; taken: boolean; host: boolean }[];
 }
 
 /** Games still being played, for the Join screen. A human seat is taken while a socket holds it. */
 export function liveGames(list: Iterable<Pick<Session, "id" | "status" | "seats"> & { clients: Map<unknown, number | null> }> = sessions.values()): LiveGame[] {
   return [...list].filter((s) => s.status !== "over" && s.status !== "error").map((s) => {
     const held = new Set(s.clients.values());
-    return { id: s.id, players: s.seats.map((x, i) => ({ name: x.name, deck: x.deckName, human: x.controller === "human", taken: held.has(i) })) };
+    const host = s.seats.findIndex((x) => x.controller === "human");
+    return { id: s.id, players: s.seats.map((x, i) => ({ name: x.name, deck: x.deckName, human: x.controller === "human", taken: held.has(i), host: i === host })) };
   });
 }
 
-/** A new game with the same decks, seats and AI settings as an earlier one. */
-export async function rematch(db: DatabaseSync, lookup: CardLookup, gameId: string): Promise<{ id: string; humanSeats: number[] }> {
+/**
+ * `make()` once per key while its result is still `good`; callers asking at the same time share it.
+ * A failure is dropped, so the next caller tries again.
+ */
+export async function shareOnce<T>(cache: Map<string, Promise<T>>, key: string, make: () => Promise<T>, good: (v: T) => boolean): Promise<T> {
+  const held = cache.get(key);
+  if (held) {
+    const v = await held.catch(() => undefined);
+    if (v !== undefined && good(v)) return v;
+    if (cache.get(key) !== held) return shareOnce(cache, key, make, good);
+  }
+  const p = make();
+  cache.set(key, p);
+  p.catch(() => cache.get(key) === p && cache.delete(key));
+  return p;
+}
+
+/** Rematches by the game they follow, so every player who presses Rematch lands in the same new game. */
+const rematches = new Map<string, Promise<{ id: string; humanSeats: number[] }>>();
+
+/**
+ * A new game with the same decks, seats and AI settings as an earlier one. Other machines may only
+ * rematch games they can sit in: ones with a seat besides the host's.
+ */
+export async function rematch(db: DatabaseSync, lookup: CardLookup, gameId: string, local = true): Promise<{ id: string; humanSeats: number[] }> {
   const row = db.prepare("SELECT setup FROM games WHERE id = ?").get(gameId) as { setup: string } | undefined;
   if (!row) throw new HttpError(404, "game not found");
   const setup = JSON.parse(row.setup) as Parameters<typeof createGame>[2];
-  return createGame(db, lookup, setup);
+  if (!local && humanSeatsOf(setup).length < 2) throw new HttpError(403, "Only the host can rematch this game.");
+  const live = (r: { id: string }) => { const s = sessions.get(r.id); return !!s && s.status !== "over" && s.status !== "error"; };
+  return shareOnce(rematches, gameId, () => createGame(db, lookup, setup), live);
 }
 
 export function attachGameSockets(wss: WebSocketServer): void {
@@ -529,9 +556,10 @@ export function attachGameSockets(wss: WebSocketServer): void {
           void drive(s, true);
         } else if (msg.type === "pace") {
           // Spectators may set it too: watching four AIs is where pace matters most. Only the host, though.
-          const s = joined();
-          // Ignored, not refused: every client sends its pace on opening a game.
-          if (!local) return;
+          // Ignored, not refused: every client sends its pace on opening a game, and an error here would
+          // replace the reason a join was refused.
+          if (!local || !session) return;
+          const s = session;
           if (!Number.isFinite(msg.ms)) throw new Error("malformed pace");
           s.stepMs = Math.min(3000, Math.max(0, Math.round(msg.ms)));
         }
@@ -542,6 +570,7 @@ export function attachGameSockets(wss: WebSocketServer): void {
       }
     });
     ws.on("close", () => {
+      answered.delete(ws);
       if (!session) return;
       session.clients.delete(ws);
       maybeEnd(session);

@@ -24,6 +24,13 @@ test("guests never spectate; the host keeps Watch for games with at most one hum
   assert.throws(() => claimSeat(new Map(), [0, 1], "a", null, true), /No open seat/);
 });
 
+test("the first human seat is the host's: other machines can't take it, even while it is free", () => {
+  assert.throws(() => claimSeat(new Map(), [0, 2], "a", 0, false), /Seat 1 is the host's seat/);
+  assert.throws(() => claimSeat(new Map(), [0], "a", 0, false), /Seat 1 is the host's seat/);
+  assert.equal(claimSeat(new Map(), [0, 2], "a", 0, true), 0);
+  assert.equal(claimSeat(new Map(), [0, 2], "a", 2, false), 2);
+});
+
 test("undo only with a single human", () => {
   assert.equal(undoAllowed([0]), true);
   assert.equal(undoAllowed([]), true);

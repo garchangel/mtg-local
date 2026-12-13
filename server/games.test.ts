@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { brainSummary, checkPassing, createGame, humanSeatsOf, liveGames } from "./games.ts";
+import { brainSummary, checkPassing, createGame, humanSeatsOf, liveGames, shareOnce } from "./games.ts";
 import { openDb } from "./db.ts";
 import type { SeatConfig } from "./engine/adapter.ts";
 
@@ -41,9 +41,9 @@ test("liveGames lists running games with which human seats are taken", () => {
     { id: "b", status: "over", seats, clients: new Map() },
   ]);
   assert.deepEqual(games, [{ id: "a", players: [
-    { name: "Player 1", deck: "Player 1 deck", human: true, taken: true },
-    { name: "AI 2", deck: "AI 2 deck", human: false, taken: false },
-    { name: "Player 3", deck: "Player 3 deck", human: true, taken: false },
+    { name: "Player 1", deck: "Player 1 deck", human: true, taken: true, host: true },
+    { name: "AI 2", deck: "AI 2 deck", human: false, taken: false, host: false },
+    { name: "Player 3", deck: "Player 3 deck", human: true, taken: false, host: false },
   ] }]);
 });
 
@@ -52,4 +52,16 @@ test("bad game requests are the client's mistake (400), not a server failure", a
   const is400 = (e: unknown) => (e as { status?: number }).status === 400;
   await assert.rejects(createGame(db, null as never, { deckIds: [1] }), is400);
   await assert.rejects(createGame(db, null as never, { deckIds: [1, 2], humanSeats: [5] }), is400);
+});
+
+test("shareOnce: callers asking for the same key at once get one result, and a failure is not kept", async () => {
+  const cache = new Map<string, Promise<string>>();
+  let made = 0;
+  const make = async () => `game ${++made}`;
+  const [a, b] = await Promise.all([shareOnce(cache, "g", make, () => true), shareOnce(cache, "g", make, () => true)]);
+  assert.equal(a, "game 1");
+  assert.equal(b, "game 1");
+  assert.equal(await shareOnce(cache, "g", make, () => false), "game 2", "a result that is no longer good is made again");
+  await assert.rejects(shareOnce(cache, "x", async () => { throw new Error("boom"); }, () => true));
+  assert.equal(await shareOnce(cache, "x", make, () => true), "game 3");
 });

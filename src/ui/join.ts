@@ -31,7 +31,7 @@ export async function joinScreen(root: HTMLElement): Promise<() => void> {
     list.replaceChildren(h("table", { class: "join-list" },
       h("tr", {}, h("th", {}, "Players"), h("th", {})),
       ...games.map((g) => {
-        const open = g.players.flatMap((p, i) => p.human && !p.taken ? [i] : []);
+        const open = g.players.flatMap((p, i) => p.human && !p.taken && !p.host ? [i] : []);
         return h("tr", {},
           h("td", {}, g.players.map((p) => `${p.name}${p.human ? "" : " (AI)"}: ${p.deck}`).join(", ")),
           h("td", {}, ...(open.length

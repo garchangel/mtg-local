@@ -9,7 +9,7 @@ import { blockProblem } from "./blocks.ts";
 import { mapGet, playerEffects, RING_LEVELS } from "./effects.ts";
 import { effectText, thirdPerson, triggerOrderLabel, triggerText } from "./triggers.ts";
 import { storyLines } from "./story.ts";
-import { collapse, logLines, whose, type Line } from "./log-lines.ts";
+import { collapse, logLines, ownedPhrase, whose, type Line } from "./log-lines.ts";
 import type { ActionOption, AttackChoice, BlockChoice, CardView, GameView, PassingView, PlayerView, StackItem, Target, Zone, DieRoll } from "./adapter.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -527,10 +527,7 @@ function ownedName(st: Any, id: number, me: number): string {
   const who = holder === me ? "your" : seatName(holder) === "You" ? "the human player's" : whose(holder, seatName);
   const zone = o.zone === "Battlefield" ? "" : ` in ${who} ${zoneWord(o.zone)}`;
   const name = objName(st, id);
-  if (zone) return `${name}${zone}`;
-  // "AI 3's face-down creature", not "AI 3's a face-down creature"; "The Balrog of Moria (yours)", not "your The Balrog".
-  if (/^(The|An?) /.test(name)) return `${name} (${who === "your" ? "yours" : who})`;
-  return `${who} ${name.replace(/^an? /, "")}`;
+  return zone ? `${name}${zone}` : ownedPhrase(name, who);
 }
 
 function targetName(st: Any, t: Any): string {
@@ -785,7 +782,6 @@ function sameAction(a: Any, b: Any): boolean {
   return canonical(a) === canonical(b);
 }
 
-/** Heuristic AI's choice plus the labelled legal options, for the LLM advisor. */
 /**
  * The engine AI sometimes proposes nothing (seen with two triggers on the stack mid-combat). Rather than freeze
  * the table, pass priority if that is legal, else take the first legal option.
@@ -797,6 +793,7 @@ function fallbackId(seat: number): string | null {
   return actionId(legalCache.revision, pass >= 0 ? pass : 0);
 }
 
+/** Heuristic AI's choice plus the labelled legal options, for the LLM advisor. */
 function aiPreview(seat: number, difficulty: string): Any {
   const opts = legal(seat);
   const p = w.get_ai_action_proposal(difficulty, seat);

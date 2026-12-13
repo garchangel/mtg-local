@@ -6,6 +6,12 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 ## Unreleased
 
 - The Play button on a deck opens New game with that deck in seat 1 (it used to pick the first deck).
+- LAN play fixes from a full review. A guest can no longer take the host's seat while the host is on another
+  screen. Invite links clicked in webmail or a web chat work the first time. A refused join shows the real
+  reason. Rematch puts the whole table in one new game instead of one game per player. Guests can't start
+  games they could only watch. Invite links keep working if the host's network address changes. With several
+  players, the turn recap, knockout panel and log highlights find your own lines again. A closed connection no
+  longer stays in memory.
 
 ## 0.6.0 (2026-12-13)
 

@@ -1,5 +1,6 @@
 // Game screen: Pixi board plus a DOM side panel (turn, stack, log) and action bar.
 import { Application } from "pixi.js";
+import { hitOn, lastHitOn, mentions } from "./me";
 import { BotMessageSquare, FastForward, Layers, RotateCcw, ScrollText, Undo2 } from "lucide";
 import { Board } from "../render/board";
 import { GameSocket } from "../net/game-socket";
@@ -231,10 +232,8 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   /** Adds a log line's cost to your life to the recap, by source ("AI 4's Lathliss" 6). */
   function countHit(text: string): void {
     if (!since) return;
-    const dmg = /^(.+) deals (\d+) (?:combat )?damage to You$/.exec(text);
-    const loss = /^You\b[^(]* lose (\d+) life \((.+)\)$/.exec(text);
-    const [src, n] = dmg ? [dmg[1]!, Number(dmg[2])] : loss ? [loss[2]!, Number(loss[1])] : [null, 0];
-    if (src) since.hits.set(src, (since.hits.get(src) ?? 0) + n);
+    const hit = hitOn(text, myName());
+    if (hit) since.hits.set(hit.src, (since.hits.get(hit.src) ?? 0) + hit.n);
   }
   function recapTurn(prev: GameView, v: GameView): void {
     const me = v.players.find((p) => p.seat === seat);
@@ -274,8 +273,9 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   function showEliminated(): void {
     if (outShown) return;
     outShown = true;
-    const hits = recent.filter((t) => /\bYou\b|\byour\b/.test(t)).slice(-6);
-    const last = [...recent].reverse().find((t) => /\bto You\b|^You lose/.test(t) && !/^You lose the game/.test(t));
+    const me = myName();
+    const hits = recent.filter((t) => mentions(t, me)).slice(-6);
+    const last = [...recent].reverse().find((t) => lastHitOn(t, me));
     const close = openPanel("You are out of the game", h("div", { class: "picker" },
       h("p", {}, last ? `Last hit: ${last}.` : "You were eliminated."),
       hits.length ? h("ul", { class: "recap-list" }, ...hits.map((t) => h("li", {}, t))) : null,
@@ -340,6 +340,8 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   }
 
   const nameOf = (v: GameView, s: number | null | undefined) => v.players.find((p) => p.seat === s)?.name ?? "?";
+  /** How the log names this player: "You", or "Player N" when several people play. */
+  const myName = () => (view && seat !== null ? nameOf(view, seat) : "You");
 
   /** The card the current decision is about, else the top of the stack. */
   function hintCard(): CardView | undefined {
@@ -676,7 +678,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   /** A line about you or one of your cards. */
   function aboutMe(e: LogEntry, text: string): boolean {
     if (seat === null) return false;
-    if (e.seat === seat || /\bYou\b/.test(text)) return true;
+    if (e.seat === seat || mentions(text, myName())) return true;
     return (view?.cards ?? []).some((c) => c.owner === seat && c.name.length > 2 && text.includes(c.name));
   }
   function appendLog(entries: LogEntry[]): void {
