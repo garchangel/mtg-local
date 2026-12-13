@@ -1,5 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
+import { networkInterfaces } from "node:os";
+import { LAN, lanOrigins } from "./lan.ts";
 
 export const ROOT = fileURLToPath(new URL("..", import.meta.url));
 export const DATA_DIR = join(ROOT, "data");
@@ -22,5 +24,6 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
 /** Browser origins allowed to call the API (the Vite dev server, and this server when it serves the built app). Requests from any other site are refused. */
 export const ALLOWED_ORIGINS = new Set(
   (process.env.ALLOWED_ORIGINS ?? `http://commander.localhost:5173,http://localhost:5173,http://127.0.0.1:5173,http://commander.localhost:${PORT},http://localhost:${PORT},http://127.0.0.1:${PORT}`)
-    .split(",").map((o) => o.trim()),
+    .split(",").map((o) => o.trim())
+    .concat(LAN ? lanOrigins(PORT, networkInterfaces()) : []),
 );

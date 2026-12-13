@@ -1,0 +1,34 @@
+// LAN mode (LAN=1): the server listens on every interface, and clients other than this machine
+// must carry the shared host key in a cookie. Off by default. See docs/adr/0013.
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import type { IncomingMessage } from "node:http";
+import type { networkInterfaces } from "node:os";
+
+export const LAN = process.env.LAN === "1";
+export const HOST_KEY = process.env.HOST_KEY || randomBytes(16).toString("base64url");
+export const KEY_COOKIE = "hostKey";
+
+export function isLoopback(addr: string | undefined): boolean {
+  return addr === "127.0.0.1" || addr === "::1" || addr === "::ffff:127.0.0.1";
+}
+
+/** True when the Cookie header holds `hostKey` equal to `key`. */
+export function keyMatches(cookieHeader: string | undefined, key: string): boolean {
+  const found = cookieHeader?.split(";").map((c) => c.trim().split("=")).find(([k]) => k === KEY_COOKIE)?.[1];
+  if (!found || !key) return false;
+  const a = Buffer.from(found);
+  const b = Buffer.from(key);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/** `http://<ip>:<port>` for each external IPv4 interface. */
+export function lanOrigins(port: number, ifaces: ReturnType<typeof networkInterfaces>): string[] {
+  return Object.values(ifaces).flatMap((list) => list ?? [])
+    .filter((i) => i.family === "IPv4" && !i.internal)
+    .map((i) => `http://${i.address}:${port}`);
+}
+
+/** Outside LAN mode every request passes here (the server is loopback-only anyway). */
+export function lanAllowed(req: IncomingMessage): boolean {
+  return !LAN || isLoopback(req.socket.remoteAddress) || keyMatches(req.headers.cookie, HOST_KEY);
+}
