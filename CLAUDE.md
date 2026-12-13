@@ -45,7 +45,9 @@ Env: AI_DEFAULT_BRAIN, LLM_BACKEND=off, TABLE_TALK=off, OLLAMA_HOST, OLLAMA_MODE
 AI_STEP_MS (250), GAME_IDLE_MS (600000), OTEL_LOGS_EXPORTER (server logs, silent by default: console | otlp, via server/log.ts), ALLOWED_ORIGINS (also sets the accepted Host names), PORT, DB_PATH. Findings: docs/llm-local.md.
 
 ## Current step
-0.4.0 released: any Ollama model, Claude API with Claude Code fallback, face-down reminder art, choice windows,
+0.5.0 released: one Skip turn control, explainability pass (docs/explainability-feedback.md, src/ui/explain.ts,
+server/engine/log-lines.ts), OTel server logs (server/log.ts), scripts/install.sh.
+0.4.0: any Ollama model, Claude API with Claude Code fallback, face-down reminder art, choice windows,
 game-aware table talk (server/ai/table-context.ts), commander.localhost.
 0.3.0: live/dev servers, persona play-test fixes (docs/persona-feedback.md), hosted AI brains.
 0.2.0: undo, card picker, hotkeys, combat and target arrows, settings, rematch and history,

@@ -5,6 +5,10 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+## 0.5.0 (2026-12-13)
+
+Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
+
 - An explain layer, on by default (Settings > Help, or the `?` key): a short rules note under the hint line
   for what the game is asking (blocking, the stack, your main phase, mulligans, discarding to seven) and the
   commander rules in the commander's hover. Off, the hover keeps one line. The turn header shows the round
