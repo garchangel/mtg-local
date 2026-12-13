@@ -36,6 +36,8 @@ export interface CardView {
   isCommander?: boolean;
   /** CR 903.8: extra generic mana the next cast from the command zone costs. Commanders only. */
   commanderTax?: number;
+  /** Printed mana value (X counts 0); spells only, for "why can't I play anything". */
+  manaValue?: number;
   /** CR 701.54: the creature the Ring is on. */
   ringBearer?: boolean;
   /** CR 508.1b: what this attacking creature attacks. */
@@ -159,6 +161,8 @@ export interface GameView {
   gameId: string;
   viewer: number | null;
   turn: number;
+  /** The active player's own turn count: turn 12 in a four-player game is about round 3. */
+  round?: number;
   activePlayer: number;
   priorityPlayer: number;
   phase: string;

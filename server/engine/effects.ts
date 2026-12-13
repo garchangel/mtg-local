@@ -83,11 +83,11 @@ export function playerEffects(st: Any, seat: number, name: (id: number) => strin
 
   // CR 725.1: the monarch.
   if (st.monarch === seat) {
-    out.push({ kind: "monarch", label: "Monarch", detail: "You are the monarch: draw a card at the beginning of your end step. A player who deals combat damage to you becomes the monarch." });
+    out.push({ kind: "monarch", label: "Monarch", detail: "The monarch draws a card at the beginning of their end step. A player who deals combat damage to the monarch becomes the monarch." });
   }
   // CR 726.3: the initiative.
   if (st.initiative === seat) {
-    out.push({ kind: "initiative", label: "Initiative", detail: "You have the initiative: venture into Undercity when you take it and at your upkeep. A player who deals combat damage to you takes it." });
+    out.push({ kind: "initiative", label: "Initiative", detail: "Has the initiative: ventures into Undercity on taking it and at their upkeep. A player who deals combat damage to them takes it." });
   }
   const dungeon = mapGet(st.dungeon_progress, seat);
   if (dungeon?.current_dungeon) {

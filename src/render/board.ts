@@ -677,16 +677,20 @@ export class Board {
     name.position.set(PLATE_H + 4, 9);
     c.addChild(name);
     const cmd = Math.max(0, ...Object.values(p.commanderDamage));
+    // Untapped lands: roughly what the player can still cast or respond with this turn.
+    const open = boardOf(view, p.seat).openLands;
     // CR 903.10a: 21 combat damage from one commander loses the game.
-    const extras = [p.poison ? `Poison ${p.poison}/10` : "", cmd ? `Cmdr ${cmd}/21` : ""].filter(Boolean).join("  ");
+    const extras = [`Open ${open}`, p.poison ? `Poison ${p.poison}/10` : "", cmd ? `Cmdr ${cmd}/21` : ""].filter(Boolean).join("  ");
+    const danger = cmd >= 15 || p.poison >= 7;
     // Narrow plates break the stats over two lines instead of running past the edge.
     const compact = region.plateW < 200;
     const piles = `GY ${p.graveyardCount}${p.exileCount ? `  Ex ${p.exileCount}` : ""}`;
     const stats = new Text({
-      text: compact
+      // A knocked-out player's cards have left the game; their counts would only confuse.
+      text: p.lost ? "Out of the game" : compact
         ? `Hand ${p.handCount}  Lib ${p.libraryCount}\n${[piles, extras].filter(Boolean).join("  ")}`
         : `Hand ${p.handCount}  Lib ${p.libraryCount}  ${piles}${extras ? `\n${extras}` : ""}`,
-      style: { fill: 0x94a3b8, fontFamily: BODY, fontSize: 11, fontWeight: "500", lineHeight: 14 },
+      style: { fill: danger && !p.lost ? 0xfca5a5 : 0x94a3b8, fontFamily: BODY, fontSize: 11, fontWeight: "500", lineHeight: 14 },
     });
     stats.position.set(PLATE_H + 4, 29);
     c.addChild(stats);
@@ -717,14 +721,29 @@ export class Board {
   }
 }
 
+/** A player's board at a glance: creatures and their total power, lands and how many are untapped. */
+export function boardOf(view: GameView, seat: number): { creatures: number; power: number; lands: number; openLands: number } {
+  const mine = view.cards.filter((c) => c.zone === "battlefield" && c.controller === seat);
+  const creatures = mine.filter((c) => c.types.includes("Creature"));
+  const lands = mine.filter((c) => c.types.includes("Land"));
+  return {
+    creatures: creatures.length,
+    power: creatures.reduce((n, c) => n + Math.max(0, c.power ?? 0), 0),
+    lands: lands.length,
+    openLands: lands.filter((c) => !c.tapped).length,
+  };
+}
+
 /** Nameplate hover text: what Hand, Lib, GY, Ex and Cmdr mean for this player, commander damage by source. */
 export function plateDetail(view: GameView, p: PlayerView): PlayerEffect {
   const name = (id: string) => view.cards.find((c) => c.id === Number(id))?.name ?? "a commander";
   const owner = (id: string) => view.players.find((x) => x.seat === view.cards.find((c) => c.id === Number(id))?.owner)?.name;
   const cmd = Object.entries(p.commanderDamage).filter(([, n]) => n > 0)
     .map(([id, n]) => `Commander damage: ${n} of 21 from ${name(id)}${owner(id) ? ` (${owner(id)})` : ""}.`);
+  const b = boardOf(view, p.seat);
   const lines = [
     `Life ${p.life}. Hand ${p.handCount} cards, library (Lib) ${p.libraryCount}, graveyard (GY) ${p.graveyardCount}, exile (Ex) ${p.exileCount}.`,
+    `Board: ${b.creatures} creature${b.creatures === 1 ? "" : "s"} with ${b.power} total power; ${b.openLands} of ${b.lands} lands untapped (Open).`,
     ...(p.poison ? [`Poison counters: ${p.poison} of 10.`] : []),
     ...(cmd.length ? cmd : ["No commander damage taken. 21 combat damage from one commander knocks a player out."]),
     "TAX on a commander: extra mana its next cast from the command zone costs, 2 more per earlier cast.",

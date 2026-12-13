@@ -11,7 +11,8 @@ import { showOpeningRoll, showRolls } from "./dice";
 import { createPassing, hasStop, STOP_PHASES } from "./passing";
 import { stepIndex, turnsUntil } from "./turns";
 import { cuesFor, play, soundSettings } from "./sound";
-import { tablePrefs, tableSettings, type TablePrefs } from "./settings";
+import { saveTablePrefs, tablePrefs, tableSettings, type TablePrefs } from "./settings";
+import { commanderNote, explainNow } from "./explain";
 import { api } from "../net/api";
 import { reminderLines } from "../render/reminders";
 
@@ -27,11 +28,19 @@ const STEP_SHORT: Record<string, string> = {
   DeclareBlockers: "Blk", CombatDamage: "Dmg", PostCombatMain: "M2", End: "End",
 };
 
+/** Hint-line names for the current step (view.phase, words split by the server). */
+const STEP_FULL: Record<string, string> = {
+  "Pre Combat Main": "your first main phase", "Post Combat Main": "your second main phase", "Begin Combat": "beginning of combat",
+  "Declare Attackers": "declare attackers step", "Declare Blockers": "declare blockers step", "Combat Damage": "combat damage step",
+  "End Combat": "end of combat", Upkeep: "upkeep", Draw: "draw step", End: "end step",
+};
+
 export async function gameScreen(root: HTMLElement, gameId: string, seat: number | null): Promise<() => void> {
   const canvasHost = h("div", { class: "board" });
   const turn = h("div", { class: "turn" });
   const phases = h("div", { class: "phases", "aria-label": "Turn steps" }, ...STOP_PHASES.map(([phase]) => h("div", {}, STEP_SHORT[phase] ?? phase)));
   const hint = h("div", { class: "hint", "aria-live": "polite" });
+  const explainEl = h("div", { class: "explain hidden" });
   const stack = h("div", { class: "stack" });
   // Two feeds: a strict play log, and table talk (AI reasoning and in-character lines).
   const log = h("div", { class: "log", id: "feed-play", role: "tabpanel", "aria-live": "polite" });
@@ -61,7 +70,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   const passBtn = h("button", { class: "primary lg pass hidden" });
   const menu = h("div", { class: "menu hidden", role: "menu" });
   const zoom = h("div", { class: "zoom hidden" });
-  const passing = createPassing((req) => socket.passing(req), () => [...soundSettings(), ...tableSettings(applyPrefs)]);
+  const passing = createPassing((req) => socket.passing(req), () => [...soundSettings(), ...tableSettings((p) => { applyPrefs(p); renderExplain(); })]);
   const undoBtn = h("button", { class: "ghost hidden", title: "Take back your last action (Z)", onclick: () => socket.undo() }, icon(Undo2), "Undo", h("kbd", {}, "Z"));
   // Fast-forward: no pause between AI moves, until turned off.
   let turbo = localStorage.getItem("turbo") === "1";
@@ -78,7 +87,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     h("div", { class: "game" },
       canvasHost,
       h("aside", {},
-        h("div", { class: "turn-card" }, turn, phases, hint),
+        h("div", { class: "turn-card" }, turn, phases, hint, explainEl),
         h("div", { class: "side-section" }, h("h3", {}, icon(Layers), "Stack"), stack),
         h("div", { class: "side-section log-wrap" },
           h("div", { class: "feed-tabs", role: "tablist", "aria-label": "Game feeds" }, tabs.play, tabs.talk),
@@ -128,6 +137,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   /** What Space does: pass priority, or the highlighted choice when there is no pass (keep hand, no attack). */
   let spaceAction: (() => void) | undefined;
   let view: GameView | null = null;
+  let rollShownAt = 0;
   let lastActions: ActionOption[] = [];
   // Declare attackers is built here, not picked from the engine's sample declarations:
   // click creatures to toggle them toward the chosen target, then confirm.
@@ -183,7 +193,10 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     if (m.view.turn <= 1 && !sessionStorage.getItem(rolledKey)) {
       sessionStorage.setItem(rolledKey, "1");
       rolled = showOpeningRoll(root, m.opening, new Map(m.view.players.map((p) => [p.seat, p.name])));
+      rollShownAt = Date.now();
     }
+    // The roll takes about four seconds; past that it must never cover a decision of yours (a throttled tab can stall it).
+    if (m.actions.length && Date.now() - rollShownAt > 5000) root.querySelector<HTMLElement>(".dice-overlay:not(.leaving)")?.click();
     renderBoard();
     renderTurn(m.view, m.actions);
     if (stopped) hint.textContent = `Auto-pass stopped. ${stopped}. ${hint.textContent}`;
@@ -198,18 +211,31 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     else if (m.view.players.find((p) => p.seat === seat)?.lost) showEliminated();
   }
 
+  function hitList(hits: Map<string, number>): string {
+    const top = [...hits].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([src, n]) => `${src.replace(/^Your /, "your ")} ${n}`);
+    return top.length ? ` (${top.join(", ")}${hits.size > 3 ? ", ..." : ""})` : "";
+  }
+
   /** Your life and permanents when your turn ended, for the "since your last turn" recap. */
-  let since: { life: number; perms: Map<number, string> } | null = null;
+  let since: { life: number; perms: Map<number, string>; hits: Map<string, number> } | null = null;
+  /** Adds a log line's cost to your life to the recap, by source ("AI 4's Lathliss" 6). */
+  function countHit(text: string): void {
+    if (!since) return;
+    const dmg = /^(.+) deals (\d+) (?:combat )?damage to You$/.exec(text);
+    const loss = /^You\b[^(]* lose (\d+) life \((.+)\)$/.exec(text);
+    const [src, n] = dmg ? [dmg[1]!, Number(dmg[2])] : loss ? [loss[2]!, Number(loss[1])] : [null, 0];
+    if (src) since.hits.set(src, (since.hits.get(src) ?? 0) + n);
+  }
   function recapTurn(prev: GameView, v: GameView): void {
     const me = v.players.find((p) => p.seat === seat);
     if (!me || me.lost) return;
     const perms = () => new Map(v.cards.filter((c) => c.zone === "battlefield" && c.controller === seat).map((c) => [c.id, c.name]));
-    if (prev.activePlayer === seat && v.activePlayer !== seat) since = { life: me.life, perms: perms() };
+    if (prev.activePlayer === seat && v.activePlayer !== seat) since = { life: me.life, perms: perms(), hits: new Map() };
     else if (prev.activePlayer !== seat && v.activePlayer === seat && since) {
       const now = perms();
       const lost = [...since.perms].filter(([id]) => !now.has(id)).map(([, name]) => name);
       const parts = [
-        ...(me.life !== since.life ? [`life ${since.life} to ${me.life}`] : []),
+        ...(me.life !== since.life ? [`life ${since.life} to ${me.life}${hitList(since.hits)}`] : []),
         ...(lost.length ? [`lost ${lost.join(", ")}`] : []),
       ];
       since = null;
@@ -315,12 +341,19 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   hint.addEventListener("mousemove", hintZoom);
   hint.addEventListener("mouseleave", () => zoom.classList.add("hidden"));
 
+  function renderExplain(): void {
+    const note = view && tablePrefs().explain ? explainNow(view, seat) : null;
+    explainEl.textContent = note ?? "";
+    explainEl.classList.toggle("hidden", !note);
+  }
+
   function renderTurn(v: GameView, actions: ActionOption[]): void {
+    renderExplain();
     hint.classList.toggle("has-card", !!hintCard());
     const whose = v.activePlayer === seat ? "Your turn" : `${nameOf(v, v.activePlayer)}'s turn`;
     const wait = seat === null ? null : turnsUntil(v.players, v.activePlayer, seat);
     const until = wait === null ? "" : wait === 1 ? " · you're next" : ` · yours in ${wait}`;
-    turn.replaceChildren(h("b", {}, `Turn ${v.turn}`), h("span", {}, `${whose}${until}${v.dayNight ? ` · ${v.dayNight === "day" ? "Day" : "Night"}` : ""}`));
+    turn.replaceChildren(h("b", { title: "Every player's turn counts. The round is how many turns the active player has had." }, `Turn ${v.turn}`, v.round ? h("small", {}, ` round ${v.round}`) : ""), h("span", {}, `${whose}${until}${v.dayNight ? ` · ${v.dayNight === "day" ? "Day" : "Night"}` : ""}`));
     const idx = stepIndex(v.phase);
     const mine = v.activePlayer === seat;
     Array.from(phases.children).forEach((el, i) => {
@@ -338,9 +371,8 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     const prompt = /[.?!]$/.test(v.waiting.prompt) ? v.waiting.prompt : `${v.waiting.prompt}.`;
     if (seat !== null && actions.length) {
       hint.className = `hint active${hintCard() ? " has-card" : ""}`;
-      hint.textContent = plays
-        ? `Your move: ${prompt} Drag a glowing card onto the battlefield, or click it.`
-        : `Your move: ${prompt}`;
+      hint.textContent = v.waiting.kind === "Priority" ? `Your move: ${priorityHint(v, plays)}`
+        : plays ? `Your move: ${prompt} Drag a glowing card onto the battlefield, or click it.` : `Your move: ${prompt}`;
     } else {
       hint.className = `hint${hintCard() ? " has-card" : ""}`;
       // Plain priority is noise for a non-active player; name the turn owner instead.
@@ -350,8 +382,36 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     }
   }
 
+  /** What a priority window means for you now, and why nothing glows when nothing does. */
+  function priorityHint(v: GameView, plays: number): string {
+    const step = STEP_FULL[v.phase] ?? v.phase.toLowerCase();
+    const where = v.activePlayer === seat ? step : `${nameOf(v, v.activePlayer)}'s ${step.replace(/^your /, "")}`;
+    const top = v.stack[v.stack.length - 1];
+    if (plays) return `${where}${top ? `, ${top.label} on the stack` : ""}. Drag a glowing card onto the battlefield or click it, or press Space to pass.`;
+    if (top) return `${top.label} is on the stack and you have no response. Press Space to let it resolve.`;
+    const mine = v.cards.filter((c) => c.controller === seat);
+    const lands = mine.filter((c) => c.zone === "battlefield" && c.types.includes("Land") && !c.tapped).length;
+    const spells = mine.filter((c) => c.zone === "hand" && !c.types.includes("Land") && c.manaValue !== undefined);
+    const cheapest = Math.min(...spells.map((c) => c.manaValue!));
+    const why = v.activePlayer !== seat ? "nothing you can play at instant speed"
+      : !spells.length ? "no spells in hand"
+      : `your cheapest spell costs ${cheapest} and you have ${lands} untapped land${lands === 1 ? "" : "s"}`;
+    const land = v.activePlayer === seat && /main/.test(step) && mine.some((c) => c.zone === "hand" && c.types.includes("Land")) ? " You have already played a land this turn." : "";
+    return `${where}: ${why}.${land} Press Space to move on.`;
+  }
+
+  /** The last chain to leave the stack, top first; AI steps are fast enough to hide a whole response chain. */
+  let resolved: string[] = [];
+  let shownStack: string[] = [];
   function renderStack(v: GameView): void {
-    if (!v.stack.length) return void stack.replaceChildren(h("div", { class: "muted", style: "font-size:13px" }, "Empty"));
+    if (!v.stack.length) {
+      if (shownStack.length) resolved = shownStack;
+      shownStack = [];
+      return void stack.replaceChildren(h("div", { class: "muted", style: "font-size:13px" },
+        resolved.length ? `Empty. Just resolved: ${resolved.join(", then ")}` : "Empty"));
+    }
+    // Remember everything seen during this chain, top first, so items that resolved mid-chain are kept.
+    shownStack = [...new Set([...[...v.stack].reverse().map((s) => s.label), ...shownStack])].slice(0, 6);
     stack.replaceChildren(...[...v.stack].reverse().map((s) => {
       const src = v.cards.find((c) => c.id === s.sourceId);
       const targets = (s.targets ?? []).map((t) => ("seat" in t ? nameOf(v, t.seat) : v.cards.find((c) => c.id === t.card)?.name ?? "a card"));
@@ -618,6 +678,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
         continue;
       }
       playBody.prepend(h("div", { class: `entry ${e.source}${seatCls}${aboutMe(e, text) ? " mine" : ""}` }, text));
+      countHit(text);
       recent.push(text);
       if (recent.length > 80) recent.shift();
       bump("play");
@@ -758,6 +819,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     if (gear.length) out.push(`Wearing ${gear.map((x) => x.name).join(", ")}`);
     if (c.attackTarget) out.push(`Attacking ${target(c.attackTarget)}`);
     if (c.blocking?.length) out.push(`Blocking ${c.blocking.map(name).join(", ")}`);
+    if (c.isCommander) out.push(commanderNote(c.owner === seat ? "Your" : `${nameOf(v, c.owner)}'s`, c.commanderTax, c.zone === "command", tablePrefs().explain));
     if (c.zone === "battlefield" && c.controller !== c.owner) out.push(`Controlled by ${nameOf(v, c.controller)}, owned by ${nameOf(v, c.owner)}`);
     return out;
   }
@@ -792,6 +854,10 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     // The opening roll overlay takes the key (to skip it); it must not also keep or mulligan a hand.
     if (root.querySelector(".dice-overlay:not(.leaving)")) return void e.preventDefault();
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+    if (e.key === "?" && !e.repeat) {
+      saveTablePrefs({ ...tablePrefs(), explain: !tablePrefs().explain });
+      return void renderExplain();
+    }
     // An open window owns the keyboard: 1-9 press its numbered buttons, Space or Enter its primary one,
     // and nothing reaches the board or action bar underneath (Esc is the window's own listener).
     const panels = root.querySelectorAll(".pile-panel");

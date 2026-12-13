@@ -5,6 +5,26 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+- An explain layer, on by default (Settings > Help, or the `?` key): a short rules note under the hint line
+  for what the game is asking (blocking, the stack, your main phase, mulligans, discarding to seven) and the
+  commander rules in the commander's hover. Off, the hover keeps one line. The turn header shows the round
+  (the active player's own turn count). Nameplates show untapped lands ("Open 3") and turn red near 21 commander
+  damage or 10 poison; their hover adds creature count and total power. Commander casts say what the next one
+  costs. Fact or Fiction style piles list their cards, and an opponent's tax (Jace, Rhystic Study) is worded to
+  the player paying it. The opening roll gives way to your first decision if it ever stalls.
+- The server no longer writes game messages or errors to the terminal. Logs are OpenTelemetry log records, off
+  unless `OTEL_LOGS_EXPORTER` asks: `console` for JSON lines on stdout, `otlp` to send them to a collector
+  (standard `OTEL_EXPORTER_OTLP_*` variables). Only the startup line with the app's address is still printed.
+- The play log says why (docs/explainability-feedback.md): life changes name their source ("You, AI 3 and
+  AI 4 lose 1 life (AI 2's Psychosis Crawler)", "lifelink, your Sunblast Angel"), one line per drain; knockouts
+  say why and name the last hit; lines about a permanent name its controller ("AI 2's Mountain is destroyed")
+  and take that player's colour; abilities resolve as "X's trigger" instead of looking like a new cast; monarch
+  changes, mills and cards returning from a graveyard or exile are logged; repeats and board wipes collapse into
+  one line. Target choices name the owner ("Target AI 2's Mountain"). Optional prompts ask a plain question,
+  "Move to the command zone" comes first, and the monarch and initiative hovers no longer say "you" on an
+  opponent. The hint line says why nothing glows ("your cheapest spell costs 3 and you have 2 untapped lands"),
+  the recap names what cost you life, the stack panel keeps the chain that just resolved, knocked-out players
+  read "Out of the game", and the game-over summary lists the knockouts.
 - `install.sh` sets up a new machine in one go: detects macOS or Linux (WSL on Windows), installs missing
   prerequisites (Homebrew, git, curl, Node.js 22, GitHub CLI) after asking, signs in to GitHub, clones, runs
   `npm run setup`, and offers Ollama with a model. `--dry-run` shows the plan. Attached to each release.

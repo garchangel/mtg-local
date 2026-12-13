@@ -1,6 +1,7 @@
 // Game sessions: builds seats from stored decks, drives AI seats, and pushes
 // engine-view snapshots to connected clients over WebSocket.
 import { randomUUID } from "node:crypto";
+import { log, logError } from "./log.ts";
 import type { DatabaseSync } from "node:sqlite";
 import type { WebSocket, WebSocketServer } from "ws";
 import type { CardLookup } from "./cards/types.ts";
@@ -230,12 +231,15 @@ function contextFor(s: Session, seat: number, persona: string): TableContext {
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** End-of-game result and how each AI seat's brain played. */
-export function brainSummary(s: Pick<Session, "seats" | "advice" | "brainNames">, winner: number | null): string {
-  const head = winner === null ? "The game is a draw." : s.seats[winner]!.controller === "human" ? "You win!" : `${s.seats[winner]!.name} wins.`;
+export function brainSummary(s: Pick<Session, "seats" | "advice" | "brainNames" | "log">, winner: number | null): string {
+  const result = winner === null ? "The game is a draw." : s.seats[winner]!.controller === "human" ? "You win!" : `${s.seats[winner]!.name} wins.`;
+  // The knockout lines already say why; repeat them so the game's story is in one place.
+  const kos = s.log.filter((e) => e.source === "engine" && / loses? the game\b/.test(e.text)).map((e) => e.text.replace(/ loses? the game:? ?/, " out: "));
+  const head = kos.length ? `${result} Knockouts: ${kos.join(". ")}.` : result;
   const rows = s.seats.flatMap((x, i) => {
     if (x.controller === "human") return [];
     const a = s.advice[i]!;
-    const used = `${plural(a.blocks, "block")} and ${plural(a.responses, "instant-speed play")}`;
+    const used = `${plural(a.blocks, "block")} and ${plural(a.responses, "play")} on other players' turns or in response`;
     const model = a.asked ? `; its model answered ${a.llm} of ${plural(a.asked, "decision")} and overrode the engine ${plural(a.overrides, "time")}` : "";
     return [`${x.name} with ${s.brainNames[i]} made ${used}${model}`];
   });
@@ -248,7 +252,7 @@ async function endSession(s: Session): Promise<void> {
   clearTimeout(s.idleTimer);
   for (const ws of s.clients.keys()) ws.close();
   await s.adapter.dispose().catch(() => undefined);
-  console.log(`[game ${s.id.slice(0, 8)}] closed (${s.status})`);
+  log("INFO", `game closed (${s.status})`, { "game.id": s.id });
 }
 
 /** Schedules cleanup when the last client leaves: right away for finished games, after IDLE_MS otherwise. */
@@ -264,7 +268,7 @@ function addLog(s: Session, seat: number | null, text: string, source: LogEntry[
   if (source === "llm" && /^".*"$/.test(text) && s.log.slice(-200).some((e) => e.seat === seat && e.source === "llm" && e.text.toLowerCase() === text.toLowerCase())) return;
   const entry: LogEntry = { seq: s.nextSeq++, seat, text, source };
   s.log.push(entry);
-  if (source !== "engine") console.log(`[game ${s.id.slice(0, 8)}] ${seat === null ? "" : `${s.seats[seat]?.name}: `}${text}`);
+  if (source !== "engine") log("INFO", text, { "game.id": s.id, "game.seat": seat === null ? undefined : s.seats[seat]?.name, "log.source": source });
   if (s.log.length > 2000) s.log.splice(0, s.log.length - 2000);
 }
 
@@ -368,7 +372,7 @@ async function drive(s: Session, show = false): Promise<void> {
   } catch (e) {
     s.status = "error";
     addLog(s, null, `Engine error: ${e instanceof Error ? e.message : String(e)}`, "system");
-    console.error(e);
+    logError("engine error", e, { "game.id": s.id });
   } finally {
     s.driving = false;
     await broadcast(s).catch(() => undefined);

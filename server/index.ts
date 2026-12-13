@@ -5,6 +5,7 @@ import { ALLOWED_ORIGINS, PORT } from "./config.ts";
 import { CLIENT_DIR, serveClient } from "./static.ts";
 import { existsSync } from "node:fs";
 import { getDb } from "./db.ts";
+import { logError } from "./log.ts";
 import { createLookup } from "./cards/lookup.ts";
 import { contentType, getImage, SIZES, type ImageSize } from "./cards/images.ts";
 import { parseDeckText, resolve } from "./decks/parse.ts";
@@ -198,7 +199,7 @@ const server = createServer(async (req, res) => {
     throw new HttpError(404, "not found");
   } catch (e) {
     const status = e instanceof HttpError ? e.status : 500;
-    if (status === 500) console.error(e);
+    if (status === 500) logError("request failed", e, { "http.request.method": req.method, "url.path": url.pathname });
     if (!res.headersSent) send(res, status, { error: e instanceof Error ? e.message : String(e) });
   }
 });

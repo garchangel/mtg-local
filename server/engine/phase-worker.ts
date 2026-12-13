@@ -8,7 +8,8 @@ import { parentPort, workerData } from "node:worker_threads";
 import { blockProblem } from "./blocks.ts";
 import { mapGet, playerEffects, RING_LEVELS } from "./effects.ts";
 import { effectText, triggerOrderLabel, triggerText } from "./triggers.ts";
-import { storyLines, type Line } from "./story.ts";
+import { storyLines } from "./story.ts";
+import { collapse, logLines, whose, type Line } from "./log-lines.ts";
 import type { ActionOption, AttackChoice, BlockChoice, CardView, GameView, PassingView, PlayerView, StackItem, Target, Zone, DieRoll } from "./adapter.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -37,6 +38,8 @@ let gameId = "";
 /** The stack and active player as of the last view, to describe what an action responds to. */
 let lastStack: { id: number; name: string }[] = [];
 let lastActive = -1;
+/** Per seat, the last thing that cost them life, for the knockout line. */
+const lastHit = new Map<number, string>();
 let legalCache: { seat: number; revision: number; actions: Any[] } | null = null;
 /** The engine checkpoint taken before a human's last own action, for undo. Cleared once another seat acts. */
 let checkpoint: { seat: number; json: string; scope: string } | null = null;
@@ -66,7 +69,7 @@ function seatName(i: number): string {
 
 function objName(st: Any, id: number): string {
   const o = st.objects?.[id];
-  if (!o) return `#${id}`;
+  if (!o) return "a card";
   // CR 708.2: a face-down card has no name. Only its controller's view keeps the real one (for their action
   // labels); the shared log and opponents' views get an empty name or "Hidden Card".
   if (o.face_down && (!o.name || o.name === "Hidden Card")) return o.zone === "Battlefield" || o.zone === "Stack" ? "a face-down creature" : "a face-down card";
@@ -92,6 +95,7 @@ function cardView(o: Any): CardView {
     ...((o.face_down || o.foretold) && o.name && o.name !== "Hidden Card" ? { hiddenName: o.name } : {}),
     ...(o.foretold ? { foretold: true } : {}),
     types: o.card_types?.core_types ?? [],
+    ...(o.mana_cost?.type === "Cost" ? { manaValue: (o.mana_cost.generic ?? 0) + (o.mana_cost.shards ?? []).filter((x: Any) => x !== "X").length } : {}),
     ...(o.card_types?.subtypes?.length ? { subtypes: o.card_types.subtypes } : {}),
     ...(typeof o.power === "number" ? { power: o.power } : {}),
     ...(typeof o.toughness === "number" ? { toughness: o.toughness } : {}),
@@ -215,7 +219,11 @@ function promptFor(st: Any, wf: Any): string {
   }
   const d = wf.data ?? {};
   const src = (id: number | undefined, shown?: string | null) => shown ?? (id !== undefined ? objName(st, id) : "An effect");
-  if (wf.type === "OptionalEffectChoice") return `${src(d.source_id, d.source_display_name)}: ${d.description ?? "use this optional effect"}?`;
+  if (wf.type === "OptionalEffectChoice") {
+    // Effect text ends in a period; ask about it rather than tacking "?" onto a sentence.
+    const what = fromDecider(st, d, String(d.description ?? "")).trim().replace(/\.$/, "").replace(/^you may /i, "");
+    return `${src(d.source_id, d.source_display_name)}: ${what ? `${what}?` : "use this optional effect?"}`;
+  }
   if (wf.type === "ChooseRingBearer") {
     const level = Number(mapGet(st.ring_level, d.player) ?? 0);
     const has = RING_LEVELS.slice(0, Math.max(1, level)).join(" ");
@@ -229,7 +237,9 @@ function promptFor(st: Any, wf: Any): string {
     const n = m.min_choices === m.max_choices ? `${m.min_choices}` : `${m.min_choices} to ${m.max_choices}`;
     return `${src(d.source_id ?? d.pending_cast?.object_id)}: choose ${n} mode${m.max_choices === 1 ? "" : "s"}`;
   }
-  if (wf.type === "CommanderZoneChoice") return `${objName(st, d.commander_id)} went to the ${zoneWord(d.current_zone)}. Move it to the command zone?`;
+  if (wf.type === "CommanderZoneChoice") {
+    return `${objName(st, d.commander_id)} went to the ${zoneWord(d.current_zone)}. Move it to the command zone? From there you can cast it again (2 more mana each time).`;
+  }
   if (wf.type === "TributeChoice") return `Tribute: put ${d.count} +1/+1 counter${d.count === 1 ? "" : "s"} on ${objName(st, d.source_id)}?`;
   if (wf.type === "NamedChoice") {
     const what = words(String(d.choice_type?.type ?? d.choice_type ?? "option"));
@@ -245,6 +255,8 @@ function promptFor(st: Any, wf: Any): string {
       : from === "battlefield" ? `sacrifice ${n} ${noun}${d.count === 1 ? "" : "s"}` : `choose ${n} ${noun}${d.count === 1 ? "" : "s"} from ${from}`;
     return `${src(d.source_id)}: ${what}`;
   }
+  if (wf.type === "SeparatePilesChooseOpponent") return "Choose an opponent to separate the cards into two piles";
+  if (wf.type === "SeparatePilesChoice") return `Choose a pile${typeof d.current?.subject === "number" && d.current.subject !== d.player ? ` (${seatName(d.current.subject)}'s cards)` : ""}`;
   if (wf.type === "MiracleReveal") return `Miracle: cast ${objName(st, d.object_id)} for its miracle cost?`;
   return map[wf.type] ?? wf.type.replace(/([a-z])([A-Z])/g, "$1 $2");
 }
@@ -258,6 +270,21 @@ function zoneWord(z: Any): string {
   return String(typeof z === "string" ? z : z?.type ?? "graveyard").toLowerCase();
 }
 
+/**
+ * Effect text is written from its controller's side ("they may pay {2}"). When an opponent decides (a tax like
+ * Jace's or Rhystic Study's), rewrite it to them: "you may pay {2}. If you don't, your creatures can't attack
+ * Jaces AI 2 controls".
+ */
+function fromDecider(st: Any, d: Any, text: string): string {
+  const ctrl = st.objects?.[d.source_id]?.controller;
+  if (typeof ctrl !== "number" || typeof d.player !== "number" || ctrl === d.player) return text;
+  const owner = seatName(ctrl) === "You" ? "the human player" : seatName(ctrl);
+  return text
+    .replace(/\byou control\b/gi, `${owner} controls`).replace(/\byour\b/gi, `${owner}'s`)
+    .replace(/\bcreatures they control\b/gi, "your creatures").replace(/\bthey control\b/gi, "you control")
+    .replace(/\bthey don't\b/gi, "you don't").replace(/\bthey may\b/gi, "you may").replace(/\bthey\b/gi, "you");
+}
+
 /** DecideOptionalEffect answers several different yes/no questions; say which. */
 function optionalLabel(st: Any, accept: boolean): string {
   const wf = st.waiting_for ?? {};
@@ -269,7 +296,7 @@ function optionalLabel(st: Any, accept: boolean): string {
     }
     case "TributeChoice": return accept ? `Pay tribute (${d.count} counters)` : "Refuse tribute";
     case "MiracleReveal": return accept ? "Cast for miracle cost" : "Don't cast";
-    case "OptionalEffectChoice": return accept ? `Yes${d.description ? `: ${effectText(d.description, objName(st, d.source_id), 90)}` : ""}` : "No, skip it";
+    case "OptionalEffectChoice": return accept ? `Yes${d.description ? `: ${effectText(fromDecider(st, d, d.description), objName(st, d.source_id), 90)}` : ""}` : "No, skip it";
     default: return accept ? "Yes" : "No";
   }
 }
@@ -345,13 +372,19 @@ function view(viewer: number | null): GameView {
     };
   });
 
-  lastStack = stack.map((x) => ({ id: x.id, name: objName(st, x.sourceId ?? x.id) }));
+  // Abilities say so, or "X resolves" reads as the card being cast again.
+  lastStack = (st.stack ?? []).map((e: Any) => {
+    const name = objName(st, e.source_id ?? e.id);
+    const kind = e.kind?.type ?? "Spell";
+    return { id: e.id, name: kind === "Spell" ? name : `${name}'s ${kind === "TriggeredAbility" ? "trigger" : "ability"}` };
+  });
   lastActive = st.active_player;
   const seat = actorOf(st, derived);
   return {
     gameId,
     viewer,
     turn: st.turn_number,
+    ...(typeof st.players?.find((p: Any) => p.id === st.active_player)?.turns_taken === "number" ? { round: st.players.find((p: Any) => p.id === st.active_player).turns_taken } : {}),
     activePlayer: st.active_player,
     priorityPlayer: st.priority_player,
     phase: String(st.phase).replace(/([a-z])([A-Z])/g, "$1 $2"),
@@ -465,6 +498,17 @@ function declareBlocks(seat: number, revision: number, blocks: [number, number][
   return declareCombat(seat, revision, "DeclareBlockers", () => ({ assignments: blocks }));
 }
 
+/** "your Sol Ring", "AI 2's Sol Ring", "Sol Ring in AI 2's graveyard", from `me`'s side. */
+function ownedName(st: Any, id: number, me: number): string {
+  const o = st.objects?.[id];
+  const holder = o?.zone === "Battlefield" ? o.controller : o?.owner;
+  if (typeof holder !== "number") return objName(st, id);
+  // The shared names call the human "You"; an AI seat reading this needs a third-person owner.
+  const who = holder === me ? "your" : seatName(holder) === "You" ? "the human player's" : whose(holder, seatName);
+  const zone = o.zone === "Battlefield" ? "" : ` in ${who} ${zoneWord(o.zone)}`;
+  return zone ? `${objName(st, id)}${zone}` : `${who} ${objName(st, id)}`;
+}
+
 function targetName(st: Any, t: Any): string {
   if (!t) return "nothing";
   if (typeof t.Player === "number") return seatName(t.Player);
@@ -520,9 +564,8 @@ function describe(st: Any, a: Any): { label: string; cardId?: number; cardIds?: 
     case "ChooseTarget": {
       const t = toTarget(d.target);
       const me = st.waiting_for?.data?.player;
-      const mine = t && ("seat" in t ? t.seat === me : st.objects?.[t.card]?.controller === me);
       const gy = t && "seat" in t && /graveyard/i.test(decisionText(st)) ? ` (graveyard ${st.players?.[t.seat]?.graveyard?.length ?? 0})` : "";
-      const name = t && "seat" in t && t.seat === me ? "yourself" : `${targetName(st, d.target)}${mine ? " (yours)" : ""}`;
+      const name = t && "seat" in t ? (t.seat === me ? "yourself" : targetName(st, d.target)) : t ? ownedName(st, t.card, me) : targetName(st, d.target);
       return { label: `Target ${name}${gy}`, ...(t && "card" in t ? { cardId: t.card } : {}) };
     }
     case "SelectTargets": return { label: `Targets: ${(d.targets ?? []).map((t: Any) => targetName(st, t)).join(", ")}` };
@@ -533,6 +576,14 @@ function describe(st: Any, a: Any): { label: string; cardId?: number; cardIds?: 
     case "DecideOptionalEffect": return { label: optionalLabel(st, !!d.accept) };
     case "DecideOptionalEffectAndRemember":
       return { label: `${(d.choice?.type ?? d.choice) === "Decline" ? "Always no" : "Always yes"} ${(d.scope?.type ?? d.scope) === "SameCard" ? "for every copy of this card" : "for this trigger"}` };
+    case "ChoosePile": {
+      // CR 700.3: name the cards in each pile; two "Choose pile" buttons say nothing.
+      const cur = st.waiting_for?.data?.current ?? {};
+      const side = (d.pile?.type ?? d.pile) === "B" ? "B" : "A";
+      const ids: number[] = (side === "A" ? cur.pile_a : cur.pile_b) ?? [];
+      return { label: `Pile ${side === "A" ? 1 : 2}: ${ids.length ? ids.map((id) => objName(st, id)).join(", ") : "no cards"}` };
+    }
+    case "ChoosePileOpponent": return { label: `${seatName(d.opponent)} separates the cards into piles` };
     case "ChooseRingBearer": return { label: `Make ${objName(st, d.target)} your Ring-bearer`, cardId: d.target };
     case "MulliganDecision": {
       const c = typeof d.choice === "string" ? d.choice : d.choice?.type;
@@ -587,6 +638,8 @@ function legal(seat: number): { options: ActionOption[]; autoPass: boolean } {
     const labels = new Set<string>();
     actions = actions.filter((a) => a.type !== "OrderTriggers" || (!labels.has(describe(st, a).label) && !!labels.add(describe(st, a).label)));
   }
+  // CR 903.9a: moving your commander back is almost always right; offer it first so a quick click keeps it.
+  if (st.waiting_for?.type === "CommanderZoneChoice") actions = [...actions].sort((a, b) => Number(!!b.data?.accept) - Number(!!a.data?.accept));
   // Harmful effects list opponents and their things first, so the first option is never yourself.
   if (HARMFUL.test(decisionText(st))) {
     const own = (a: Any) => {
@@ -628,40 +681,20 @@ function targetedBy(st: Any, seat: number): boolean {
     "seat" in t ? t.seat === seat : st.objects[t.card]?.controller === seat);
 }
 
-function entryText(e: Any): string {
-  return (e.segments ?? []).map((s: Any) => {
-    switch (s.type) {
-      case "Text": return s.value;
-      case "PlayerName": return seatName(s.value.player_id);
-      // CR 708.2: a face-down spell or permanent has no name; say what it is instead of leaving a gap.
-      case "CardName": return s.value?.name || "a face-down card";
-      case "Zone": return String(s.value).toLowerCase();
-      default: return typeof s.value === "string" || typeof s.value === "number" ? String(s.value) : (s.value?.name ?? "");
-    }
-  }).join("");
-}
-
-/** The engine writes third person ("You plays"); fix the verb after "You". */
-function youGrammar(text: string): string {
-  // Mid-line ("Game over \u2014 You wins!") only the verbs the engine writes there; a guess could hit "You this turn".
-  text = text.replace(/\bYou (wins|loses|is|has)\b/g, (_all, verb: string) => `You ${({ wins: "win", loses: "lose", is: "are", has: "have" } as Record<string, string>)[verb]}`);
-  return text.replace(/^You (\w+)\b/, (all, verb: string) => {
-    if (verb === "has") return "You have";
-    if (verb === "is") return "You are";
-    if (/[^aeiou]ies$/.test(verb)) return `You ${verb.slice(0, -3)}y`;
-    if (/(ch|sh|ss|x|z)es$/.test(verb)) return `You ${verb.slice(0, -2)}`;
-    if (/[^s]s$/.test(verb)) return `You ${verb.slice(0, -1)}`;
-    return all;
-  });
-}
-
 /** Log lines plus any dice rolled, from one engine result. `action`: what was submitted, to say what it responded to. */
 function outcome(r: Any, action?: Any): { logs: Line[]; rolls: DieRoll[] } {
   const events: Any[] = r?.result?.events ?? r?.events ?? [];
   const rolls = events
     .filter((e) => e?.type === "DieRolled" && typeof e.data?.result === "number")
     .map((e): DieRoll => ({ seat: e.data.player_id, sides: e.data.sides, result: e.data.result }));
-  return { logs: storyLines(logsFrom(r), events, action, { name: nameNow, seatName, stack: lastStack }), rolls };
+  const logs = collapse(storyLines(logsFrom(r), events, action, { name: nameNow, seatName, stack: lastStack }));
+  // CR 903.8: a commander cast from the command zone costs 2 more each time; say what the next one costs.
+  const cast = action?.type === "CastSpell" ? state(null).st.objects?.[action.data?.object_id] : null;
+  if (cast?.is_commander) {
+    const line = logs.find((l) => / casts? /.test(l.text) && l.text.includes(cast.name));
+    if (line) line.text = `${line.text} (commander; next cast from the command zone costs ${commanderTax(state(null).st, cast)} more)`;
+  }
+  return { logs, rolls };
 }
 
 function nameNow(id: number): string {
@@ -669,14 +702,9 @@ function nameNow(id: number): string {
 }
 
 function logsFrom(r: Any): Line[] {
-  const entries: Any[] = r?.result?.log_entries ?? r?.log_entries ?? [];
-  return entries
-    .filter((e) => e.presentation?.visibility === "Public" && e.presentation?.importance !== "Detail")
-    .map((e) => {
-      const who = (e.segments ?? []).find((s: Any) => s.type === "PlayerName");
-      return { seat: who ? who.value.player_id : null, text: youGrammar(entryText(e)) };
-    })
-    .filter((e) => e.text.trim());
+  const st = state(null).st;
+  const controller = (id: number): number | undefined => st.objects?.[id]?.controller ?? st.objects?.[id]?.owner;
+  return logLines(r?.result?.log_entries ?? r?.log_entries ?? [], r?.result?.events ?? r?.events ?? [], { seatName, controller, lastHit });
 }
 
 function rejected(r: Any): string | null {
@@ -799,6 +827,7 @@ function newGame(cfg: { gameId: string; seats: SeatMeta[]; printings: Record<str
   seats = cfg.seats;
   printings = cfg.printings;
   legalCache = null;
+  lastHit.clear();
   const lists = seats.map((s) => ({ commander: s.commander, main_deck: s.mainDeck }));
   const r = w.initialize_game(
     { player: lists[0], opponent: lists[1], ai_decks: lists.slice(2) },

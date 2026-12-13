@@ -3,18 +3,20 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
 
-export type Line = { seat: number | null; text: string };
+import type { Line } from "./log-lines.ts";
+
+export type { Line };
 
 export interface StoryContext {
   name: (id: number) => string;
   seatName: (seat: number) => string;
-  /** The stack before the action, bottom first. */
+  /** The stack before the action, bottom first. Names say what each item is ("Lathliss's trigger"). */
   stack: { id: number; name: string }[];
 }
 
 /**
  * What the engine's own log leaves out or orders oddly: a spell's cast before the "is targeted by" lines,
- * the source of each token, Ring temptations, responses and resolutions while the stack is deep.
+ * the source of each token, Ring temptations, monarch changes, mills, responses and resolutions while the stack is deep.
  */
 export function storyLines(lines: Line[], events: Any[], action: Any, ctx: StoryContext): Line[] {
   const { stack: lastStack, seatName } = ctx;
@@ -30,16 +32,27 @@ export function storyLines(lines: Line[], events: Any[], action: Any, ctx: Story
   for (const e of events) {
     const d = e?.data ?? {};
     if (e?.type === "TokenCreated" && typeof d.source_id === "number") {
-      const line = out.find((l) => l.text === `${d.name} token is created`);
+      const line = out.find((l) => l.text.endsWith(`${d.name} token is created`));
       if (line) line.text = `${line.text} by ${names(d.source_id)}`;
     } else if (e?.type === "RingTemptsYou" && typeof d.player_id === "number") {
       const who = seatName(d.player_id);
       const bearer = typeof d.chosen_bearer === "number" ? `; Ring-bearer: ${names(d.chosen_bearer)}` : "";
       out.push({ seat: d.player_id, text: `${who} ${who === "You" ? "are" : "is"} tempted by the Ring${bearer}` });
-    } else if (e?.type === "StackResolved" && lastStack.length >= 2) {
+    } else if (e?.type === "MonarchChanged" && typeof d.player_id === "number") {
+      // CR 725.2: who the monarch is changes the end-step draw; the chip alone moves silently.
+      const who = seatName(d.player_id);
+      out.push({ seat: d.player_id, text: `${who} ${who === "You" ? "become" : "becomes"} the monarch` });
+    } else if (e?.type === "StackResolved" && lastStack.length >= 2 && (d.outcome ?? "Resolved") === "Resolved") {
       const item = lastStack.find((x) => x.id === d.object_id);
       if (item) out.push({ seat: null, text: `${item.name} resolves` });
     }
+  }
+  // Milled cards are public; one line per player.
+  const milled = new Map<number, number>();
+  for (const e of events) if (e?.type === "Milled" && typeof e.data?.player_id === "number") milled.set(e.data.player_id, (milled.get(e.data.player_id) ?? 0) + 1);
+  for (const [seat, n] of milled) {
+    const who = seatName(seat);
+    out.push({ seat, text: `${who} ${who === "You" ? "mill" : "mills"} ${n} card${n === 1 ? "" : "s"}` });
   }
   // A cast or activation with something already on the stack responds to the top item.
   const top = lastStack[lastStack.length - 1];

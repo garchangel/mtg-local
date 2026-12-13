@@ -20,6 +20,13 @@ The gap is not accuracy but cause: the app says what changed far more often than
 
 "(confirmed)" means checked against the code.
 
+Status (2026-12-13): all stories are addressed in Unreleased. 11: commander hover and "next cast costs N more"
+in the log. 12: "Turn 12 · round 3". 13: full step names in the hint line, nameplate hover, red stats near 21
+commander damage. 16: "Open N" untapped lands on nameplates, creature count and power in the hover (hand counts
+covered by permanents were not changed). 17: the explain layer (Settings > Help, ? key), on by default. 18: pile
+choices list their cards, opponent taxes are worded to the payer, and the d20 overlay closes for your first
+decision if it stalls. "Always yes" is still offered for an opponent's tax (the engine's option).
+
 ## P1: every change names its cause (all four)
 
 ### 1. Life changes say where they came from

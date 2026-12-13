@@ -42,7 +42,7 @@ style, skill. Brains, prompts and inference settings live in config/ai/ (brains.
 never hardcoded in server/ai. Models only pick among the engine's legal options; failures fall back to the engine.
 Env: AI_DEFAULT_BRAIN, LLM_BACKEND=off, TABLE_TALK=off, OLLAMA_HOST, OLLAMA_MODEL, OPENAI_BASE_URL, LOCAL_API_KEY, provider keys
 (ANTHROPIC_API_KEY, AWS_BEARER_TOKEN_BEDROCK + AWS_REGION, OPENAI_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY), AI_CONFIG_DIR, AI_DIFFICULTY (Medium),
-AI_STEP_MS (250), GAME_IDLE_MS (600000), ALLOWED_ORIGINS (also sets the accepted Host names), PORT, DB_PATH. Findings: docs/llm-local.md.
+AI_STEP_MS (250), GAME_IDLE_MS (600000), OTEL_LOGS_EXPORTER (server logs, silent by default: console | otlp, via server/log.ts), ALLOWED_ORIGINS (also sets the accepted Host names), PORT, DB_PATH. Findings: docs/llm-local.md.
 
 ## Current step
 0.4.0 released: any Ollama model, Claude API with Claude Code fallback, face-down reminder art, choice windows,

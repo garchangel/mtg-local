@@ -187,8 +187,9 @@ label.field { display: block; margin: 0 0 14px; font-size: 13px; font-weight: 60
   background: linear-gradient(180deg, #0d1426, #0a0f1d); border-left: 1px solid var(--border);
 }
 .turn-card { padding: 16px; border-bottom: 1px solid var(--border); display: grid; gap: 10px; }
-.turn-card .turn { display: flex; align-items: baseline; justify-content: space-between; }
-.turn-card .turn b { font-family: var(--font-display); font-size: 17px; }
+.turn-card .turn { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.turn-card .turn b { font-family: var(--font-display); font-size: 17px; white-space: nowrap; }
+.turn-card .turn b small { font-family: var(--font-body); font-size: 12px; font-weight: 500; color: var(--fg-muted); text-transform: none; letter-spacing: 0; }
 .turn-card .turn span { font-size: 13px; color: var(--fg-muted); }
 .phases { display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px; }
 .phases div { position: relative; text-align: center; font-size: 10px; white-space: nowrap; overflow: hidden; font-weight: 600; letter-spacing: .04em; padding: 5px 0; border-radius: 6px; background: var(--surface); color: var(--fg-dim); transition: background var(--t-med), color var(--t-med); }
@@ -197,6 +198,7 @@ label.field { display: block; margin: 0 0 14px; font-size: 13px; font-weight: 60
 .hint.active { color: var(--gold-soft); font-weight: 600; }
 .hint.has-card { cursor: help; text-decoration: underline dotted rgba(255, 255, 255, 0.35); text-underline-offset: 3px; }
 .stack .item:hover { border-color: var(--border-strong); background: var(--surface-2); cursor: help; }
+.explain { margin-top: 6px; padding: 6px 8px; border-left: 2px solid var(--gold-soft); font-size: 12px; line-height: 1.45; color: var(--fg-muted); background: rgba(255, 255, 255, 0.03); }
 .hint.over { color: var(--fg); font-family: var(--font-display); font-size: 16px; }
 .side-section { padding: 12px 16px 0; display: flex; flex-direction: column; min-height: 0; }
 .side-section h3 { display: flex; align-items: center; gap: 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .1em; color: var(--fg-muted); margin-bottom: 8px; }
