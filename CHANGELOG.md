@@ -5,6 +5,9 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+- `install.sh` sets up a new machine in one go: detects macOS or Linux (WSL on Windows), installs missing
+  prerequisites (Homebrew, git, curl, Node.js 22, GitHub CLI) after asking, signs in to GitHub, clones, runs
+  `npm run setup`, and offers Ollama with a model. `--dry-run` shows the plan. Attached to each release.
 - Passing reworked into one Skip turn button (End turn on your own turn, `Enter`): it passes everything
   until the turn ends, opponents' spells included, even when you hold an answer. Press it again, or
   `To my turn` on the banner, to keep skipping until your next turn (`Shift+Enter` goes straight there).

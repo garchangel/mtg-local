@@ -18,6 +18,7 @@ Unofficial fan project; personal use. Card data/images from Scryfall.
 - EDHREC has no official API: wrap in one module, cache hard, expect breakage.
 
 ## Commands (full list in README.md)
+- `bash scripts/install.sh [--dry-run]` new machine: installs prerequisites per OS, gh sign-in, clone, setup, optional Ollama (attached to releases)
 - `npm run setup` first-time setup on a fresh clone (prereq check, packages, card data, prebuilt engine via gh, else source build)
 - `npm start` live server: frozen copy in .live/, built and served on http://commander.localhost:5174 (127.0.0.1 only); edits never touch it
 - `npm run dev:all` dev API server (127.0.0.1:5176, restarts on edits) and Vite (localhost:5173)

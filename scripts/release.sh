@@ -22,5 +22,6 @@ npm run typecheck
 npm test
 git tag -a "$TAG" -m "$TAG (engine $ENGINE)"
 git push origin "$TAG"
-gh release create "$TAG" --title "$TAG" --notes "$NOTES"
+# install.sh rides along so invitees can start from one file, before they have a clone.
+gh release create "$TAG" --title "$TAG" --notes "$NOTES" scripts/install.sh
 echo "Released $TAG"

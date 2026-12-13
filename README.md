@@ -62,6 +62,17 @@ Optional, for model-assisted opponents (setup works without them; the menu disab
 
 You need access to the repository on GitHub first (it is invite-only).
 
+**On a new machine**, download `install.sh` from the latest
+[release](https://github.com/garchangel/mtg-local/releases) and run `bash install.sh`. It detects your system
+(macOS, or Linux with apt, dnf, pacman or zypper; Windows through WSL), installs what is missing (Homebrew on
+macOS, git, curl, Node.js 22, the GitHub CLI), signs you in to GitHub, clones the repository, runs
+`npm run setup`, and offers to set up Ollama for the local AI brain. It asks before each install and says when it
+needs your password. `--dry-run` prints the plan without changing anything, `--yes` skips the questions,
+`--dir PATH` picks where to clone, `--no-ollama` skips the model step. Inside a clone, `bash scripts/install.sh`
+does the same.
+
+Or by hand, with the [requirements](#requirements) installed:
+
 ```sh
 gh auth login                  # once, if you haven't
 gh repo clone garchangel/mtg-local mtg-commander-sim
