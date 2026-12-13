@@ -199,7 +199,7 @@ this project are in `docs/llm-local.md`; settings such as `OLLAMA_HOST` are in t
 | `PORT` | `5174` (`npm start`), `5176` (dev scripts) | API port (Vite proxies `/api` and `/ws` to it) |
 | `ALLOWED_ORIGINS` | `localhost` and `127.0.0.1` on :5173 and on `PORT` | browser origins allowed to call the API; requests for any other host name are refused too |
 | `LAN=1` | off | play on your network: listen on every interface, other machines need the host key (see [Play on your network](#play-on-your-network)) |
-| `HOST_KEY` | random per start | fixed host key for LAN mode, so invite links survive a restart |
+| `HOST_KEY` | random per start | fixed host key for LAN mode, so invite links survive a restart; letters, digits, `-` and `_` only |
 | `DB_PATH` | `data/app.sqlite` | SQLite file (decks, card data, caches, game history); point a test server at a copy |
 | `OTEL_LOGS_EXPORTER` | none (silent) | server logs as OpenTelemetry log records: `console` (JSON lines on stdout), `otlp` (OTLP/HTTP JSON to `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, else `OTEL_EXPORTER_OTLP_ENDPOINT` + `/v1/logs`, default `http://localhost:4318`; `OTEL_EXPORTER_OTLP_HEADERS` for auth), or `console,otlp`. `OTEL_SERVICE_NAME` defaults to `mtg-commander-sim` |
 

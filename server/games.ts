@@ -16,6 +16,7 @@ import { tableContext, type TableContext } from "./ai/table-context.ts";
 import { brainProblems, ollamaModel, runnable, usableDefault } from "./ai/availability.ts";
 import type { SeatBrain } from "./engine/phase.ts";
 import { isLoopback } from "./lan.ts";
+import { HttpError } from "./http-error.ts";
 import { claimSeat, undoAllowed } from "./seats.ts";
 import { HEARTBEAT_MS, sweep } from "./heartbeat.ts";
 
@@ -97,7 +98,7 @@ const sessions = new Map<string, Session>();
 
 function seatFromDeck(db: DatabaseSync, lookup: CardLookup, deckId: number, i: number, human: boolean, styles: AiConfig["styles"], ai: SeatAi = {}): SeatConfig {
   const deck = getDeck(db, deckId);
-  if (!deck) throw new Error(`deck ${deckId} not found`);
+  if (!deck) throw new HttpError(400, `deck ${deckId} not found`);
   const commander: string[] = [];
   const mainDeck: string[] = [];
   const printings: Record<string, string> = {};
@@ -108,7 +109,7 @@ function seatFromDeck(db: DatabaseSync, lookup: CardLookup, deckId: number, i: n
     if (c.board === "commander") commander.push(c.name);
     else for (let n = 0; n < c.qty; n++) mainDeck.push(c.name);
   }
-  if (!commander.length) throw new Error(`${deck.name} has no commander`);
+  if (!commander.length) throw new HttpError(400, `${deck.name} has no commander`);
   return {
     name: human ? "You" : `AI ${i + 1}`,
     deckName: deck.name,
@@ -132,12 +133,12 @@ export async function createGame(
   body: { deckIds: number[]; humanSeats?: number[]; humanSeat?: number | null; ai?: (SeatAi | null)[] },
 ): Promise<{ id: string; humanSeats: number[] }> {
   if (!Array.isArray(body.deckIds) || body.deckIds.length < 2 || body.deckIds.length > 4) {
-    throw new Error("choose 2 to 4 decks");
+    throw new HttpError(400, "choose 2 to 4 decks");
   }
   const humanSeats = humanSeatsOf(body);
   if (!Array.isArray(humanSeats) || new Set(humanSeats).size !== humanSeats.length
     || !humanSeats.every((n) => Number.isInteger(n) && n >= 0 && n < body.deckIds.length)) {
-    throw new Error("malformed human seats");
+    throw new HttpError(400, "malformed human seats");
   }
   const cfg = loadAiConfig();
   const aiCfg = (i: number): SeatAi => body.ai?.[i] ?? {};
@@ -458,7 +459,7 @@ export function liveGames(list: Iterable<Pick<Session, "id" | "status" | "seats"
 /** A new game with the same decks, seats and AI settings as an earlier one. */
 export async function rematch(db: DatabaseSync, lookup: CardLookup, gameId: string): Promise<{ id: string; humanSeats: number[] }> {
   const row = db.prepare("SELECT setup FROM games WHERE id = ?").get(gameId) as { setup: string } | undefined;
-  if (!row) throw new Error("game not found");
+  if (!row) throw new HttpError(404, "game not found");
   const setup = JSON.parse(row.setup) as Parameters<typeof createGame>[2];
   return createGame(db, lookup, setup);
 }

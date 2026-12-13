@@ -18,17 +18,12 @@ import { aiChoices, attachGameSockets, createGame, listGames, liveGames, rematch
 import { fetchArchidekt } from "./decks/archidekt.ts";
 import { edhrecSuggestions, spellbookCombos } from "./suggest/index.ts";
 import { estimateBracket } from "./engine/phase.ts";
+import { HttpError } from "./http-error.ts";
 
 const db = getDb();
 /** Bracket estimates per deck id (each spins up an engine worker); dropped when the deck is edited. */
 const brackets = new Map<number, Promise<unknown>>();
 const lookup = createLookup(db);
-
-class HttpError extends Error {
-  constructor(public status: number, message: string) {
-    super(message);
-  }
-}
 
 async function readJson<T>(req: IncomingMessage): Promise<T> {
   const chunks: Buffer[] = [];
@@ -63,7 +58,7 @@ function previewDeck(text: string) {
   }));
   return {
     rows,
-    unresolved: unresolved.map((u) => ({ line: u.line, name: u.name })),
+    unresolved: unresolved.map((u) => ({ line: u.line, name: u.name, problem: u.problem })),
     ignored: parsed.ignored,
     inferredCommander: parsed.inferredCommander,
     validation: validateDeck(cards),

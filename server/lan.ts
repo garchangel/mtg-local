@@ -5,7 +5,13 @@ import type { IncomingMessage } from "node:http";
 import type { networkInterfaces } from "node:os";
 
 export const LAN = process.env.LAN === "1";
+/** Letters, digits, - and _ only: the key goes into a URL and a cookie as is. */
+export function validHostKey(key: string): boolean {
+  return /^[A-Za-z0-9_-]+$/.test(key);
+}
+
 export const HOST_KEY = process.env.HOST_KEY || randomBytes(16).toString("base64url");
+if (LAN && !validHostKey(HOST_KEY)) throw new Error("HOST_KEY may use only letters, digits, - and _");
 export const KEY_COOKIE = "hostKey";
 
 export function isLoopback(addr: string | undefined): boolean {

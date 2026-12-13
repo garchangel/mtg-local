@@ -113,13 +113,21 @@ export interface ResolvedEntry extends ParsedLine {
 
 export interface ResolveResult {
   resolved: ResolvedEntry[];
-  unresolved: ParsedLine[];
+  /** `problem` is set when the name resolved but the line is still refused. */
+  unresolved: (ParsedLine & { problem?: string })[];
 }
+
+/** A whole Commander deck is 100 cards; a larger count is a typo, and would build a huge list in memory. */
+const MAX_QTY = 100;
 
 export function resolve(parsed: ParseResult, lookup: CardLookup): ResolveResult {
   const resolved: ResolvedEntry[] = [];
-  const unresolved: ParsedLine[] = [];
+  const unresolved: ResolveResult["unresolved"] = [];
   for (const e of parsed.entries) {
+    if (e.qty > MAX_QTY) {
+      unresolved.push({ ...e, problem: `quantity ${e.qty} is too large (at most ${MAX_QTY})` });
+      continue;
+    }
     const card = lookup.byName(e.name, e.set, e.collectorNo);
     if (card) resolved.push({ ...e, card });
     else unresolved.push(e);

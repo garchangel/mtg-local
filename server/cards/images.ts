@@ -4,7 +4,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { HTTP_HEADERS, IMAGE_DIR } from "../config.ts";
+import { FETCH_TIMEOUT_MS, HTTP_HEADERS, IMAGE_DIR } from "../config.ts";
 
 export const SIZES = ["small", "normal", "large", "png", "art_crop", "border_crop"] as const;
 export type ImageSize = (typeof SIZES)[number];
@@ -57,7 +57,7 @@ export async function getImage(db: DatabaseSync, id: string, size: ImageSize, fa
   const url = imageUrl(db, id, size, face);
   if (!url) return null;
   const p = slot(async () => {
-    const res = await fetch(url, { headers: { "User-Agent": HTTP_HEADERS["User-Agent"], Accept: "image/*" } });
+    const res = await fetch(url, { headers: { "User-Agent": HTTP_HEADERS["User-Agent"], Accept: "image/*" }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     if (!res.ok) throw new Error(`image ${url}: ${res.status}`);
     const buf = Buffer.from(await res.arrayBuffer());
     await mkdir(join(IMAGE_DIR, size), { recursive: true });

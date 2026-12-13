@@ -56,7 +56,7 @@ export async function decksScreen(root: HTMLElement): Promise<void> {
       h("div", { class: `summary ${good ? "ok" : "bad"}` }, icon(good ? CircleCheck : CircleAlert),
         `${v.total} cards`, pips(v.colorIdentity),
         p.inferredCommander ? h("span", { class: "muted" }, "(commander inferred from sideboard)") : null),
-      ...p.unresolved.map((u) => h("div", { class: "bad" }, `Line ${u.line}: unknown card "${u.name}"`)),
+      ...p.unresolved.map((u) => h("div", { class: "bad" }, `Line ${u.line}: ${u.problem ?? `unknown card "${u.name}"`}`)),
       ...v.errors.map((e) => h("div", { class: "bad" }, e)),
       ...v.warnings.map((w) => h("div", { class: "warn" }, w)),
       ...p.ignored.map((i) => h("div", { class: "warn" }, `Line ${i.line} ignored: ${i.text}`)),

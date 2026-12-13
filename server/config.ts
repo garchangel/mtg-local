@@ -20,6 +20,8 @@ export const HTTP_HEADERS = {
 };
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
+/** Outside requests give up after this; Node's fetch would otherwise wait up to 5 minutes on a stalled connection. */
+export const FETCH_TIMEOUT_MS = 15_000;
 
 /** Browser origins allowed to call the API (the Vite dev server, and this server when it serves the built app). Requests from any other site are refused. */
 export const ALLOWED_ORIGINS = new Set(

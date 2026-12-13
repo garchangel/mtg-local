@@ -156,8 +156,9 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   let rolled: Promise<void> = Promise.resolve();
   function onMessage(m: ServerMessage): void {
     if (m.type === "error") {
-      // Refused before any state (no open seat, seat taken, game gone): there is no table to show.
-      if (!view && !m.message.startsWith("Disconnected")) {
+      // Refused before any state (no open seat, seat taken, game gone), or the seat went to someone
+      // else while this player was disconnected: there is no table to show.
+      if ((!view && !m.message.startsWith("Disconnected")) || / is taken by another player\./.test(m.message)) {
         root.replaceChildren(h("div", { class: "page" }, h("div", { class: "empty" }, m.message, " ", h("a", { href: "#join" }, "Back to Join"))));
         return;
       }

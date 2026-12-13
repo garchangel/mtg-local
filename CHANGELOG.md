@@ -9,6 +9,10 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 - LAN multiplayer: `LAN=1 npm start` lets friends on your network join with an invite link that carries a
   shared host key. Seats can be set to Player; a new Join screen lists open seats. With several players, undo
   is off and other machines can't spectate. See docs/adr/0013.
+- Audit fixes. A deck line with a quantity over 100 is refused instead of hanging the server. A non-JSON
+  reply (an EDHREC block page) no longer replaces the cached copy. Outside requests time out after 15 s.
+  Bad game requests answer 400, not 500. `HOST_KEY` must be letters, digits, `-` and `_`. A player whose
+  seat was taken while disconnected sees why instead of retrying forever.
 - Play-test fixes (persona round 5). A seat whose engine AI finds no move now passes (or takes its first legal
   option) instead of freezing the game; a game that does stop says so in the hint line. The play log reads in
   order within a turn and adds what was missing: creatures that die, permanents exiled or bounced, searches

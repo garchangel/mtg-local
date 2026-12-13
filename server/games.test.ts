@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { brainSummary, checkPassing, humanSeatsOf, liveGames } from "./games.ts";
+import { brainSummary, checkPassing, createGame, humanSeatsOf, liveGames } from "./games.ts";
+import { openDb } from "./db.ts";
 import type { SeatConfig } from "./engine/adapter.ts";
 
 test("passing requests are validated and stripped of extra fields", () => {
@@ -44,4 +45,11 @@ test("liveGames lists running games with which human seats are taken", () => {
     { name: "AI 2", deck: "AI 2 deck", human: false, taken: false },
     { name: "Player 3", deck: "Player 3 deck", human: true, taken: false },
   ] }]);
+});
+
+test("bad game requests are the client's mistake (400), not a server failure", async () => {
+  const db = openDb(":memory:");
+  const is400 = (e: unknown) => (e as { status?: number }).status === 400;
+  await assert.rejects(createGame(db, null as never, { deckIds: [1] }), is400);
+  await assert.rejects(createGame(db, null as never, { deckIds: [1, 2], humanSeats: [5] }), is400);
 });

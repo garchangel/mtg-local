@@ -35,7 +35,7 @@ export interface DeckSummary {
 }
 
 export interface ParsePreview {
-  unresolved: { line: number; name: string }[];
+  unresolved: { line: number; name: string; problem?: string }[];
   ignored: { line: number; text: string }[];
   inferredCommander: boolean;
   validation: Validation;
