@@ -10,7 +10,7 @@ Unofficial fan project; personal use. Card data/images from Scryfall.
 4. Play UI in the spirit of MTG Arena's match screen, with cosmetic physics
 
 ## Architecture rules
-- Do NOT write a rules engine. Use an existing one behind a thin adapter (docs/spike-plan.md).
+- Do NOT write a rules engine. Use an existing one behind a thin adapter (docs/adr/0001, 0002).
 - Engine state is the source of truth. Physics (springs, tilt, settle) is cosmetic only.
 - Render with PixiJS sprites, not DOM nodes (hundreds of permanents on a 4-player board).
 - Scryfall: send User-Agent + Accept headers, prefer bulk files, never crop or watermark card images,
@@ -45,16 +45,16 @@ Env: AI_DEFAULT_BRAIN, LLM_BACKEND=off, TABLE_TALK=off, OLLAMA_HOST, OLLAMA_MODE
 AI_STEP_MS (250), GAME_IDLE_MS (600000), OTEL_LOGS_EXPORTER (server logs, silent by default: console | otlp, via server/log.ts), ALLOWED_ORIGINS (also sets the accepted Host names), PORT, DB_PATH. Findings: docs/llm-local.md.
 
 ## Current step
-0.5.0 released: one Skip turn control, explainability pass (docs/explainability-feedback.md, src/ui/explain.ts,
+0.5.0 released: one Skip turn control, explainability pass (src/ui/explain.ts,
 server/engine/log-lines.ts), OTel server logs (server/log.ts), scripts/install.sh.
 0.4.0: any Ollama model, Claude API with Claude Code fallback, face-down reminder art, choice windows,
 game-aware table talk (server/ai/table-context.ts), commander.localhost.
-0.3.0: live/dev servers, persona play-test fixes (docs/persona-feedback.md), hosted AI brains.
+0.3.0: live/dev servers, persona play-test fixes, hosted AI brains.
 0.2.0: undo, card picker, hotkeys, combat and target arrows, settings, rematch and history,
 deck editing, Archidekt links, bracket estimate, suggestions (server/suggest/: EDHREC + Commander Spellbook).
-Sharing, invite-only (docs/sharing-plan.md): phases 1 and 2 done; phase 3 only if asked.
-Done: pass by turn / phase stops (docs/priority-plan.md), optional sound cues (src/ui/sound.ts).
-Engine contract for other rules engines: docs/engine-adapter.md.
+Distribution, invite-only: docs/adr/0009 (no Docker). Contributor guide: CONTRIBUTING.md.
+Done: passing (docs/adr/0010), optional sound cues (src/ui/sound.ts).
+Engine contract for other rules engines: docs/engine-adapter.md. Decisions: docs/adr/ (add one when a decision changes).
 
 ## Style
 Direct, no filler. TypeScript strict. Small modules. No emoji or em dashes in docs or comments.

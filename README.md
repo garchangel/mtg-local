@@ -101,9 +101,15 @@ In the app:
    the turn, opponents' spells included (or confirms attackers and blockers); press it again, or `Shift+Enter`,
    to skip to your next turn. Stops and required choices still stop a skip. `Esc` closes menus or
    clears a half-built attack, `1`-`9` pick the nth button or menu entry, `Z` takes back your last action
-   (until another player acts), `F` toggles full control. **Fast** skips the pause between AI moves. Click a
-   step in the tracker to stop there while passing; **Settings** holds stops, sound, card size and AI pace.
-4. If you are knocked out, a panel shows what hit you, with Watch fast, Rematch or Leave. When the game ends,
+   (until another player acts), `F` toggles full control, `?` turns the explain notes on or off. **Fast** skips
+   the pause between AI moves. Click a step in the tracker to stop there while passing; **Settings** holds the
+   explain notes, stops, sound, card size and AI pace.
+4. New to Commander? Leave the explain notes on: a short rules note under the hint line covers what the game
+   is asking (blocking, targets, the stack, mulligans), and hovering a commander explains commander tax. The
+   play log names who did what to whom and why life changed; the hint line says why nothing in your hand can
+   be played. Nameplates show life, cards in hand, untapped lands (`Open`) and commander damage; hover one
+   for the details.
+5. If you are knocked out, a panel shows what hit you, with Watch fast, Rematch or Leave. When the game ends,
    **Rematch** starts the same decks and seats again. Past games are listed on **New game**.
 
 ## AI opponents
@@ -238,7 +244,7 @@ code; when a change is ready, stop live and `npm start` again.
 | `npm run build:engine` | clone and build phase.rs at the commit in `engine.version` (`PHASE_COMMIT` to override) |
 | `bash scripts/package-engine.sh` | package the local engine build for a GitHub Release (maintainers) |
 | `node --stack-size=60000 --import tsx scripts/spike-run.mts [seed] [difficulty]` | headless all-AI game, an engine smoke test |
-| `bash scripts/release.sh X.Y.Z` | tag and publish an app release (maintainers; needs a `## X.Y.Z` section in `CHANGELOG.md` naming the engine build) |
+| `bash scripts/release.sh X.Y.Z` | tag and publish an app release with `install.sh` attached (maintainers; needs a `## X.Y.Z` section in `CHANGELOG.md` naming the engine build) |
 
 ## Project layout
 
@@ -259,13 +265,18 @@ config/ai/         AI brains, play styles, prompt templates (editable)
 db/schema.sql      SQLite schema (applied on startup)
 scripts/           setup, live server (live.mjs), dev runner, data download, engine build and package, release, smoke test
 engine.version     the phase.rs commit this project is pinned to
-docs/              engine decision record, adapter contract, plans, play-test feedback
+docs/              architecture decisions (adr/), engine adapter contract, phase.rs and local model notes
 data/, engine/     created by setup; not committed
 .live/             the live server's frozen copy (npm start); not committed
 ```
 
-`CLAUDE.md` lists the architecture rules: no home-grown rules engine, engine state is the source of truth,
-physics is cosmetic only.
+Why it is built this way: [architecture decision records](docs/adr/README.md). In short, no home-grown rules
+engine, engine state is the source of truth, physics is cosmetic only.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md): setup for development, checks to run, ground rules and how to report
+a bug.
 
 ## Troubleshooting
 
