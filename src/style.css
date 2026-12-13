@@ -177,6 +177,7 @@ label.field { display: block; margin: 0 0 14px; font-size: 13px; font-weight: 60
 .segmented { display: inline-flex; padding: 4px; border-radius: 10px; background: var(--bg-2); border: 1px solid var(--border); }
 .segmented button { border: 0; background: transparent; color: var(--fg-muted); min-height: 36px; white-space: nowrap; }
 .segmented button.on { background: var(--surface-3); color: var(--fg); }
+.head-controls { display: flex; gap: 12px; flex-wrap: wrap; }
 .start-row { display: flex; align-items: center; gap: 16px; margin-top: 24px; flex-wrap: wrap; }
 
 /* Game screen */

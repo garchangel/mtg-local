@@ -30,6 +30,7 @@ export async function newGameScreen(root: HTMLElement, start: (gameId: string, s
     return;
   }
   let watch = false;
+  let count = 4;
   // One engine estimate per deck, shared by every seat showing it.
   const brackets = new Map<number, Promise<Bracket | null>>();
   const bracketOf = (id: number) => brackets.get(id) ?? brackets.set(id, api.bracket(id).catch(() => null)).get(id)!;
@@ -70,8 +71,10 @@ export async function newGameScreen(root: HTMLElement, start: (gameId: string, s
     sel.addEventListener("change", paint);
     return { sel, paint, card, profile };
   });
-  const repaint = () => seatCards.forEach((s) => s.paint());
-  repaint();
+  const repaint = () => {
+    seatCards.forEach((s, i) => (s.paint(), s.card.classList.toggle("hidden", i >= count)));
+    watchBtn.lastChild!.textContent = `Watch ${count} AIs`;
+  };
 
   const playBtn = h("button", { class: "on" }, icon(Swords), "Play seat 1");
   const watchBtn = h("button", {}, icon(Eye), "Watch 4 AIs");
@@ -83,6 +86,16 @@ export async function newGameScreen(root: HTMLElement, start: (gameId: string, s
   };
   playBtn.addEventListener("click", () => setMode(false));
   watchBtn.addEventListener("click", () => setMode(true));
+  const countBtns = [2, 3, 4].map((n) => {
+    const b = h("button", { class: n === count ? "on" : "", "aria-label": `${n} players` }, String(n));
+    b.addEventListener("click", () => {
+      count = n;
+      countBtns.forEach((x, i) => x.classList.toggle("on", i + 2 === n));
+      repaint();
+    });
+    return b;
+  });
+  repaint();
 
   const status = h("span", { class: "muted", "aria-live": "polite" });
   const go = h("button", { class: "primary lg" }, icon(Swords), "Start game");
@@ -92,7 +105,8 @@ export async function newGameScreen(root: HTMLElement, start: (gameId: string, s
     status.textContent = "Shuffling up...";
     try {
       const humanSeat = watch ? null : 0;
-      const g = await api.newGame(seatCards.map((s) => Number(s.sel.value)), humanSeat, seatCards.map((s) => s.profile()));
+      const seats = seatCards.slice(0, count);
+      const g = await api.newGame(seats.map((s) => Number(s.sel.value)), humanSeat, seats.map((s) => s.profile()));
       start(g.id, humanSeat);
     } catch (e) {
       status.textContent = errorText(e);
@@ -102,8 +116,10 @@ export async function newGameScreen(root: HTMLElement, start: (gameId: string, s
 
   root.replaceChildren(h("div", { class: "page" },
     h("div", { class: "page-head" },
-      h("div", {}, h("h2", {}, "New four-player game"), h("p", {}, "Pick a deck for each seat, and how each AI plays: its brain, style and skill. Brains and prompts are set in config/ai.")),
-      h("div", { class: "segmented", role: "group", "aria-label": "Mode" }, playBtn, watchBtn)),
+      h("div", {}, h("h2", {}, "New game"), h("p", {}, "Pick a deck for each seat, and how each AI plays: its brain, style and skill. Brains and prompts are set in config/ai.")),
+      h("div", { class: "head-controls" },
+        h("div", { class: "segmented", role: "group", "aria-label": "Players" }, ...countBtns),
+        h("div", { class: "segmented", role: "group", "aria-label": "Mode" }, playBtn, watchBtn))),
     h("div", { class: "seats" }, ...seatCards.map((s) => s.card)),
     h("div", { class: "start-row" }, go, status),
     history));

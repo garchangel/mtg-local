@@ -316,3 +316,20 @@ test("a player can take back their own land drop until someone else acts", { ski
     await adapter.dispose();
   }
 });
+
+test("a three-player game runs to turn 4 with every seat on the engine AI", { skip: !built && "engine not built", timeout: 300_000 }, async () => {
+  const adapter = await createPhaseAdapter({ brainFor: () => null, onLog: () => undefined });
+  try {
+    await adapter.newGame({ gameId: "three", seed: 5, seats: [rats("A"), rats("B"), rats("C")] });
+    let v = await adapter.view(null);
+    assert.equal(v.players.length, 3);
+    for (let i = 0; i < 6000 && !v.over && v.turn < 4; i++) {
+      if (v.waiting.kind === "ChooseStartingPlayer") await adapter.chooseStartingPlayer(0);
+      else assert.ok(await adapter.stepAi(v.waiting.seat!), `AI stuck on ${v.waiting.kind}`);
+      v = await adapter.view(null);
+    }
+    assert.ok(v.over || v.turn >= 4, `stopped on turn ${v.turn}`);
+  } finally {
+    await adapter.dispose();
+  }
+});
