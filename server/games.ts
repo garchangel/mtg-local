@@ -15,6 +15,8 @@ import { ollamaTalk, warmOllama } from "./ai/ollama.ts";
 import { tableContext, type TableContext } from "./ai/table-context.ts";
 import { brainProblems, ollamaModel, runnable, usableDefault } from "./ai/availability.ts";
 import type { SeatBrain } from "./engine/phase.ts";
+import { isLoopback } from "./lan.ts";
+import { claimSeat, undoAllowed } from "./seats.ts";
 
 /** Config lookup by a name from a request; ignores inherited keys like "constructor". */
 function own<T>(table: Record<string, T>, key: string | undefined): T | undefined {
@@ -314,8 +316,13 @@ function withTokenArt(s: Session, view: GameView): GameView {
   return view;
 }
 
+function humansOf(s: Session): number[] {
+  return s.seats.flatMap((x, i) => x.controller === "human" ? [i] : []);
+}
+
 async function sendState(s: Session, ws: WebSocket, seat: number | null): Promise<void> {
-  const view = withTokenArt(s, await s.adapter.view(seat));
+  const raw = withTokenArt(s, await s.adapter.view(seat));
+  const view = raw.canUndo && !undoAllowed(humansOf(s)) ? { ...raw, canUndo: false } : raw;
   const actions = seat !== null && view.waiting.seat === seat ? await s.adapter.legalActions(seat) : [];
   // An errored game stops for good; say so instead of leaving a seat "deciding" forever.
   const stalled = s.status === "error" ? [...s.log].reverse().find((l) => l.source === "system" && /could not act|Engine error/.test(l.text))?.text ?? "The game stopped." : undefined;
@@ -443,7 +450,8 @@ export async function rematch(db: DatabaseSync, lookup: CardLookup, gameId: stri
 }
 
 export function attachGameSockets(wss: WebSocketServer): void {
-  wss.on("connection", (ws) => {
+  wss.on("connection", (ws, req) => {
+    const local = isLoopback(req.socket.remoteAddress);
     let session: Session | undefined;
     const joined = (): Session => {
       if (!session) throw new Error("join a game first");
@@ -466,10 +474,11 @@ export function attachGameSockets(wss: WebSocketServer): void {
           | { type: "undo" }
           | { type: "pace"; ms: number };
         if (msg.type === "join") {
-          session = sessions.get(msg.gameId);
-          if (!session) throw new Error("game not found");
-          // Only the human seat can be claimed; anything else is spectator view.
-          const seat = msg.seat !== null && session.seats[msg.seat]?.controller === "human" ? msg.seat : null;
+          const found = sessions.get(msg.gameId);
+          if (!found) throw new Error("game not found");
+          // Set the session only once the seat is granted: the error path resends state to it.
+          const seat = claimSeat(found.clients, humansOf(found), ws, msg.seat, local);
+          session = found;
           session.clients.set(ws, seat);
           clearTimeout(session.idleTimer);
           await sendState(session, ws, seat);
@@ -494,11 +503,14 @@ export function attachGameSockets(wss: WebSocketServer): void {
           void drive(s, true);
         } else if (msg.type === "undo") {
           const s = joined();
+          if (!undoAllowed(humansOf(s))) throw new Error("Undo is off with several players.");
           await s.adapter.undo(seatOf(s));
           void drive(s, true);
         } else if (msg.type === "pace") {
-          // Spectators may set it too: watching four AIs is where pace matters most.
+          // Spectators may set it too: watching four AIs is where pace matters most. Only the host, though.
           const s = joined();
+          // Ignored, not refused: every client sends its pace on opening a game.
+          if (!local) return;
           if (!Number.isFinite(msg.ms)) throw new Error("malformed pace");
           s.stepMs = Math.min(3000, Math.max(0, Math.round(msg.ms)));
         }
