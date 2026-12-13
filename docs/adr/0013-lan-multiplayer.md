@@ -14,7 +14,7 @@ the other seats. The server was loopback-only with no accounts (0003).
   or WebSocket, needs that cookie. The host machine (loopback) never does.
 - The Host and Origin checks stay; LAN mode adds the machine's IPv4 addresses to the allowed origins.
 - A game may have several human seats. A socket claims a free one, first come; it frees when the socket
-  closes, so a reload gets it back. Players use the host's deck library.
+  closes or misses a heartbeat ping (within about 30 s), so a reload or a dropped connection gets it back. Players use the host's deck library.
 - Other machines never spectate: a spectator receives unfiltered state. The host's Watch mode stays, for
   games with at most one human.
 - Undo is off with more than one human, since it lets a player see a result and take it back. Only the

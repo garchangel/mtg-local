@@ -13,7 +13,7 @@ wasm-bindgen --target nodejs --out-dir ../build --out-name engine_wasm \
   target/wasm32-unknown-unknown/wasm-dev/engine_wasm.wasm
 ```
 
-`wasm-bindgen` CLI must match the crate version in `Cargo.lock` (0.2.121 at time of writing):
+`wasm-bindgen` CLI must match the crate version in `Cargo.lock` (0.2.121 for the pinned commit):
 `cargo install wasm-bindgen-cli --version 0.2.121 --locked`.
 
 `scripts/build-engine.sh` in this repo runs all of the above.
@@ -29,12 +29,13 @@ Calls used (see `engine/phase/client/src/wasm/engine_wasm.d.ts` for full docs):
 |---|---|
 | Load cards | `load_card_database(bytes of card-data.json)` |
 | Commander format | `getFormatRegistry()` entry for Commander |
-| Start game | `initialize_game(DeckList, seed, formatConfig, null, playerCount, firstPlayer)` |
+| Start game | `initialize_game(DeckList, seed, formatConfig, null, playerCount, null)` (the engine then asks who goes first) |
 | State | `get_game_state()` / `get_filtered_game_state(viewer)` -> `{ state, derived }` |
-| Human legal actions | `get_legal_actions_js()` -> `{ actions: GameAction[], ... }` |
-| Human action | `submit_action(actor, action)` |
-| AI candidates | `get_ai_scored_candidates(difficulty, seat, seed)` -> `[GameAction, score][]` |
-| AI action (authority-checked) | `get_ai_action_proposal_from_scores(json, difficulty, seat, seed)` then `submit_ai_action_proposal(token, seat, action)` |
+| Legal actions | `get_legal_actions_for_viewer_js(seat)` -> `{ actions: GameAction[], ... }` |
+| Human action | `submit_action(seat, action)` |
+| AI action (authority-checked) | `get_ai_action_proposal(difficulty, seat)` then `submit_ai_action_proposal(token, seat, action)` |
+| Undo | `capture_local_checkpoint(null)`, then `undo_to_checkpoint(json, scope)` |
+| Bracket estimate | `estimate_bracket_for_deck({ deck })` |
 
 `DeckList` is name-based: `{ player, opponent, ai_decks: [...] }`, each `{ main_deck: string[], commander: string[] }`.
 

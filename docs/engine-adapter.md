@@ -33,7 +33,7 @@ phase.rs WASM in a worker thread). Read them as the reference implementation.
 | Method | Called when | Must do |
 |---|---|---|
 | `newGame(cfg)` | once, after construction | Start the game with these decklists (card names) and seat controllers. Throw if the engine refuses a deck. |
-| `view(viewer)` | before every broadcast and on each AI-loop step | Return `GameView` as `viewer` may see it. `null` means spectator: no hands, no `passing`. `waiting.seat` is whoever the engine waits on, or `null` when it waits on no one. |
+| `view(viewer)` | before every broadcast and on each AI-loop step | Return `GameView` as `viewer` may see it. `null` means spectator: no hands, no `passing`, but otherwise the engine's unfiltered state (face-down cards keep `hiddenName`), so the server sends it only to the host's Watch mode. `waiting.seat` is whoever the engine waits on, or `null` when it waits on no one. |
 | `legalActions(seat)` | when `seat` is the one being waited on | Labelled legal options. Empty if that seat is not being asked. Card-specific options set `cardId` so the board can make the card glow. A choose-cards option sets `cardIds` (every card it picks) and the view lists those cards in `pick`, so the client shows one picker. Adding `{ id: "ai", kind: "Auto" }` lets the player hand the choice to the AI. |
 | `submit(seat, id)` | the player clicked an option | Apply exactly that option. Reject stale or unknown ids. |
 | `declareAttacks(seat, revision, pairs)` | declare attackers, built on the board | `pairs` are `[attacker card id, index into waiting.attack.targets]`. The engine validates the whole declaration. |

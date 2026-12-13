@@ -1,7 +1,7 @@
 # MTG Commander Sim
 
-Play four-player Magic: The Gathering Commander on your own machine, against AI opponents, with your own
-decks. Free, local, and unofficial.
+Play Magic: The Gathering Commander on your own machine, 2 to 4 players, against AI opponents and friends on
+your network, with your own decks. Free, local, and unofficial.
 
 - Paste a decklist (Moxfield, Arena, MTGO or Archidekt text), fetch one by Archidekt link, or import a Commander
   precon from the last 12 months. Edit decks later; a Maybeboard section is kept but not played.
@@ -95,7 +95,7 @@ and pasted set codes, use every printing instead: `CARD_DATA=default_cards REFRE
 In the app:
 
 1. **Precons**: import a few recent Commander precons, or go to **Decks** and paste your own list.
-2. **New game**: pick a deck for each of the four seats and choose *Play seat 1* or *Watch 4 AIs*.
+2. **New game**: choose 2, 3 or 4 players, pick a deck for each seat, and choose *Play seat 1* or *Watch N AIs*.
 3. Play. Glowing cards can be played: drag one onto the battlefield or click it. Hover over any card
    to read it. Keys: `Space` passes priority or takes the highlighted choice, `Enter` skips the rest of
    the turn, opponents' spells included (or confirms attackers and blockers); press it again, or `Shift+Enter`,
@@ -109,7 +109,8 @@ In the app:
    play log names who did what to whom and why life changed; the hint line says why nothing in your hand can
    be played. Nameplates show life, cards in hand, untapped lands (`Open`) and commander damage; hover one
    for the details.
-5. If you are knocked out, a panel shows what hit you, with Watch fast, Rematch or Leave. When the game ends,
+5. To play with friends on your network, see [Play on your network](#play-on-your-network).
+6. If you are knocked out, a panel shows what hit you, with Watch fast, Rematch or Leave. When the game ends,
    **Rematch** starts the same decks and seats again. Past games are listed on **New game**.
 
 ## AI opponents
@@ -197,7 +198,7 @@ this project are in `docs/llm-local.md`; settings such as `OLLAMA_HOST` are in t
 | `AI_STEP_MS` | `250` | pause between AI actions while someone is watching |
 | `GAME_IDLE_MS` | `600000` | how long an abandoned game is kept before its engine is freed |
 | `PORT` | `5174` (`npm start`), `5176` (dev scripts) | API port (Vite proxies `/api` and `/ws` to it) |
-| `ALLOWED_ORIGINS` | `localhost` and `127.0.0.1` on :5173 and on `PORT` | browser origins allowed to call the API; requests for any other host name are refused too |
+| `ALLOWED_ORIGINS` | `commander.localhost`, `localhost` and `127.0.0.1` on :5173 and on `PORT`; with `LAN=1`, also this machine's network addresses on `PORT` | browser origins allowed to call the API; requests for any other host name are refused too |
 | `LAN=1` | off | play on your network: listen on every interface, other machines need the host key (see [Play on your network](#play-on-your-network)) |
 | `HOST_KEY` | random per start | fixed host key for LAN mode, so invite links survive a restart; letters, digits, `-` and `_` only |
 | `DB_PATH` | `data/app.sqlite` | SQLite file (decks, card data, caches, game history); point a test server at a copy |
@@ -233,17 +234,60 @@ code; when a change is ready, stop live and `npm start` again.
 
 ## Play on your network
 
-Friends on the same network can join a game on your machine, each in their own browser.
+Up to four people on the same home network (Wi-Fi or wired) can play one game together, each in their own
+browser, with AI filling the other seats. Only the host installs anything: the other players need only a
+browser on a computer on the same network. No internet play, no accounts.
 
-1. Start the live server in LAN mode: `LAN=1 npm start`. It prints an invite link per network address, also
-   shown on the **Join** screen. The link carries the host key; share it only with players.
-2. In **New game**, set each seat for a friend to **Player** instead of AI, then start.
-3. Friends open the invite link, then **Take seat** on the Join screen. A reload gets the same seat back.
+### Host: start a game for friends
 
-Everyone uses your deck library, and anyone with the key can use the whole app, including your AI brains.
-With several players, undo is off, nobody can watch as a spectator, and only you set the AI pace. A player
-who leaves holds up the game until they come back. Your firewall may ask to allow incoming connections
-for Node. Decision record: [docs/adr/0013](docs/adr/0013-lan-multiplayer.md).
+1. Stop the live server if it is running (`Ctrl+C`), then start it in LAN mode:
+
+   ```sh
+   LAN=1 npm start
+   ```
+
+   It prints one invite link per network address of your machine, such as
+   `LAN invite: http://192.168.1.20:5174/?key=...`. On macOS, allow incoming connections for Node if the
+   firewall asks; on Linux, open port 5174 if a firewall is on. On Windows, WSL hides the server from the
+   network by default: turn on mirrored networking (`networkingMode=mirrored` under `[wsl2]` in
+   `%UserProfile%\.wslconfig`, then `wsl --shutdown`) and allow port 5174 in Windows Firewall.
+2. Open http://commander.localhost:5174 on your own machine as usual. The **Join** tab shows the same invite
+   links with a **Copy** button. Send one to each friend (chat, message, email). Pick the address on the
+   network your friends use, usually the one starting `192.168.` or `10.`.
+3. In **New game**, choose the number of players and a deck for every seat, friends' seats included (they
+   play from your deck library). Keep *Play seat 1*: seat 1 is you. Each other seat now has an **AI** /
+   **Player** switch: set it to **Player** for each friend. Leave the rest on AI.
+4. **Start game**. The game waits at each friend's seat until that friend joins.
+
+The **Player** switch only shows when the server runs with `LAN=1`, and not in *Watch* mode.
+
+### Friends: join
+
+1. Open the invite link from the host. It opens the **Join** screen; the browser keeps the key, so later
+   visits to `http://<host address>:5174` work without the link until the host restarts the server.
+2. Find the game and press **Take seat N**. The game opens on that seat.
+3. Reloading the page, or a dropped connection, gets the same seat back. A seat whose player closed the tab
+   frees itself within about 30 seconds, so the same or another friend can take it from **Join**.
+
+### Keep the same link across restarts
+
+The host key is random at each start, so old links stop working after a restart. To keep one, set your own
+key (letters, digits, `-` and `_` only):
+
+```sh
+LAN=1 HOST_KEY=friday-night-magic npm start
+```
+
+### What changes with several players
+
+- Undo is off, since it would let a player see a result and take it back.
+- Nobody watches as a spectator from another machine; every guest takes a seat. Watch mode is for the host only.
+- Only the host sets the AI pace (the **Fast** button and Settings).
+- A player who leaves holds up the game until they come back; their seat does not pass to the AI.
+- Anyone with the key can use the whole app: edit or delete your decks and start games on your AI brains,
+  hosted paid ones included. Share the link only with the people you play with.
+
+Decision record: [docs/adr/0013](docs/adr/0013-lan-multiplayer.md).
 
 ## Commands
 
@@ -268,6 +312,7 @@ for Node. Decision record: [docs/adr/0013](docs/adr/0013-lan-multiplayer.md).
 server/            Node API + WebSocket server
   index.ts         HTTP routes
   games.ts         game sessions, AI turn loop, sockets
+  lan.ts, seats.ts LAN mode (host key, invite links) and seat claiming
   engine/          engine-neutral adapter (adapter.ts) and the phase.rs worker
   ai/              model backends (Claude Code CLI, Anthropic API and Bedrock, Ollama, OpenAI-compatible for
                    local servers, OpenAI, Gemini and OpenRouter), availability checks, the config loader
@@ -276,7 +321,7 @@ server/            Node API + WebSocket server
   suggest/         EDHREC suggestions and Commander Spellbook combos
 src/               browser client
   render/          PixiJS board, card sprites, cosmetic physics
-  ui/              DOM screens (decks, precons, new game, game panel)
+  ui/              DOM screens (decks, precons, new game, join, game panel)
 config/ai/         AI brains, play styles, prompt templates (editable)
 db/schema.sql      SQLite schema (applied on startup)
 scripts/           setup, live server (live.mjs), dev runner, data download, engine build and package, release, smoke test
@@ -307,6 +352,13 @@ a bug.
 - **"origin not allowed"**: you opened the app from a host or port that isn't in `ALLOWED_ORIGINS`. Use
   http://commander.localhost:5174 (live) or http://commander.localhost:5173 (dev); 127.0.0.1 and localhost work too.
   Any other address goes in `ALLOWED_ORIGINS`.
+- **A friend's browser can't reach the invite link**: check the server was started with `LAN=1`, that both
+  machines are on the same network (guest Wi-Fi often blocks devices from seeing each other), that the
+  firewall allows Node or port 5174, and try another of the printed addresses.
+- **"Seat N is taken by another player"**: someone else is in that seat, or it has not been freed yet after a
+  dropped connection (up to about 30 seconds). Go back to **Join** and take an open seat.
+- **"No open seat to join in this game"**: the host started the game with no **Player** seats free. The host
+  starts a new game with a seat set to **Player**.
 - **"host key needed"**: another machine opened the app without the invite link. Open the link from the
   host's Join screen once; the browser keeps the key in a cookie. A new random key at each start means old
   links stop working: set `HOST_KEY` to keep one.
