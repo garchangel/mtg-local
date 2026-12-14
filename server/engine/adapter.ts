@@ -14,6 +14,8 @@ export interface CardView {
   zone: Zone;
   tapped: boolean;
   faceDown: boolean;
+  /** Shows its second face: a transformed double-faced card (CR 712.3), or a modal one played as its back (CR 712.12). */
+  backFace?: boolean;
   /** CR 708: what turned it face down (Morph, Disguise, Manifest, Cloak, TurnedFaceDown), for its reminder. */
   faceDownCause?: string;
   /** Scryfall id of the printed reminder card for `faceDownCause` (Morph, Manifest, A Mysterious Creature). */

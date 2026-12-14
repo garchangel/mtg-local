@@ -5,6 +5,10 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+- LAN guests no longer get a blank screen on taking a lobby seat (the page used a browser call that plain-http
+  pages lack). A screen that fails to load now says why.
+- Double-faced cards show the side in play: a modal card played as its back (Kazandu Valley) or a transformed
+  card shows its back face on the board, in the zoom and on the stack.
 ## 0.7.0 (2026-12-14)
 
 Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).

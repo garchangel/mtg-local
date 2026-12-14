@@ -60,5 +60,8 @@ async function route(): Promise<void> {
   } else await decksScreen(main);
 }
 
-window.addEventListener("hashchange", () => void route());
-void route();
+// A screen that fails to load says so, instead of leaving a blank page.
+const show = () => route().catch((e: unknown) => main.replaceChildren(h("div", { class: "page" },
+  h("div", { class: "empty" }, `This screen failed to load: ${e instanceof Error ? e.message : String(e)}. `, h("a", { href: "#join" }, "Back to Join")))));
+window.addEventListener("hashchange", () => void show());
+void show();

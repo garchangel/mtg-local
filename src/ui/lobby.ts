@@ -5,6 +5,7 @@ import { api, type LobbyView } from "../net/api";
 import { errorText, h } from "./dom";
 import { icon } from "./icons";
 import { inviteRows } from "./join";
+import { newToken } from "../net/token";
 
 const POLL_MS = 2000;
 const RETRYING = "Connection lost, retrying...";
@@ -87,7 +88,7 @@ function tokenFor(id: string): string {
   const key = `lobby:${id}`;
   const held = sessionStorage.getItem(key);
   if (held) return held;
-  const t = crypto.randomUUID();
+  const t = newToken();
   sessionStorage.setItem(key, t);
   return t;
 }

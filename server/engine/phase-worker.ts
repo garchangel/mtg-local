@@ -91,6 +91,7 @@ function cardView(o: Any): CardView {
     zone: ZONES[o.zone] ?? "exile",
     tapped: !!o.tapped,
     faceDown: !!o.face_down,
+    ...(!o.face_down && (o.transformed || o.modal_back_face) ? { backFace: true } : {}),
     ...(o.face_down && o.face_down_cause ? { faceDownCause: String(o.face_down_cause) } : {}),
     // The filtered state keeps the name only for players allowed to look (CR 708.5, CR 702.143c).
     ...((o.face_down || o.foretold) && o.name && o.name !== "Hidden Card" ? { hiddenName: o.name } : {}),

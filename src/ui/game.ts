@@ -315,7 +315,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     };
     const grid = h("div", { class: "pile-grid" }, ...cards.map((c) => {
       const tile = h("button", { class: "pile-card pick", title: c.name, "data-id": String(c.id), "aria-label": c.name },
-        c.scryfallId ? h("img", { src: imageUrl(c.scryfallId, "small"), alt: c.name }) : h("span", {}, c.name));
+        c.scryfallId ? h("img", { src: imageUrl(c.scryfallId, "small", !!c.backFace), alt: c.name }) : h("span", {}, c.name));
       tile.addEventListener("click", () => {
         if (pickSel.has(c.id)) pickSel.delete(c.id);
         else {
@@ -430,7 +430,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       const src = v.cards.find((c) => c.id === s.sourceId);
       const targets = (s.targets ?? []).map((t) => ("seat" in t ? nameOf(v, t.seat) : v.cards.find((c) => c.id === t.card)?.name ?? "a card"));
       return h("div", { class: "item", title: s.text ?? s.label, ...previewOn(src) },
-        src?.scryfallId ? h("img", { src: imageUrl(src.scryfallId, "small"), alt: "" }) : null,
+        src?.scryfallId ? h("img", { src: imageUrl(src.scryfallId, "small", !src.faceDown && !!src.backFace), alt: "" }) : null,
         h("div", {},
           h("div", { class: "who", style: `color:var(--seat-${s.controller})` }, nameOf(v, s.controller)),
           h("div", {}, s.label),
@@ -757,7 +757,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   /** A card image tile that zooms on hover. */
   function cardTile(c: CardView): HTMLElement {
     const tile = h("button", { class: "pile-card", title: c.name },
-      tileArt(c) ? h("img", { src: imageUrl(tileArt(c)!, "small"), alt: c.hiddenName ?? c.name, loading: "lazy" }) : h("span", {}, c.faceDown ? (c.foretold ? "Foretold card" : "Face-down card") : c.name));
+      tileArt(c) ? h("img", { src: imageUrl(tileArt(c)!, "small", !c.faceDown && !!c.backFace), alt: c.hiddenName ?? c.name, loading: "lazy" }) : h("span", {}, c.faceDown ? (c.foretold ? "Foretold card" : "Face-down card") : c.name));
     tile.addEventListener("mouseenter", (e) => showZoom(c, e.clientX, e.clientY));
     tile.addEventListener("mouseleave", () => zoom.classList.add("hidden"));
     return tile;
@@ -814,7 +814,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     const pt = card.power !== undefined && card.toughness !== undefined ? `${card.power}/${card.toughness}` : "";
     const facts = view ? cardFacts(card, view) : [];
     zoom.replaceChildren(art
-      ? h("img", { src: imageUrl(art, "large"), alt: card.hiddenName ?? card.name })
+      ? h("img", { src: imageUrl(art, "large", !card.faceDown && !!card.backFace), alt: card.hiddenName ?? card.name })
       : h("div", { class: "text-card" },
           h("div", { class: "title" }, card.name),
           h("div", { class: "muted" }, card.types.join(" ")),

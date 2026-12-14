@@ -16,16 +16,18 @@ const GLOW_ATTACK = 0xef4444;
 const GLOW_OWN = 0x60a5fa;
 
 const textureCache = new Map<string, Promise<Texture>>();
-function loadTexture(id: string): Promise<Texture> {
-  let p = textureCache.get(id);
+/** `key` is a Scryfall id, with "/1" for a card's back face. */
+function loadTexture(key: string): Promise<Texture> {
+  let p = textureCache.get(key);
   if (!p) {
+    const [id, face] = key.split("/");
     // Mipmaps keep the image clean when drawn far below its native size.
     p = Assets.load<Texture>({
-      src: imageUrl(id, "normal"),
+      src: imageUrl(id!, "normal", face === "1"),
       parser: "texture",
       data: { autoGenerateMipmaps: true, scaleMode: "linear" },
     });
-    textureCache.set(id, p);
+    textureCache.set(key, p);
   }
   return p;
 }
@@ -121,7 +123,7 @@ export class CardSprite extends Container {
     this.body.target.rotation = card.tapped ? Math.PI / 2 : 0;
     this.alpha = card.tapped ? 0.92 : 1;
     // A face-down card shows its printed reminder card (Morph, Manifest, ...) or a plain back, never its face.
-    const want = card.faceDown ? card.markerId : card.scryfallId;
+    const want = card.faceDown ? card.markerId : card.scryfallId && `${card.scryfallId}${card.backFace ? "/1" : ""}`;
     this.drawFrame(card.faceDown, !want);
     this.nameText.text = card.faceDown ? "" : card.name;
     if (want !== this.loadedId && !want) {

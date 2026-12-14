@@ -134,8 +134,9 @@ export interface GameRecord {
   turns: number | null;
 }
 
-export function imageUrl(scryfallId: string, size: "small" | "normal" | "large" = "normal"): string {
-  return `/api/img/${scryfallId}/${size}`;
+/** `back`: the second face, for a double-faced card showing that side (transformed, or an MDFC played as its back). */
+export function imageUrl(scryfallId: string, size: "small" | "normal" | "large" = "normal", back = false): string {
+  return `/api/img/${scryfallId}/${size}${back ? "/1" : ""}`;
 }
 
 /** Per AI seat settings: who decides (a brain id from config/ai/brains.json), how it plays, and engine skill. */
