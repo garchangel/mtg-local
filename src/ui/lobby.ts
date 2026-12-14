@@ -181,5 +181,10 @@ async function guestLobby(root: HTMLElement, id: string, seat: number): Promise<
   await poll();
   // The first poll may already have left (game started, lobby gone).
   if (!stopped) timer = setInterval(() => void poll(), POLL_MS);
-  return stop;
+  // Leaving this screen in the app (say for the Decks tab) gives the seat up, so Join can offer it straight
+  // back; otherwise this tab's own seat would look taken for the whole lease. Not after the game started.
+  return () => {
+    if (!stopped) void api.leaveLobby(id, token).catch(() => undefined);
+    stop();
+  };
 }

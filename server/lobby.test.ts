@@ -52,6 +52,18 @@ test("seats stay held through a slow start: no lease runs out after Start", () =
   assert.equal(lobbyView(l, name).seats[2]!.ready, true);
 });
 
+test("check-ins during a slow start keep the lease fresh, so a failed start doesn't clear the seats", () => {
+  const l = openLobby("L", setup([0, 2]), 0);
+  hold(l, 2, "a", 0, { ready: true });
+  l.startedAt = 1;
+  const late = 3 * LEASE_MS;
+  hold(l, 2, "a", late);
+  l.startedAt = null;
+  expire(l, late + 1000);
+  assert.equal(lobbyView(l, name).seats[2]!.taken, true);
+  assert.equal(lobbyView(l, name).seats[2]!.ready, true);
+});
+
 test("the lease outlasts a phone switching apps to paste a deck", () => {
   assert.ok(LEASE_MS >= 60_000);
 });

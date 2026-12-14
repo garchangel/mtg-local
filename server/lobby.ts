@@ -70,6 +70,8 @@ export function hold(l: Lobby, seat: number, token: string, now: number, change:
   if (l.startedAt !== null || l.gameId) {
     // Only the holder follows into the game: someone whose lease lapsed must not take the seat back there.
     if (s.holder !== token) throw taken();
+    // Keep the lease fresh: if this start fails, the seats unfreeze and must not look abandoned.
+    s.seenAt = now;
     if (!l.gameId && (change.deckId !== undefined || change.ready !== undefined)) throw new HttpError(409, "The game is starting.");
     return;
   }

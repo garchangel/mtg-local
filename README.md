@@ -272,7 +272,8 @@ The **Player** switch only shows when the server runs with `LAN=1`, and not in *
    **Decks** screen in a new tab, where you paste a list or an Archidekt link and save it; it then appears
    in the lobby's deck menu. Then press **Ready**. The game opens by itself when the host starts it.
 4. Reloading the page keeps your seat, in the lobby and in the game (in the lobby, press **Ready** again).
-   Switching to another app or tab keeps it too, for up to 2 minutes. A seat whose player closed the tab
+   Switching to another app or tab keeps it too, for up to 2 minutes. Going to another screen of the app
+   (such as **Decks**) gives the lobby seat up; take it again from **Join**. A seat whose player closed the tab
    frees itself (at once in a lobby, within about 30 seconds in a game), so the same or another friend can
    take it from **Join**.
 
