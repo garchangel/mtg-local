@@ -6,10 +6,8 @@ import type { SeatAi } from "./games.ts";
 
 /** A guest seat frees this long after its holder's last poll (clients poll every 2 s). */
 export const LEASE_MS = 15_000;
-/** A lobby is dropped this long after the host's last poll... */
+/** A lobby is dropped this long after the host's last poll, or after it started (a guest whose phone slept still finds the game). */
 export const LOBBY_IDLE_MS = 10 * 60_000;
-/** ...or this long after it started, once polling guests have had time to follow into the game. */
-export const STARTED_KEEP_MS = 60_000;
 
 export interface GameSetup {
   deckIds: number[];
@@ -29,6 +27,7 @@ export interface Lobby {
   /** Per seat; null for AI seats and the host's seat 1, which nobody holds by polling. */
   seats: (LobbySeat | null)[];
   hostSeenAt: number;
+  /** Set when the host presses Start, before the game exists; seats are frozen from then on. */
   startedAt: number | null;
   gameId: string | null;
 }
@@ -52,9 +51,15 @@ export function openLobby(id: string, setup: GameSetup, now: number): Lobby {
   };
 }
 
-/** Claims or renews `seat` for `token`, with an optional deck pick or ready flag. Does nothing once started. */
+/**
+ * Claims or renews `seat` for `token`, with an optional deck pick or ready flag. Once the start is pressed a
+ * poll changes nothing (it only learns `gameId`), and a deck or ready change is refused, not dropped.
+ */
 export function hold(l: Lobby, seat: number, token: string, now: number, change: { deckId?: number; ready?: boolean } = {}): void {
-  if (l.gameId) return;
+  if (l.startedAt !== null || l.gameId) {
+    if (!l.gameId && (change.deckId !== undefined || change.ready !== undefined)) throw new HttpError(409, "The game is starting.");
+    return;
+  }
   const s = l.seats[seat];
   if (!s) {
     if (seat === l.setup.humanSeats[0]) throw new HttpError(400, `Seat ${seat + 1} is the host's seat.`);
@@ -74,6 +79,7 @@ export function hold(l: Lobby, seat: number, token: string, now: number, change:
 }
 
 export function leave(l: Lobby, token: string): void {
+  if (l.startedAt !== null) return;
   for (const s of l.seats) if (s?.holder === token) Object.assign(s, { holder: null, ready: false });
 }
 
@@ -114,5 +120,5 @@ export function lobbyView(l: Lobby, deckName: (id: number) => string, mine?: str
 }
 
 export function stale(l: Lobby, now: number): boolean {
-  return l.startedAt !== null ? now - l.startedAt > STARTED_KEEP_MS : now - l.hostSeenAt > LOBBY_IDLE_MS;
+  return now - (l.startedAt ?? l.hostSeenAt) > LOBBY_IDLE_MS;
 }

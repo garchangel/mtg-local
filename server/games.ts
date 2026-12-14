@@ -545,12 +545,20 @@ export function lobbyViewOf(db: DatabaseSync, l: Lobby, token?: string): LobbyVi
 export async function startLobby(db: DatabaseSync, lookup: CardLookup, id: string): Promise<{ id: string }> {
   const l = lobbyById(id);
   if (l.gameId) return { id: l.gameId };
-  const problem = startProblem(l);
-  if (problem) throw new HttpError(409, problem);
-  const game = await shareOnce(lobbyStarts, id, () => createGame(db, lookup, l.setup), () => true);
-  l.gameId = game.id;
-  l.startedAt ??= Date.now();
-  return { id: game.id };
+  if (l.startedAt === null) {
+    const problem = startProblem(l);
+    if (problem) throw new HttpError(409, problem);
+    // Freeze the seats now: creating the game takes seconds (model checks), and a change then would be lost.
+    l.startedAt = Date.now();
+  }
+  try {
+    const game = await shareOnce(lobbyStarts, id, () => createGame(db, lookup, l.setup), () => true);
+    l.gameId = game.id;
+    return { id: game.id };
+  } catch (e) {
+    if (!l.gameId) l.startedAt = null;
+    throw e;
+  }
 }
 
 export function closeLobby(id: string): void {

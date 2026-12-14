@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { expire, hold, leave, LEASE_MS, LOBBY_IDLE_MS, lobbyView, openLobby, stale, STARTED_KEEP_MS, startProblem } from "./lobby.ts";
+import { expire, hold, leave, LEASE_MS, LOBBY_IDLE_MS, lobbyView, openLobby, stale, startProblem } from "./lobby.ts";
 
 const setup = (humans: number[]) => ({ deckIds: [1, 2, 3, 4], humanSeats: humans });
 const name = (id: number) => `Deck ${id}`;
@@ -62,10 +62,22 @@ test("views never carry tokens; mine marks the caller's seat; leave frees it", (
   assert.equal(lobbyView(l, name).seats[2]!.taken, false);
 });
 
-test("a lobby goes stale when the host stops polling, or a while after it started", () => {
+test("a lobby goes stale when the host stops polling; a started one lasts as long, for guests coming back late", () => {
   const l = openLobby("L", setup([0, 2]), 0);
   assert.equal(stale(l, LOBBY_IDLE_MS - 1), false);
   assert.equal(stale(l, LOBBY_IDLE_MS + 1), true);
-  l.hostSeenAt = 0; l.startedAt = 0; l.gameId = "g";
-  assert.equal(stale(l, STARTED_KEEP_MS + 1), true);
+  l.startedAt = 5 * 60_000; l.gameId = "g";
+  assert.equal(stale(l, 5 * 60_000 + 2 * 60_000), false, "a guest back after two minutes still finds the game");
+  assert.equal(stale(l, 5 * 60_000 + LOBBY_IDLE_MS + 1), true);
+});
+
+test("while the game is being created, guest changes are refused, not silently dropped", () => {
+  const l = openLobby("L", setup([0, 2]), 0);
+  hold(l, 2, "a", 0, { deckId: 7, ready: true });
+  l.startedAt = 1;
+  assert.throws(() => hold(l, 2, "a", 2, { deckId: 8 }), /The game is starting/);
+  assert.equal(l.setup.deckIds[2], 7);
+  hold(l, 2, "a", 3);
+  leave(l, "a");
+  assert.equal(lobbyView(l, name).seats[2]!.taken, true, "leaving during the start keeps the seat for the game");
 });
