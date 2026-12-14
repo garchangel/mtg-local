@@ -5,6 +5,10 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+## 0.7.0 (2026-12-14)
+
+Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
+
 - The Play button on a deck opens New game with that deck in seat 1 (it used to pick the first deck).
 - LAN play fixes from a full review. A guest can no longer take the host's seat while the host is on another
   screen. Invite links clicked in webmail or a web chat work the first time. A refused join shows the real
