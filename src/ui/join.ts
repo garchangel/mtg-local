@@ -5,6 +5,16 @@ import { errorText, h } from "./dom";
 import { icon } from "./icons";
 
 /** Returns a cleanup that stops the refresh. */
+/** The host's invite links, each with a Copy button. */
+export function inviteRows(urls: string[]): HTMLElement[] {
+  return [h("h3", {}, "Invite"), h("p", { class: "muted" }, "Share a link with players on your network. It carries the host key."),
+    ...urls.map((u) => {
+      const btn = h("button", { class: "ghost" }, icon(Copy), "Copy");
+      btn.addEventListener("click", () => void navigator.clipboard.writeText(u).then(() => (btn.lastChild!.textContent = "Copied")));
+      return h("div", { class: "invite-row" }, h("code", {}, u), btn);
+    })];
+}
+
 export async function joinScreen(root: HTMLElement): Promise<() => void> {
   const invite = h("section", { class: "invite" });
   const list = h("section");
@@ -16,15 +26,7 @@ export async function joinScreen(root: HTMLElement): Promise<() => void> {
   // Only the host machine may read the invite links, so this also says whether seat 1 (the host's) is ours to take.
   const lan = await api.lan().catch(() => null);
   const isHost = lan !== null;
-  if (lan?.urls.length) {
-    const { urls } = lan;
-    invite.replaceChildren(h("h3", {}, "Invite"), h("p", { class: "muted" }, "Share a link with players on your network. It carries the host key."),
-      ...urls.map((u) => {
-        const btn = h("button", { class: "ghost" }, icon(Copy), "Copy");
-        btn.addEventListener("click", () => void navigator.clipboard.writeText(u).then(() => (btn.lastChild!.textContent = "Copied")));
-        return h("div", { class: "invite-row" }, h("code", {}, u), btn);
-      }));
-  }
+  if (lan?.urls.length) invite.replaceChildren(...inviteRows(lan.urls));
 
   const paint = (games: LiveGame[]) => {
     if (!games.length) {

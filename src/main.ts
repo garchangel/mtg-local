@@ -6,6 +6,7 @@ import { preconsScreen } from "./ui/precons";
 import { newGameScreen } from "./ui/new-game";
 import { gameScreen } from "./ui/game";
 import { joinScreen } from "./ui/join";
+import { lobbyScreen } from "./ui/lobby";
 import { h } from "./ui/dom";
 import { icon } from "./ui/icons";
 
@@ -36,11 +37,16 @@ async function route(): Promise<void> {
   const hash = location.hash.slice(1) || "decks";
   const game = /^game\/([\w-]+)(?:\/(\d+|watch))?$/.exec(hash);
   const newGame = /^new(?:\/(\d+))?$/.exec(hash);
-  document.body.replaceChildren(nav(game ? "" : newGame ? "new" : hash, !!game), main);
+  const lobby = /^lobby\/([0-9a-f-]{36})(?:\/(\d+))?$/.exec(hash);
+  document.body.replaceChildren(nav(game ? "" : newGame ? "new" : lobby ? "join" : hash, !!game), main);
   main.replaceChildren();
   if (game) {
     const seat = game[2] === undefined || game[2] === "watch" ? null : Number(game[2]);
     const close = await gameScreen(main, game[1]!, seat);
+    if (my === routeId) cleanup = close;
+    else close();
+  } else if (lobby) {
+    const close = await lobbyScreen(main, lobby[1]!, lobby[2] === undefined ? null : Number(lobby[2]));
     if (my === routeId) cleanup = close;
     else close();
   } else if (hash === "join") {

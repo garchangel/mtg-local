@@ -70,7 +70,23 @@ export const api = {
   bracket: (id: number) => req<Bracket | null>("GET", `/api/decks/${id}/bracket`),
   games: () => req<GameRecord[]>("GET", "/api/games"),
   rematch: (gameId: string) => req<{ id: string; humanSeats: number[] }>("POST", `/api/games/${gameId}/rematch`),
+  openLobby: (deckIds: number[], humanSeats: number[], ai: SeatAi[]) => req<{ id: string }>("POST", "/api/lobbies", { deckIds, humanSeats, ai }),
+  lobbies: () => req<LobbyView[]>("GET", "/api/lobbies"),
+  /** The host's view; also tells the server the host is still there. */
+  lobby: (id: string) => req<LobbyView>("GET", `/api/lobbies/${id}`),
+  /** Claims or renews a guest seat; polled every 2 s. */
+  holdSeat: (id: string, body: { seat: number; token: string; deckId?: number; ready?: boolean }) => req<LobbyView>("POST", `/api/lobbies/${id}/seat`, body),
+  leaveLobby: (id: string, token: string) => req<null>("POST", `/api/lobbies/${id}/leave`, { token }),
+  startLobby: (id: string) => req<{ id: string }>("POST", `/api/lobbies/${id}/start`),
+  closeLobby: (id: string) => req<null>("DELETE", `/api/lobbies/${id}`),
 };
+
+/** A game waiting for its players (server/lobby.ts). `gameId` is set once the host starts it. */
+export interface LobbyView {
+  id: string;
+  gameId: string | null;
+  seats: { name: string; deck: string; deckId: number; human: boolean; host: boolean; taken: boolean; ready: boolean; mine: boolean }[];
+}
 
 export interface LiveGame {
   id: string;
