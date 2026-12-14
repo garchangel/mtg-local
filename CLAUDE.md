@@ -45,7 +45,8 @@ Env: AI_DEFAULT_BRAIN, LLM_BACKEND=off, TABLE_TALK=off, OLLAMA_HOST, OLLAMA_MODE
 AI_STEP_MS (250), GAME_IDLE_MS (600000), OTEL_LOGS_EXPORTER (server logs, silent by default: console | otlp, via server/log.ts), ALLOWED_ORIGINS (also sets the accepted Host names), LAN=1 + HOST_KEY (LAN play, server/lan.ts), PORT, DB_PATH. Findings: docs/llm-local.md.
 
 ## Current step
-0.7.0 released: LAN lobby (server/lobby.ts, src/ui/lobby.ts): guests pick their own deck and say ready before the host starts.
+0.7.1 released: guest lobby over plain http, double-faced cards show the side in play.
+0.7.0: LAN lobby (server/lobby.ts, src/ui/lobby.ts): guests pick their own deck and say ready before the host starts.
 0.6.0: LAN multiplayer (docs/adr/0013: LAN=1, shared host key, several human seats, Join screen), 2 to 4 players.
 0.5.0: one Skip turn control, explainability pass (src/ui/explain.ts,
 server/engine/log-lines.ts), OTel server logs (server/log.ts), scripts/install.sh.
