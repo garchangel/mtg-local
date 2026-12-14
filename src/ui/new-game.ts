@@ -32,6 +32,8 @@ export async function newGameScreen(root: HTMLElement, start: (gameId: string, s
   }
   let watch = false;
   let count = 4;
+  /** Relabels the start button; set once it exists. */
+  let syncGo = () => {};
   // One engine estimate per deck, shared by every seat showing it.
   const brackets = new Map<number, Promise<Bracket | null>>();
   const bracketOf = (id: number) => brackets.get(id) ?? brackets.set(id, api.bracket(id).catch(() => null)).get(id)!;
@@ -62,6 +64,7 @@ export async function newGameScreen(root: HTMLElement, start: (gameId: string, s
       aiBtn.classList.toggle("on", !p);
       playerBtn.classList.toggle("on", p);
       paint();
+      syncGo();
     };
     aiBtn.addEventListener("click", () => setKind(false));
     playerBtn.addEventListener("click", () => setKind(true));
@@ -95,6 +98,7 @@ export async function newGameScreen(root: HTMLElement, start: (gameId: string, s
   const repaint = () => {
     seatCards.forEach((s, i) => (s.paint(), s.card.classList.toggle("hidden", i >= count)));
     watchBtn.lastChild!.textContent = `Watch ${count} AIs`;
+    syncGo();
   };
 
   const playBtn = h("button", { class: "on" }, icon(Swords), "Play seat 1");
@@ -120,14 +124,24 @@ export async function newGameScreen(root: HTMLElement, start: (gameId: string, s
 
   const status = h("span", { class: "muted", "aria-live": "polite" });
   const go = h("button", { class: "primary lg" }, icon(Swords), "Start game");
+  const humanSeatsNow = () => watch ? [] : seatCards.slice(0, count).flatMap((s, i) => i === 0 || s.isPlayer() ? [i] : []);
+  // Player seats for friends open a lobby first, where each friend picks a deck and says ready.
+  syncGo = () => void (go.lastChild!.textContent = humanSeatsNow().length > 1 ? "Open lobby" : "Start game");
+  syncGo();
   const history = h("section", { class: "history" });
   go.addEventListener("click", async () => {
     go.disabled = true;
-    status.textContent = "Shuffling up...";
+    const humanSeats = humanSeatsNow();
+    status.textContent = humanSeats.length > 1 ? "Opening the lobby..." : "Shuffling up...";
     try {
       const seats = seatCards.slice(0, count);
-      const humanSeats = watch ? [] : seats.flatMap((s, i) => i === 0 || s.isPlayer() ? [i] : []);
-      const g = await api.newGame(seats.map((s) => Number(s.sel.value)), humanSeats, seats.map((s) => s.profile()));
+      const deckIds = seats.map((s) => Number(s.sel.value));
+      if (humanSeats.length > 1) {
+        const l = await api.openLobby(deckIds, humanSeats, seats.map((s) => s.profile()));
+        location.hash = `lobby/${l.id}`;
+        return;
+      }
+      const g = await api.newGame(deckIds, humanSeats, seats.map((s) => s.profile()));
       start(g.id, watch ? null : 0);
     } catch (e) {
       status.textContent = errorText(e);

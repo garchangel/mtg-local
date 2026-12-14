@@ -13,6 +13,8 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
   players, the turn recap, knockout panel and log highlights find your own lines again. A closed connection no
   longer stays in memory.
 - The host can take seat 1 again from the Join screen after leaving a shared game.
+- LAN lobby: a game with Player seats opens a lobby first. Each friend takes a seat from Join, picks their own
+  deck (or adds one in a new tab) and presses Ready; the host starts the game when everyone is ready.
 
 ## 0.6.0 (2026-12-13)
 

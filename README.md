@@ -254,10 +254,12 @@ browser on a computer on the same network. No internet play, no accounts.
 2. Open http://commander.localhost:5174 on your own machine as usual. The **Join** tab shows the same invite
    links with a **Copy** button. Send one to each friend (chat, message, email). Pick the address on the
    network your friends use, usually the one starting `192.168.` or `10.`.
-3. In **New game**, choose the number of players and a deck for every seat, friends' seats included (they
-   play from your deck library). Keep *Play seat 1*: seat 1 is you, and only your machine can take it. Each other seat now has an **AI** /
-   **Player** switch: set it to **Player** for each friend. Leave the rest on AI.
-4. **Start game**. The game waits at each friend's seat until that friend joins.
+3. In **New game**, choose the number of players, your deck and the AI seats. Keep *Play seat 1*: seat 1
+   is you, and only your machine can take it. Each other seat now has an **AI** / **Player** switch: set it
+   to **Player** for each friend. The deck you leave on a friend's seat is only a suggestion; they pick their own.
+4. Press **Open lobby**. The lobby shows each seat: waiting for a player, choosing a deck, or ready. If you
+   leave it, **Join** has an **Open lobby** button to get back.
+5. When every friend is ready, press **Start game**. Everyone moves into the game. **Close lobby** cancels it.
 
 The **Player** switch only shows when the server runs with `LAN=1`, and not in *Watch* mode.
 
@@ -265,9 +267,15 @@ The **Player** switch only shows when the server runs with `LAN=1`, and not in *
 
 1. Open the invite link from the host. It opens the **Join** screen; the browser keeps the key, so later
    visits to `http://<host address>:5174` work without the link until the host restarts the server.
-2. Find the game and press **Take seat N**. The game opens on that seat.
-3. Reloading the page, or a dropped connection, gets the same seat back. A seat whose player closed the tab
-   frees itself within about 30 seconds, so the same or another friend can take it from **Join**.
+2. Under **Waiting to start**, press **Take seat N**. The lobby opens on that seat.
+3. Pick your deck from the host's library. To use one that isn't there, press **Add a deck**: it opens the
+   **Decks** screen in a new tab, where you paste a list or an Archidekt link and save it; it then appears
+   in the lobby's deck menu. Then press **Ready**. The game opens by itself when the host starts it.
+4. Reloading the page keeps your seat, in the lobby and in the game (in the lobby, press **Ready** again).
+   Switching to another app or tab keeps it too, for up to 2 minutes. Going to another screen of the app
+   (such as **Decks**) gives the lobby seat up; take it again from **Join**. A seat whose player closed the tab
+   frees itself (at once in a lobby, within about 30 seconds in a game), so the same or another friend can
+   take it from **Join**.
 
 ### Keep the same link across restarts
 
@@ -361,6 +369,12 @@ a bug.
   dropped connection (up to about 30 seconds). Go back to **Join** and take an open seat.
 - **"No open seat to join in this game"**: the host started the game with no **Player** seats free. The host
   starts a new game with a seat set to **Player**.
+- **"None has no commander" (or "deck N not found") on Open lobby**: your deck or an AI seat's deck can't be
+  played. Pick another on New game; friends can only change their own seat's deck.
+- **Start game stays greyed out in the lobby**: a friend's seat is still waiting for a player or choosing a
+  deck. Pressing it anyway says which seat ("Seat 3 is not ready.").
+- **"The host closed this lobby"**: the host closed it, the server restarted, or the host left the lobby
+  unattended for 10 minutes. Ask the host to open a new one.
 - **"host key needed"**: another machine opened the app without the invite link. Open the link from the
   host's Join screen once; the browser keeps the key in a cookie. A new random key at each start means old
   links stop working: set `HOST_KEY` to keep one.

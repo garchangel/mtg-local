@@ -19,6 +19,12 @@ the other seats. The server was loopback-only with no accounts (0003).
   closes or misses a heartbeat ping (within about 30 s), so a reload or a dropped connection gets it back.
   The first human seat is the host's: only the host machine can take it, even while the host is on another
   screen. Players use the host's deck library.
+- A game with Player seats opens a lobby first (`server/lobby.ts`). A guest holds a seat by polling over
+  HTTP with a random per-tab token (closing the tab frees the seat; a tab that stops polling, such as a phone
+  switched to another app, keeps it for 2 minutes), picks any deck in the library
+  and says ready. The host starts the game once every guest is ready; seats are frozen from then on, and only
+  each seat's holder follows into the game.
+  Lobbies live in memory, like games, and are dropped 10 minutes after the host stops looking at one.
 - Only the host starts new games. A guest can rematch a game with a seat for them; every player who
   presses Rematch joins the same new game.
 - Other machines never spectate: a spectator receives unfiltered state. The host's Watch mode stays, for
@@ -29,5 +35,6 @@ the other seats. The server was loopback-only with no accounts (0003).
 ## Consequences
 - Anyone with the key can use the rest of the API: edit and delete decks, and rematch a shared game, which
   runs its AI brains again, including paid hosted ones.
-- A player who leaves holds up the game until they rejoin; their seat does not pass to the AI.
+- A player who leaves mid-game holds it up until they rejoin; their seat does not pass to the AI. The lobby
+  means a game never starts with an empty seat.
 - No internet play and no accounts. The Vite dev server stays local; LAN play uses `npm start`.
