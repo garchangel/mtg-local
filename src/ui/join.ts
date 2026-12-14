@@ -13,15 +13,18 @@ export async function joinScreen(root: HTMLElement): Promise<() => void> {
       h("p", {}, "Take an open player seat in a game on this server. AI plays the other seats."))),
     invite, list));
 
-  void api.lan().then(({ urls }) => {
-    if (!urls.length) return;
+  // Only the host machine may read the invite links, so this also says whether seat 1 (the host's) is ours to take.
+  const lan = await api.lan().catch(() => null);
+  const isHost = lan !== null;
+  if (lan?.urls.length) {
+    const { urls } = lan;
     invite.replaceChildren(h("h3", {}, "Invite"), h("p", { class: "muted" }, "Share a link with players on your network. It carries the host key."),
       ...urls.map((u) => {
         const btn = h("button", { class: "ghost" }, icon(Copy), "Copy");
         btn.addEventListener("click", () => void navigator.clipboard.writeText(u).then(() => (btn.lastChild!.textContent = "Copied")));
         return h("div", { class: "invite-row" }, h("code", {}, u), btn);
       }));
-  }).catch(() => undefined);
+  }
 
   const paint = (games: LiveGame[]) => {
     if (!games.length) {
@@ -31,7 +34,7 @@ export async function joinScreen(root: HTMLElement): Promise<() => void> {
     list.replaceChildren(h("table", { class: "join-list" },
       h("tr", {}, h("th", {}, "Players"), h("th", {})),
       ...games.map((g) => {
-        const open = g.players.flatMap((p, i) => p.human && !p.taken && !p.host ? [i] : []);
+        const open = g.players.flatMap((p, i) => p.human && !p.taken && (isHost || !p.host) ? [i] : []);
         return h("tr", {},
           h("td", {}, g.players.map((p) => `${p.name}${p.human ? "" : " (AI)"}: ${p.deck}`).join(", ")),
           h("td", {}, ...(open.length

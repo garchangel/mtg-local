@@ -12,6 +12,7 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
   games they could only watch. Invite links keep working if the host's network address changes. With several
   players, the turn recap, knockout panel and log highlights find your own lines again. A closed connection no
   longer stays in memory.
+- The host can take seat 1 again from the Join screen after leaving a shared game.
 
 ## 0.6.0 (2026-12-13)
 
