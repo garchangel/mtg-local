@@ -1,6 +1,6 @@
 // Lobby: a game with Player seats waits here for its players (server/lobby.ts). The host sees who has
 // joined with what deck and starts the game; a guest picks a deck and says ready (guestLobby).
-import { Play, X } from "lucide";
+import { Check, Play, Plus, X } from "lucide";
 import { api, type LobbyView } from "../net/api";
 import { errorText, h } from "./dom";
 import { icon } from "./icons";
@@ -42,7 +42,8 @@ async function hostLobby(root: HTMLElement, id: string): Promise<() => void> {
   void api.lan().then(({ urls }) => urls.length && invite.replaceChildren(...inviteRows(urls))).catch(() => undefined);
 
   let timer: ReturnType<typeof setInterval> | undefined;
-  const stop = () => clearInterval(timer);
+  let stopped = false;
+  const stop = () => (stopped = true, clearInterval(timer));
   const refresh = async () => {
     try {
       const v = await api.lobby(id);
@@ -72,12 +73,87 @@ async function hostLobby(root: HTMLElement, id: string): Promise<() => void> {
     location.hash = "new";
   });
   await refresh();
-  timer = setInterval(() => void refresh(), POLL_MS);
+  // The first poll may already have left (game started, lobby gone).
+  if (!stopped) timer = setInterval(() => void refresh(), POLL_MS);
   return stop;
 }
 
+/** This tab's claim on a seat; kept in sessionStorage so a reload keeps the seat. */
+function tokenFor(id: string): string {
+  const key = `lobby:${id}`;
+  const held = sessionStorage.getItem(key);
+  if (held) return held;
+  const t = crypto.randomUUID();
+  sessionStorage.setItem(key, t);
+  return t;
+}
+
 async function guestLobby(root: HTMLElement, id: string, seat: number): Promise<() => void> {
-  gone(root, `Seat ${seat + 1}: guest lobby comes next.`, "#join", "Back to Join");
-  void id;
-  return () => undefined;
+  const token = tokenFor(id);
+  const deck = h("select", { "aria-label": "Your deck" });
+  const ready = h("button", { class: "primary lg" }, icon(Check), "Ready");
+  const leaveBtn = h("button", { class: "ghost" }, icon(X), "Leave");
+  // A new tab, so this one keeps polling and the seat stays held while the deck is pasted.
+  const add = h("a", { class: "btn ghost", href: "#decks", target: "_blank", rel: "noopener" }, icon(Plus), "Add a deck");
+  const seats = h("section");
+  const status = h("span", { class: "muted", "aria-live": "polite" });
+  root.replaceChildren(h("div", { class: "page" },
+    h("div", { class: "page-head" }, h("div", {}, h("h2", {}, `Lobby: seat ${seat + 1}`),
+      h("p", {}, "Pick your deck and press Ready. The game starts when the host starts it."))),
+    h("div", { class: "start-row" }, h("label", {}, "Your deck ", deck), add),
+    seats, h("div", { class: "start-row" }, ready, leaveBtn, status)));
+
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let stopped = false;
+  const stop = () => (stopped = true, clearInterval(timer));
+  let isReady = false;
+  let deckList = "";
+  /** Library decks as options; rebuilt only when the library changes, and never under an open menu. */
+  const fillDecks = async (current: number) => {
+    const ds = await api.decks().catch(() => null);
+    const sig = ds ? ds.map((d) => `${d.id}:${d.name}`).join("|") : deckList;
+    if (ds && sig !== deckList && document.activeElement !== deck) {
+      deckList = sig;
+      deck.replaceChildren(...ds.map((d) => h("option", { value: d.id }, d.name)));
+    }
+    if (document.activeElement !== deck) deck.value = String(current);
+  };
+  const show = (v: LobbyView) => {
+    if (v.gameId) return void (stop(), (location.hash = `game/${v.gameId}/${seat}`));
+    const me = v.seats[seat]!;
+    isReady = me.ready;
+    ready.lastChild!.textContent = isReady ? "Not ready" : "Ready";
+    seats.replaceChildren(seatTable(v));
+    void fillDecks(me.deckId);
+  };
+  const poll = async () => {
+    try {
+      show(await api.holdSeat(id, { seat, token }));
+      status.textContent = "";
+    } catch (e) {
+      // A dropped connection keeps trying; a refusal (seat taken, lobby closed) ends the screen.
+      if (e instanceof TypeError) return void (status.textContent = "Connection lost, retrying...");
+      stop();
+      gone(root, errorText(e), "#join", "Back to Join");
+    }
+  };
+  const change = async (c: { deckId?: number; ready?: boolean }) => {
+    try {
+      show(await api.holdSeat(id, { seat, token, ...c }));
+      status.textContent = "";
+    } catch (e) {
+      status.textContent = errorText(e);
+    }
+  };
+  deck.addEventListener("change", () => void change({ deckId: Number(deck.value) }));
+  ready.addEventListener("click", () => void change({ ready: !isReady }));
+  leaveBtn.addEventListener("click", async () => {
+    stop();
+    await api.leaveLobby(id, token).catch(() => undefined);
+    location.hash = "join";
+  });
+  await poll();
+  // The first poll may already have left (game started, lobby gone).
+  if (!stopped) timer = setInterval(() => void poll(), POLL_MS);
+  return stop;
 }
