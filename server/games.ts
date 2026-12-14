@@ -19,6 +19,7 @@ import { isLoopback } from "./lan.ts";
 import { HttpError } from "./http-error.ts";
 import { claimSeat, undoAllowed } from "./seats.ts";
 import { HEARTBEAT_MS, sweep } from "./heartbeat.ts";
+import { expire, lobbyView, openLobby, stale, startProblem, type GameSetup, type Lobby, type LobbyView } from "./lobby.ts";
 
 /** Config lookup by a name from a request; ignores inherited keys like "constructor". */
 function own<T>(table: Record<string, T>, key: string | undefined): T | undefined {
@@ -96,9 +97,17 @@ interface Session {
 
 const sessions = new Map<string, Session>();
 
-function seatFromDeck(db: DatabaseSync, lookup: CardLookup, deckId: number, i: number, human: boolean, styles: AiConfig["styles"], ai: SeatAi = {}): SeatConfig {
+/** Why a deck can't be played (missing, no commander), or null. */
+export function deckProblem(db: DatabaseSync, deckId: number): string | null {
   const deck = getDeck(db, deckId);
-  if (!deck) throw new HttpError(400, `deck ${deckId} not found`);
+  if (!deck) return `deck ${deckId} not found`;
+  return deck.cards.some((c) => c.board === "commander") ? null : `${deck.name} has no commander`;
+}
+
+function seatFromDeck(db: DatabaseSync, lookup: CardLookup, deckId: number, i: number, human: boolean, styles: AiConfig["styles"], ai: SeatAi = {}): SeatConfig {
+  const problem = deckProblem(db, deckId);
+  if (problem) throw new HttpError(400, problem);
+  const deck = getDeck(db, deckId)!;
   const commander: string[] = [];
   const mainDeck: string[] = [];
   const printings: Record<string, string> = {};
@@ -109,7 +118,6 @@ function seatFromDeck(db: DatabaseSync, lookup: CardLookup, deckId: number, i: n
     if (c.board === "commander") commander.push(c.name);
     else for (let n = 0; n < c.qty; n++) mainDeck.push(c.name);
   }
-  if (!commander.length) throw new HttpError(400, `${deck.name} has no commander`);
   return {
     name: human ? "You" : `AI ${i + 1}`,
     deckName: deck.name,
@@ -127,11 +135,8 @@ export function humanSeatsOf(setup: { humanSeats?: number[]; humanSeat?: number 
   return setup.humanSeats ?? (setup.humanSeat === undefined || setup.humanSeat === null ? [] : [setup.humanSeat]);
 }
 
-export async function createGame(
-  db: DatabaseSync,
-  lookup: CardLookup,
-  body: { deckIds: number[]; humanSeats?: number[]; humanSeat?: number | null; ai?: (SeatAi | null)[] },
-): Promise<{ id: string; humanSeats: number[] }> {
+/** The human seats of a game request, after checking its shape: 2 to 4 decks, distinct seats in range. */
+function checkSetup(body: { deckIds: number[]; humanSeats?: number[]; humanSeat?: number | null }): number[] {
   if (!Array.isArray(body.deckIds) || body.deckIds.length < 2 || body.deckIds.length > 4) {
     throw new HttpError(400, "choose 2 to 4 decks");
   }
@@ -140,6 +145,15 @@ export async function createGame(
     || !humanSeats.every((n) => Number.isInteger(n) && n >= 0 && n < body.deckIds.length)) {
     throw new HttpError(400, "malformed human seats");
   }
+  return humanSeats;
+}
+
+export async function createGame(
+  db: DatabaseSync,
+  lookup: CardLookup,
+  body: { deckIds: number[]; humanSeats?: number[]; humanSeat?: number | null; ai?: (SeatAi | null)[] },
+): Promise<{ id: string; humanSeats: number[] }> {
+  const humanSeats = checkSetup(body);
   const cfg = loadAiConfig();
   const aiCfg = (i: number): SeatAi => body.ai?.[i] ?? {};
   const seats = body.deckIds.map((id, i) => seatFromDeck(db, lookup, Number(id), i, humanSeats.includes(i), cfg.styles, aiCfg(i)));
@@ -489,6 +503,59 @@ export async function rematch(db: DatabaseSync, lookup: CardLookup, gameId: stri
   if (!local && humanSeatsOf(setup).length < 2) throw new HttpError(403, "Only the host can rematch this game.");
   const live = (r: { id: string }) => { const s = sessions.get(r.id); return !!s && s.status !== "over" && s.status !== "error"; };
   return shareOnce(rematches, gameId, () => createGame(db, lookup, setup), live);
+}
+
+/** Games with Player seats wait here until every guest is ready (server/lobby.ts). */
+const lobbies = new Map<string, Lobby>();
+/** Starts by lobby id, so a second press of Start game gets the same game. */
+const lobbyStarts = new Map<string, Promise<{ id: string; humanSeats: number[] }>>();
+setInterval(() => {
+  const now = Date.now();
+  for (const [id, l] of lobbies) if (stale(l, now)) closeLobby(id);
+}, 30_000).unref();
+
+const deckNameIn = (db: DatabaseSync) => (id: number): string =>
+  String((db.prepare("SELECT name FROM decks WHERE id = ?").get(id) as { name: string } | undefined)?.name ?? "a deleted deck");
+
+/** Opens a lobby for a game request with a Player seat, checked like createGame; the engine starts later. */
+export function openLobbyFor(db: DatabaseSync, body: GameSetup): { id: string } {
+  const humanSeats = checkSetup(body);
+  const l = openLobby(randomUUID(), { deckIds: body.deckIds.map(Number), humanSeats, ...(body.ai ? { ai: body.ai } : {}) }, Date.now());
+  lobbies.set(l.id, l);
+  return { id: l.id };
+}
+
+export function lobbyById(id: string, now = Date.now()): Lobby {
+  const l = lobbies.get(id);
+  if (!l || stale(l, now)) throw new HttpError(404, "The host closed this lobby.");
+  expire(l, now);
+  return l;
+}
+
+/** Lobbies not yet started, for the Join screen. */
+export function lobbyList(db: DatabaseSync, now = Date.now()): LobbyView[] {
+  return [...lobbies.values()].filter((l) => !l.gameId && !stale(l, now)).map((l) => (expire(l, now), lobbyView(l, deckNameIn(db))));
+}
+
+export function lobbyViewOf(db: DatabaseSync, l: Lobby, token?: string): LobbyView {
+  return lobbyView(l, deckNameIn(db), token);
+}
+
+/** Starts the game once every guest is ready; returns the game id. */
+export async function startLobby(db: DatabaseSync, lookup: CardLookup, id: string): Promise<{ id: string }> {
+  const l = lobbyById(id);
+  if (l.gameId) return { id: l.gameId };
+  const problem = startProblem(l);
+  if (problem) throw new HttpError(409, problem);
+  const game = await shareOnce(lobbyStarts, id, () => createGame(db, lookup, l.setup), () => true);
+  l.gameId = game.id;
+  l.startedAt ??= Date.now();
+  return { id: game.id };
+}
+
+export function closeLobby(id: string): void {
+  lobbies.delete(id);
+  lobbyStarts.delete(id);
 }
 
 export function attachGameSockets(wss: WebSocketServer): void {

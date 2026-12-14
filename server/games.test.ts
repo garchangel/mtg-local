@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { brainSummary, checkPassing, createGame, humanSeatsOf, liveGames, shareOnce } from "./games.ts";
+import { brainSummary, checkPassing, closeLobby, createGame, humanSeatsOf, liveGames, lobbyById, lobbyList, openLobbyFor, shareOnce, startLobby } from "./games.ts";
 import { openDb } from "./db.ts";
 import type { SeatConfig } from "./engine/adapter.ts";
 
@@ -64,4 +64,21 @@ test("shareOnce: callers asking for the same key at once get one result, and a f
   assert.equal(await shareOnce(cache, "g", make, () => false), "game 2", "a result that is no longer good is made again");
   await assert.rejects(shareOnce(cache, "x", async () => { throw new Error("boom"); }, () => true));
   assert.equal(await shareOnce(cache, "x", make, () => true), "game 3");
+});
+
+test("a lobby is opened only for a setup with a Player seat, and checked like a game", () => {
+  const db = openDb(":memory:");
+  assert.throws(() => openLobbyFor(db, { deckIds: [1], humanSeats: [0] }), /choose 2 to 4 decks/);
+  assert.throws(() => openLobbyFor(db, { deckIds: [1, 2], humanSeats: [0] }), /a lobby needs a Player seat/);
+  const { id } = openLobbyFor(db, { deckIds: [1, 2, 3], humanSeats: [0, 2] });
+  assert.equal(lobbyList(db).some((l) => l.id === id), true);
+  closeLobby(id);
+  assert.throws(() => lobbyById(id), /The host closed this lobby/);
+});
+
+test("startLobby refuses while a seat is not ready, with the reason", async () => {
+  const db = openDb(":memory:");
+  const { id } = openLobbyFor(db, { deckIds: [1, 2], humanSeats: [0, 1] });
+  await assert.rejects(startLobby(db, undefined as never, id), /Seat 2 has no player yet/);
+  closeLobby(id);
 });

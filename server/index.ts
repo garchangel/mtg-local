@@ -14,7 +14,8 @@ import { parseDeckText, resolve } from "./decks/parse.ts";
 import { validateDeck, type DeckCard } from "./decks/validate.ts";
 import { deleteDeck, getDeck, listDecks, saveDeck, toDeckCards, type DeckRow } from "./decks/repo.ts";
 import { fetchPrecon, listRecentPrecons, mtgjsonToRows } from "./decks/precons.ts";
-import { aiChoices, attachGameSockets, createGame, listGames, liveGames, rematch } from "./games.ts";
+import { aiChoices, attachGameSockets, closeLobby, createGame, deckProblem, listGames, liveGames, lobbyById, lobbyList, lobbyViewOf, openLobbyFor, rematch, startLobby } from "./games.ts";
+import { hold, leave, type GameSetup } from "./lobby.ts";
 import { fetchArchidekt } from "./decks/archidekt.ts";
 import { edhrecSuggestions, spellbookCombos } from "./suggest/index.ts";
 import { estimateBracket } from "./engine/phase.ts";
@@ -162,7 +163,7 @@ const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/api\/ai-choices$/, async (_q, res) => send(res, 200, await aiChoices())],
   ["POST", /^\/api\/games$/, async (req, res) => {
     // A guest could only watch a game it starts, and guests never spectate.
-    if (!isLoopback(req.socket.remoteAddress)) throw new HttpError(403, "Only the host starts new games. Join one from Join.");
+    hostOnly(req, "Only the host starts new games. Join one from Join.");
     const body = await readJson<Parameters<typeof createGame>[2]>(req);
     send(res, 201, await createGame(db, lookup, body));
   }],
@@ -172,12 +173,56 @@ const routes: [string, RegExp, Handler][] = [
     if (!isLoopback(q.socket.remoteAddress)) throw new HttpError(403, "only the host can see invite links");
     send(res, 200, { urls: LAN ? inviteUrls() : [] });
   }],
+
+  // Lobbies (server/lobby.ts): the host opens, starts and closes one; guests hold a seat by polling.
+  ["POST", /^\/api\/lobbies$/, async (req, res) => {
+    hostOnly(req, "Only the host opens a lobby.");
+    send(res, 201, openLobbyFor(db, await readJson<GameSetup>(req)));
+  }],
+  ["GET", /^\/api\/lobbies$/, async (_q, res) => send(res, 200, lobbyList(db))],
+  ["GET", /^\/api\/lobbies\/([0-9a-f-]{36})$/, async (req, res, m) => {
+    hostOnly(req, "Only the host sees a lobby this way.");
+    const l = lobbyById(m[1]!);
+    l.hostSeenAt = Date.now();
+    send(res, 200, lobbyViewOf(db, l));
+  }],
+  ["POST", /^\/api\/lobbies\/([0-9a-f-]{36})\/seat$/, async (req, res, m) => {
+    const b = await readJson<{ seat: number; token: string; deckId?: number; ready?: boolean }>(req);
+    if (!Number.isInteger(b.seat) || typeof b.token !== "string" || b.token.length < 16 || b.token.length > 100
+      || (b.deckId !== undefined && !Number.isInteger(b.deckId)) || (b.ready !== undefined && typeof b.ready !== "boolean")) {
+      throw new HttpError(400, "malformed seat request");
+    }
+    const problem = b.deckId === undefined ? null : deckProblem(db, b.deckId);
+    if (problem) throw new HttpError(400, problem);
+    const l = lobbyById(m[1]!);
+    hold(l, b.seat, b.token, Date.now(), { ...(b.deckId !== undefined ? { deckId: b.deckId } : {}), ...(b.ready !== undefined ? { ready: b.ready } : {}) });
+    send(res, 200, lobbyViewOf(db, l, b.token));
+  }],
+  ["POST", /^\/api\/lobbies\/([0-9a-f-]{36})\/leave$/, async (req, res, m) => {
+    const { token } = await readJson<{ token: string }>(req);
+    leave(lobbyById(m[1]!), String(token ?? ""));
+    send(res, 204, null);
+  }],
+  ["POST", /^\/api\/lobbies\/([0-9a-f-]{36})\/start$/, async (req, res, m) => {
+    hostOnly(req, "Only the host starts the game.");
+    send(res, 201, await startLobby(db, lookup, m[1]!));
+  }],
+  ["DELETE", /^\/api\/lobbies\/([0-9a-f-]{36})$/, async (req, res, m) => {
+    hostOnly(req, "Only the host closes a lobby.");
+    closeLobby(m[1]!);
+    send(res, 204, null);
+  }],
   ["POST", /^\/api\/games\/([0-9a-f-]{36})\/rematch$/, async (q, res, m) => send(res, 201, await rematch(db, lookup, m[1]!, isLoopback(q.socket.remoteAddress)))],
 ];
 
 /** This machine's network origins, read per request so a new address (Wi-Fi joined late, DHCP) works at once. */
 function lanNow(): string[] {
   return LAN ? lanOrigins(PORT, networkInterfaces()) : [];
+}
+
+/** Refuses a request from another machine: some actions belong to the host. */
+function hostOnly(req: IncomingMessage, message: string): void {
+  if (!isLoopback(req.socket.remoteAddress)) throw new HttpError(403, message);
 }
 
 /** Links that let another machine on the network in: they carry the host key. */
