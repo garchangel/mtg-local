@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { brainSummary, checkPassing, closeLobby, createGame, humanSeatsOf, liveGames, lobbyById, lobbyList, openLobbyFor, shareOnce, startLobby } from "./games.ts";
 import { openDb } from "./db.ts";
+import { saveDeck } from "./decks/repo.ts";
+import { hold } from "./lobby.ts";
 import type { SeatConfig } from "./engine/adapter.ts";
 
 test("passing requests are validated and stripped of extra fields", () => {
@@ -66,19 +68,49 @@ test("shareOnce: callers asking for the same key at once get one result, and a f
   assert.equal(await shareOnce(cache, "x", make, () => true), "game 3");
 });
 
+/** Saves a deck: with a commander unless `commander` is false. */
+function deck(db: ReturnType<typeof openDb>, name: string, commander = true): number {
+  return saveDeck(db, name, [
+    ...(commander ? [{ oracleId: `${name}-c`, name: `${name} Commander`, printing: null, board: "commander" as const, qty: 1 }] : []),
+    { oracleId: `${name}-m`, name: `${name} Card`, printing: null, board: "main", qty: 1 },
+  ]);
+}
+
 test("a lobby is opened only for a setup with a Player seat, and checked like a game", () => {
   const db = openDb(":memory:");
-  assert.throws(() => openLobbyFor(db, { deckIds: [1], humanSeats: [0] }), /choose 2 to 4 decks/);
-  assert.throws(() => openLobbyFor(db, { deckIds: [1, 2], humanSeats: [0] }), /a lobby needs a Player seat/);
-  const { id } = openLobbyFor(db, { deckIds: [1, 2, 3], humanSeats: [0, 2] });
+  const [a, b, c] = [deck(db, "A"), deck(db, "B"), deck(db, "C")];
+  assert.throws(() => openLobbyFor(db, { deckIds: [a], humanSeats: [0] }), /choose 2 to 4 decks/);
+  assert.throws(() => openLobbyFor(db, { deckIds: [a, b], humanSeats: [0] }), /a lobby needs a Player seat/);
+  const { id } = openLobbyFor(db, { deckIds: [a, b, c], humanSeats: [0, 2] });
   assert.equal(lobbyList(db).some((l) => l.id === id), true);
   closeLobby(id);
   assert.throws(() => lobbyById(id), /The host closed this lobby/);
 });
 
+test("a bad deck on the host's or an AI seat is refused when the lobby opens, not at Start", () => {
+  const db = openDb(":memory:");
+  const [ok, none] = [deck(db, "Ok"), deck(db, "None", false)];
+  assert.throws(() => openLobbyFor(db, { deckIds: [none, ok, ok], humanSeats: [0, 1] }), /None has no commander/);
+  assert.throws(() => openLobbyFor(db, { deckIds: [ok, ok, 9999], humanSeats: [0, 1] }), /deck 9999 not found/);
+});
+
+test("two Start presses share one attempt: a failure reaches both, with no second try on unfrozen seats", async () => {
+  const db = openDb(":memory:");
+  const [a, b] = [deck(db, "A"), deck(db, "B")];
+  const { id } = openLobbyFor(db, { deckIds: [a, b], humanSeats: [0, 1] });
+  hold(lobbyById(id), 1, "guest-token-0123456789", Date.now(), { ready: true });
+  db.prepare("DELETE FROM decks WHERE id = ?").run(b);
+  const [x, y] = await Promise.allSettled([startLobby(db, null as never, id), startLobby(db, null as never, id)]);
+  assert.equal(x.status, "rejected");
+  assert.equal(y.status, "rejected");
+  assert.equal((x as PromiseRejectedResult).reason, (y as PromiseRejectedResult).reason, "one attempt, one error");
+  assert.equal(lobbyById(id).startedAt, null, "after a failure the seats unfreeze for another try");
+  closeLobby(id);
+});
+
 test("startLobby refuses while a seat is not ready, with the reason", async () => {
   const db = openDb(":memory:");
-  const { id } = openLobbyFor(db, { deckIds: [1, 2], humanSeats: [0, 1] });
+  const { id } = openLobbyFor(db, { deckIds: [deck(db, "A"), deck(db, "B")], humanSeats: [0, 1] });
   await assert.rejects(startLobby(db, undefined as never, id), /Seat 2 has no player yet/);
   closeLobby(id);
 });

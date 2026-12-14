@@ -99,15 +99,18 @@ const sessions = new Map<string, Session>();
 
 /** Why a deck can't be played (missing, no commander), or null. */
 export function deckProblem(db: DatabaseSync, deckId: number): string | null {
-  const deck = getDeck(db, deckId);
+  return problemOf(getDeck(db, deckId), deckId);
+}
+
+function problemOf(deck: ReturnType<typeof getDeck>, deckId: number): string | null {
   if (!deck) return `deck ${deckId} not found`;
   return deck.cards.some((c) => c.board === "commander") ? null : `${deck.name} has no commander`;
 }
 
 function seatFromDeck(db: DatabaseSync, lookup: CardLookup, deckId: number, i: number, human: boolean, styles: AiConfig["styles"], ai: SeatAi = {}): SeatConfig {
-  const problem = deckProblem(db, deckId);
-  if (problem) throw new HttpError(400, problem);
-  const deck = getDeck(db, deckId)!;
+  const deck = getDeck(db, deckId);
+  const problem = problemOf(deck, deckId);
+  if (!deck || problem) throw new HttpError(400, problem ?? `deck ${deckId} not found`);
   const commander: string[] = [];
   const mainDeck: string[] = [];
   const printings: Record<string, string> = {};
@@ -507,7 +510,7 @@ export async function rematch(db: DatabaseSync, lookup: CardLookup, gameId: stri
 
 /** Games with Player seats wait here until every guest is ready (server/lobby.ts). */
 const lobbies = new Map<string, Lobby>();
-/** Starts by lobby id, so a second press of Start game gets the same game. */
+/** The start in flight per lobby: a second press of Start game shares it, success or failure. */
 const lobbyStarts = new Map<string, Promise<{ id: string; humanSeats: number[] }>>();
 setInterval(() => {
   const now = Date.now();
@@ -520,6 +523,11 @@ const deckNameIn = (db: DatabaseSync) => (id: number): string =>
 /** Opens a lobby for a game request with a Player seat, checked like createGame; the engine starts later. */
 export function openLobbyFor(db: DatabaseSync, body: GameSetup): { id: string } {
   const humanSeats = checkSetup(body);
+  // The lobby can't change the host's or the AI seats' decks, so a bad one must be caught now, not at Start.
+  for (const deckId of body.deckIds) {
+    const problem = deckProblem(db, Number(deckId));
+    if (problem) throw new HttpError(400, problem);
+  }
   const l = openLobby(randomUUID(), { deckIds: body.deckIds.map(Number), humanSeats, ...(body.ai ? { ai: body.ai } : {}) }, Date.now());
   lobbies.set(l.id, l);
   return { id: l.id };
@@ -545,20 +553,23 @@ export function lobbyViewOf(db: DatabaseSync, l: Lobby, token?: string): LobbyVi
 export async function startLobby(db: DatabaseSync, lookup: CardLookup, id: string): Promise<{ id: string }> {
   const l = lobbyById(id);
   if (l.gameId) return { id: l.gameId };
-  if (l.startedAt === null) {
+  let start = lobbyStarts.get(id);
+  if (!start) {
     const problem = startProblem(l);
     if (problem) throw new HttpError(409, problem);
     // Freeze the seats now: creating the game takes seconds (model checks), and a change then would be lost.
     l.startedAt = Date.now();
+    start = createGame(db, lookup, l.setup).then(
+      (game) => (l.gameId = game.id, game),
+      (e: unknown) => {
+        // A failed start unfreezes the seats; the next press re-checks them and tries again.
+        l.startedAt = null;
+        lobbyStarts.delete(id);
+        throw e;
+      });
+    lobbyStarts.set(id, start);
   }
-  try {
-    const game = await shareOnce(lobbyStarts, id, () => createGame(db, lookup, l.setup), () => true);
-    l.gameId = game.id;
-    return { id: game.id };
-  } catch (e) {
-    if (!l.gameId) l.startedAt = null;
-    throw e;
-  }
+  return { id: (await start).id };
 }
 
 export function closeLobby(id: string): void {

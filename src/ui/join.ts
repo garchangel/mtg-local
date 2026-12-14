@@ -4,7 +4,6 @@ import { api, type LiveGame, type LobbyView } from "../net/api";
 import { errorText, h } from "./dom";
 import { icon } from "./icons";
 
-/** Returns a cleanup that stops the refresh. */
 /** The host's invite links, each with a Copy button. */
 export function inviteRows(urls: string[]): HTMLElement[] {
   return [h("h3", {}, "Invite"), h("p", { class: "muted" }, "Share a link with players on your network. It carries the host key."),
@@ -15,6 +14,7 @@ export function inviteRows(urls: string[]): HTMLElement[] {
     })];
 }
 
+/** Returns a cleanup that stops the refresh. */
 export async function joinScreen(root: HTMLElement): Promise<() => void> {
   const invite = h("section", { class: "invite" });
   const waiting = h("section");

@@ -7,6 +7,7 @@ import { icon } from "./icons";
 import { inviteRows } from "./join";
 
 const POLL_MS = 2000;
+const RETRYING = "Connection lost, retrying...";
 
 export async function lobbyScreen(root: HTMLElement, id: string, seat: number | null): Promise<() => void> {
   return seat === null ? hostLobby(root, id) : guestLobby(root, id, seat);
@@ -48,9 +49,12 @@ async function hostLobby(root: HTMLElement, id: string): Promise<() => void> {
     try {
       const v = await api.lobby(id);
       if (v.gameId) return void (stop(), (location.hash = `game/${v.gameId}/0`));
+      if (status.textContent === RETRYING) status.textContent = "";
       seats.replaceChildren(seatTable(v));
       start.disabled = !v.seats.every((s) => !s.human || s.ready);
     } catch (e) {
+      // A dropped connection keeps trying, so the lobby doesn't time out; a refusal (lobby gone) ends the screen.
+      if (e instanceof TypeError) return void (status.textContent = RETRYING);
       stop();
       gone(root, errorText(e), "#new", "Back to New game");
     }
@@ -93,7 +97,7 @@ async function guestLobby(root: HTMLElement, id: string, seat: number): Promise<
   const deck = h("select", { "aria-label": "Your deck" });
   const ready = h("button", { class: "primary lg" }, icon(Check), "Ready");
   const leaveBtn = h("button", { class: "ghost" }, icon(X), "Leave");
-  // A new tab, so this one keeps polling and the seat stays held while the deck is pasted.
+  // A new tab, so this one keeps the seat: the lease outlasts a paused tab, and it checks in again on return.
   const add = h("a", { class: "btn ghost", href: "#decks", target: "_blank", rel: "noopener" }, icon(Plus), "Add a deck");
   const seats = h("section");
   const status = h("span", { class: "muted", "aria-live": "polite" });
@@ -105,18 +109,40 @@ async function guestLobby(root: HTMLElement, id: string, seat: number): Promise<
 
   let timer: ReturnType<typeof setInterval> | undefined;
   let stopped = false;
-  const stop = () => (stopped = true, clearInterval(timer));
   let isReady = false;
-  let deckList = "";
-  /** Library decks as options; rebuilt only when the library changes, and never under an open menu. */
-  const fillDecks = async (current: number) => {
-    const ds = await api.decks().catch(() => null);
-    const sig = ds ? ds.map((d) => `${d.id}:${d.name}`).join("|") : deckList;
-    if (ds && sig !== deckList && document.activeElement !== deck) {
-      deckList = sig;
-      deck.replaceChildren(...ds.map((d) => h("option", { value: d.id }, d.name)));
+  /** Fetch the library again: at first, and when the guest comes back to this tab (after Add a deck). */
+  let reloadDecks = true;
+  /** Library decks as options, never rebuilt under an open menu; a picked deck since deleted shows as such. */
+  const fillDecks = async (current: number, currentName: string) => {
+    if (document.activeElement === deck) return;
+    if (reloadDecks) {
+      const ds = await api.decks().catch(() => null);
+      if (ds) {
+        reloadDecks = false;
+        deck.replaceChildren(...ds.map((d) => h("option", { value: d.id }, d.name)));
+      }
     }
-    if (document.activeElement !== deck) deck.value = String(current);
+    deck.querySelector("option[data-gone]")?.remove();
+    if (!Array.from(deck.options).some((o) => o.value === String(current))) {
+      deck.prepend(h("option", { value: current, "data-gone": "", disabled: true }, `${currentName}: pick another deck`));
+    }
+    deck.value = String(current);
+  };
+  // Back from another tab or app: phones pause this one, so check in at once and pick up new decks.
+  const onVisible = () => {
+    if (document.visibilityState !== "visible") return;
+    reloadDecks = true;
+    void poll();
+  };
+  // Closing the tab gives the seat up at once rather than after the lease (a reload takes it straight back).
+  const onHide = () => void navigator.sendBeacon(`/api/lobbies/${id}/leave`, new Blob([JSON.stringify({ token })], { type: "text/plain" }));
+  document.addEventListener("visibilitychange", onVisible);
+  window.addEventListener("pagehide", onHide);
+  const stop = () => {
+    stopped = true;
+    clearInterval(timer);
+    document.removeEventListener("visibilitychange", onVisible);
+    window.removeEventListener("pagehide", onHide);
   };
   const show = (v: LobbyView) => {
     if (v.gameId) return void (stop(), (location.hash = `game/${v.gameId}/${seat}`));
@@ -124,7 +150,7 @@ async function guestLobby(root: HTMLElement, id: string, seat: number): Promise<
     isReady = me.ready;
     ready.lastChild!.textContent = isReady ? "Not ready" : "Ready";
     seats.replaceChildren(seatTable(v));
-    void fillDecks(me.deckId);
+    void fillDecks(me.deckId, me.deck);
   };
   const poll = async () => {
     try {
@@ -132,7 +158,7 @@ async function guestLobby(root: HTMLElement, id: string, seat: number): Promise<
       status.textContent = "";
     } catch (e) {
       // A dropped connection keeps trying; a refusal (seat taken, lobby closed) ends the screen.
-      if (e instanceof TypeError) return void (status.textContent = "Connection lost, retrying...");
+      if (e instanceof TypeError) return void (status.textContent = RETRYING);
       stop();
       gone(root, errorText(e), "#join", "Back to Join");
     }

@@ -271,9 +271,10 @@ The **Player** switch only shows when the server runs with `LAN=1`, and not in *
 3. Pick your deck from the host's library. To use one that isn't there, press **Add a deck**: it opens the
    **Decks** screen in a new tab, where you paste a list or an Archidekt link and save it; it then appears
    in the lobby's deck menu. Then press **Ready**. The game opens by itself when the host starts it.
-4. Reloading the page keeps your seat, in the lobby and in the game. A seat whose player closed the tab
-   frees itself (within about 15 seconds in a lobby, 30 in a game), so the same or another friend can take
-   it from **Join**.
+4. Reloading the page keeps your seat, in the lobby and in the game (in the lobby, press **Ready** again).
+   Switching to another app or tab keeps it too, for up to 2 minutes. A seat whose player closed the tab
+   frees itself (at once in a lobby, within about 30 seconds in a game), so the same or another friend can
+   take it from **Join**.
 
 ### Keep the same link across restarts
 
@@ -367,6 +368,8 @@ a bug.
   dropped connection (up to about 30 seconds). Go back to **Join** and take an open seat.
 - **"No open seat to join in this game"**: the host started the game with no **Player** seats free. The host
   starts a new game with a seat set to **Player**.
+- **"None has no commander" (or "deck N not found") on Open lobby**: your deck or an AI seat's deck can't be
+  played. Pick another on New game; friends can only change their own seat's deck.
 - **Start game stays greyed out in the lobby**: a friend's seat is still waiting for a player or choosing a
   deck. Pressing it anyway says which seat ("Seat 3 is not ready.").
 - **"The host closed this lobby"**: the host closed it, the server restarted, or the host left the lobby

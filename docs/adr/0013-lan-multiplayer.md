@@ -20,8 +20,10 @@ the other seats. The server was loopback-only with no accounts (0003).
   The first human seat is the host's: only the host machine can take it, even while the host is on another
   screen. Players use the host's deck library.
 - A game with Player seats opens a lobby first (`server/lobby.ts`). A guest holds a seat by polling over
-  HTTP with a random per-tab token (the seat frees 15 s after polling stops), picks any deck in the library
-  and says ready. The host starts the game once every guest is ready; polling guests then follow into it.
+  HTTP with a random per-tab token (closing the tab frees the seat; a tab that stops polling, such as a phone
+  switched to another app, keeps it for 2 minutes), picks any deck in the library
+  and says ready. The host starts the game once every guest is ready; seats are frozen from then on, and only
+  each seat's holder follows into the game.
   Lobbies live in memory, like games, and are dropped 10 minutes after the host stops looking at one.
 - Only the host starts new games. A guest can rematch a game with a seat for them; every player who
   presses Rematch joins the same new game.

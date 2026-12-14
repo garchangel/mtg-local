@@ -4,8 +4,11 @@
 import { HttpError } from "./http-error.ts";
 import type { SeatAi } from "./games.ts";
 
-/** A guest seat frees this long after its holder's last poll (clients poll every 2 s). */
-export const LEASE_MS = 15_000;
+/**
+ * A guest seat frees this long after its holder's last poll (clients poll every 2 s). Long, because phones
+ * pause a hidden tab (a guest pasting a deck in another app); a closed tab leaves at once (src/ui/lobby.ts).
+ */
+export const LEASE_MS = 120_000;
 /** A lobby is dropped this long after the host's last poll, or after it started (a guest whose phone slept still finds the game). */
 export const LOBBY_IDLE_MS = 10 * 60_000;
 
@@ -56,10 +59,6 @@ export function openLobby(id: string, setup: GameSetup, now: number): Lobby {
  * poll changes nothing (it only learns `gameId`), and a deck or ready change is refused, not dropped.
  */
 export function hold(l: Lobby, seat: number, token: string, now: number, change: { deckId?: number; ready?: boolean } = {}): void {
-  if (l.startedAt !== null || l.gameId) {
-    if (!l.gameId && (change.deckId !== undefined || change.ready !== undefined)) throw new HttpError(409, "The game is starting.");
-    return;
-  }
   const s = l.seats[seat];
   if (!s) {
     if (seat === l.setup.humanSeats[0]) throw new HttpError(400, `Seat ${seat + 1} is the host's seat.`);
@@ -67,7 +66,14 @@ export function hold(l: Lobby, seat: number, token: string, now: number, change:
     throw new HttpError(400, "no such seat");
   }
   expire(l, now);
-  if (s.holder !== null && s.holder !== token) throw new HttpError(409, `Seat ${seat + 1} is taken by another player.`);
+  const taken = () => new HttpError(409, `Seat ${seat + 1} is taken by another player.`);
+  if (l.startedAt !== null || l.gameId) {
+    // Only the holder follows into the game: someone whose lease lapsed must not take the seat back there.
+    if (s.holder !== token) throw taken();
+    if (!l.gameId && (change.deckId !== undefined || change.ready !== undefined)) throw new HttpError(409, "The game is starting.");
+    return;
+  }
+  if (s.holder !== null && s.holder !== token) throw taken();
   if (s.holder !== token) s.ready = false;
   s.holder = token;
   s.seenAt = now;
@@ -83,7 +89,9 @@ export function leave(l: Lobby, token: string): void {
   for (const s of l.seats) if (s?.holder === token) Object.assign(s, { holder: null, ready: false });
 }
 
+/** Frees seats whose lease ran out; never once Start is pressed, since the game is being made for those players. */
 export function expire(l: Lobby, now: number): void {
+  if (l.startedAt !== null) return;
   for (const s of l.seats) if (s && s.holder !== null && s.seenAt + LEASE_MS < now) Object.assign(s, { holder: null, ready: false });
 }
 

@@ -33,13 +33,27 @@ test("the holder picks a deck and marks ready; a new deck clears ready", () => {
   assert.equal(lobbyView(l, name).seats[2]!.ready, false);
 });
 
-test("after the start, holding changes nothing, so a late poll only learns the game", () => {
+test("after the start, only the seat's holder learns the game; holding changes nothing", () => {
   const l = openLobby("L", setup([0, 2]), 0);
-  l.gameId = "g";
-  hold(l, 2, "b", 0, { deckId: 9, ready: true });
-  assert.equal(lobbyView(l, name).seats[2]!.taken, false);
-  assert.equal(l.setup.deckIds[2], 3);
-  assert.equal(lobbyView(l, name).gameId, "g");
+  hold(l, 2, "a", 0, { deckId: 7, ready: true });
+  l.startedAt = 1; l.gameId = "g";
+  hold(l, 2, "a", 2, { deckId: 9 });
+  assert.equal(l.setup.deckIds[2], 7);
+  assert.equal(lobbyView(l, name, "a").seats[2]!.mine, true);
+  assert.throws(() => hold(l, 2, "b", 3), /Seat 3 is taken by another player/, "a lapsed holder can't follow into someone else's seat");
+});
+
+test("seats stay held through a slow start: no lease runs out after Start", () => {
+  const l = openLobby("L", setup([0, 2]), 0);
+  hold(l, 2, "a", 0, { ready: true });
+  l.startedAt = 1;
+  expire(l, 10 * LEASE_MS);
+  assert.equal(lobbyView(l, name).seats[2]!.taken, true);
+  assert.equal(lobbyView(l, name).seats[2]!.ready, true);
+});
+
+test("the lease outlasts a phone switching apps to paste a deck", () => {
+  assert.ok(LEASE_MS >= 60_000);
 });
 
 test("startProblem names the seat that holds up the start", () => {
