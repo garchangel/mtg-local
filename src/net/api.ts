@@ -124,6 +124,8 @@ export interface Bracket {
   checks: { outcome: { kind: string }; official_line: string; evidence: string[] }[];
 }
 export const BRACKET_NUMBER: Record<Bracket["tier"], number> = { exhibition: 1, core: 2, upgraded: 3, optimized: 4, cedh: 5 };
+/** Display names from the 2026-12-14 brackets update; the engine still sends the older tier keys. */
+export const BRACKET_NAME: Record<Bracket["tier"], string> = { exhibition: "Exhibition", core: "Battlecruiser", upgraded: "Clash", optimized: "High-Power", cedh: "Unlimited" };
 
 export interface GameRecord {
   id: string;

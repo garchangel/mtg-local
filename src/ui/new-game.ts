@@ -1,5 +1,5 @@
 import { Eye, RotateCcw, Swords } from "lucide";
-import { api, BRACKET_NUMBER, imageUrl, type AiChoices, type Bracket, type DeckSummary, type SeatAi } from "../net/api";
+import { api, BRACKET_NAME, BRACKET_NUMBER, imageUrl, type AiChoices, type Bracket, type DeckSummary, type SeatAi } from "../net/api";
 import { errorText, h, pips } from "./dom";
 import { icon } from "./icons";
 
@@ -83,6 +83,7 @@ export async function newGameScreen(root: HTMLElement, start: (gameId: string, s
       void bracketOf(d.id).then((b) => {
         if (!b) return;
         chip.textContent = `B${BRACKET_NUMBER[b.tier]}`;
+        chip.title = `Bracket ${BRACKET_NUMBER[b.tier]}, ${BRACKET_NAME[b.tier]} (the engine's estimate)`;
         chip.classList.remove("hidden");
       });
       const you = i === 0 && !watch;

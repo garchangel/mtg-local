@@ -1,5 +1,5 @@
 import { CircleAlert, CircleCheck, Download, Lightbulb, Pencil, Plus, Swords, Trash2 } from "lucide";
-import { api, BRACKET_NUMBER, deckText, imageUrl, type Combo, type DeckSummary, type ParsePreview } from "../net/api";
+import { api, BRACKET_NAME, BRACKET_NUMBER, deckText, imageUrl, type Combo, type DeckSummary, type ParsePreview } from "../net/api";
 import { errorText, h, pips } from "./dom";
 import { icon } from "./icons";
 
@@ -98,7 +98,7 @@ export async function decksScreen(root: HTMLElement): Promise<void> {
       if (!b) return void (bracket.textContent = "No bracket estimate (the engine needs a commander).");
       const fired = b.checks.filter((c) => c.outcome.kind === "fired");
       bracket.className = "bracket-box";
-      bracket.replaceChildren(h("div", { class: "bracket-tier" }, `Bracket ${BRACKET_NUMBER[b.tier]}`, h("span", { class: "muted" }, ` ${b.tier} (engine estimate)`)),
+      bracket.replaceChildren(h("div", { class: "bracket-tier" }, `Bracket ${BRACKET_NUMBER[b.tier]}`, h("span", { class: "muted" }, ` ${BRACKET_NAME[b.tier]} (engine estimate)`)),
         ...fired.map((c) => h("div", { class: "small" }, c.official_line, c.evidence.length ? h("span", { class: "muted" }, ` ${c.evidence.join(", ")}`) : null)));
     }).catch((e) => (bracket.textContent = errorText(e)));
     try {
