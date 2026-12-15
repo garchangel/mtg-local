@@ -14,6 +14,8 @@ const GLOW_PLAYABLE = 0xfbbf24;
 const GLOW_ATTACK = 0xef4444;
 /** A choosable target you control: told apart from opponents' cards so you don't aim at your own by mistake. */
 const GLOW_OWN = 0x60a5fa;
+/** Outline shared by a hovered permanent and everything attached to it. */
+const LINK = 0x34d399;
 
 const textureCache = new Map<string, Promise<Texture>>();
 /** `key` is a Scryfall id, with "/1" for a card's back face. */
@@ -65,6 +67,7 @@ export class CardSprite extends Container {
     style: { fill: 0x0b1020, fontFamily: "Inter Variable, system-ui, sans-serif", fontWeight: "800", fontSize: 15 },
   });
   private ring = new Graphics();
+  private link = new Graphics();
   private frameKey = "";
   private reminder = new Container();
   private reminderBg = new Graphics();
@@ -102,7 +105,9 @@ export class CardSprite extends Container {
     this.reminderText.anchor.set(0.5);
     this.reminder.addChild(this.reminderBg, this.reminderText);
     this.reminder.position.set(0, -CARD_H / 2 + 14);
-    this.addChild(this.glow, this.shadow, this.frame, this.nameText, this.counters, this.modChip, this.pt, this.tax, this.reminder, this.pileChip, this.ring);
+    this.addChild(this.glow, this.shadow, this.frame, this.nameText, this.counters, this.modChip, this.pt, this.tax, this.reminder, this.pileChip, this.ring, this.link);
+    this.link.roundRect(-CARD_W / 2 - 2, -CARD_H / 2 - 2, CARD_W + 4, CARD_H + 4, RADIUS + 2).stroke({ width: 3, color: LINK });
+    this.link.visible = false;
     this.eventMode = "static";
     this.cursor = "pointer";
     this.body = makeBody(this);
@@ -158,6 +163,11 @@ export class CardSprite extends Container {
   setPlayable(on: boolean, own = false): void {
     if (this.card.attacking) return;
     this.setGlow(on ? (own ? GLOW_OWN : GLOW_PLAYABLE) : null);
+  }
+
+  /** Outlines a host and its Auras and Equipment while one of them is hovered. */
+  setLinked(on: boolean): void {
+    this.link.visible = on;
   }
 
   /** Count chip on the top card of a pile of identical permanents; 1 hides it. */

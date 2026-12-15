@@ -26,3 +26,21 @@ export function pileUp(cards: CardView[], solo: Set<number> = new Set()): CardVi
   }
   return piles;
 }
+
+/**
+ * Auras and Equipment on the battlefield by the battlefield card they are attached to, so the board
+ * can tuck them behind their host. Attachments to players, to a card that left, or to a card that is
+ * itself attached stay in their own row.
+ */
+export function attachmentsByHost(cards: CardView[]): Map<number, CardView[]> {
+  const field = new Map(cards.filter((c) => c.zone === "battlefield").map((c) => [c.id, c]));
+  const out = new Map<number, CardView[]>();
+  for (const c of field.values()) {
+    const t = c.attachedTo;
+    if (!t || !("card" in t) || t.card === c.id) continue;
+    const host = field.get(t.card);
+    if (!host || (host.attachedTo && "card" in host.attachedTo)) continue;
+    (out.get(host.id) ?? out.set(host.id, []).get(host.id)!).push(c);
+  }
+  return out;
+}

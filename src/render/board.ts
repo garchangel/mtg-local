@@ -5,7 +5,7 @@ import { Application, Container, FillGradient, Graphics, Text, type FederatedPoi
 import type { ActionOption, CardView, GameView, PlayerEffect, PlayerView, Target } from "../shared/game-types";
 import { CARD_H, CARD_W, CardSprite } from "./card-view";
 import { step } from "./physics";
-import { pileUp } from "./piles";
+import { attachmentsByHost, pileUp } from "./piles";
 
 interface Rect {
   x: number;
@@ -341,7 +341,20 @@ export class Board {
     const playable = new Set(this.actions.filter((a) => a.cardId !== undefined).map((a) => a.cardId!));
     const groups = new Map<string, CardView[]>();
     const out = new Set(view.players.filter((p) => p.lost).map((p) => p.seat));
+    // Auras and Equipment are tucked behind their host, not laid out in a row.
+    const docked = attachmentsByHost(view.cards);
+    const dockedIds = new Set([...docked.values()].flat().map((c) => c.id));
+    const solo = new Set([...playable, ...docked.keys()]);
+    const linked = new Set<number>();
+    for (const [host, gear] of docked) {
+      if (host !== this.hovered && !gear.some((g) => g.id === this.hovered)) continue;
+      linked.add(host);
+      gear.forEach((g) => linked.add(g.id));
+    }
+    const targeting = /Target/.test(view.waiting.kind);
+    const hostSlots = new Map<number, { x: number; y: number; scale: number; z: number }>();
     for (const c of view.cards) {
+      if (dockedIds.has(c.id)) continue;
       if (out.has(c.owner) && (c.zone === "graveyard" || c.zone === "exile")) continue;
       // Creatures (creature lands too) in front; lands and other permanents behind.
       const row = c.zone === "battlefield" ? (c.types.includes("Creature") ? "creature" : c.types.includes("Land") ? "land" : "back") : "";
@@ -358,7 +371,7 @@ export class Board {
     this.landPiles.clear();
     for (const [key, cards] of groups) {
       const [seatStr, zone, row] = key.split(":");
-      if (zone === "battlefield" && row === "land") this.landPiles.set(Number(seatStr), pileUp(cards, playable).length);
+      if (zone === "battlefield" && row === "land") this.landPiles.set(Number(seatStr), pileUp(cards, solo).length);
     }
     for (let [key, cards] of groups) {
       const [seatStr, zone, row] = key.split(":") as [string, string, string];
@@ -366,30 +379,21 @@ export class Board {
       const region = this.regions.get(seat);
       if (!region) continue;
       // Battlefield rows: identical permanents share one slot as a pile; cards you can act on stay single.
-      const piles = zone === "battlefield" ? pileUp(cards, playable) : cards.map((c) => [c]);
+      const piles = zone === "battlefield" ? pileUp(cards, solo) : cards.map((c) => [c]);
+      const wide = zone === "battlefield" && cards.some((c) => docked.has(c.id));
       const where = new Map<number, { pile: number; depth: number; size: number }>();
       piles.forEach((pile, p) => pile.forEach((c, d) => where.set(c.id, { pile: p, depth: d, size: pile.length })));
       if (zone === "battlefield") cards = piles.flat();
       cards.forEach((c, i) => {
         seen.add(c.id);
-        let s = this.sprites.get(c.id);
-        if (!s) {
-          s = new CardSprite(c);
-          const start = this.spawnPoint(region, zone);
-          s.position.set(start.x, start.y);
-          s.scale.set(region.scale);
-          this.attach(s);
-          this.cardLayer.addChild(s);
-          this.sprites.set(c.id, s);
-        } else {
-          s.update(c);
-        }
-        s.setPlayable(playable.has(c.id), /Target/.test(view.waiting.kind) && c.controller === view.viewer && c.zone === "battlefield");
+        const s = this.spriteFor(c, region, zone);
+        s.setPlayable(playable.has(c.id), targeting && c.controller === view.viewer && c.zone === "battlefield");
+        s.setLinked(linked.has(c.id));
         const at = where.get(c.id)!;
         s.setPileCount(at.depth === at.size - 1 ? at.size : 1);
         if (this.drag?.moved && this.drag.sprite === s) return;
         const t = zone === "battlefield"
-          ? this.slot(region, zone, row, at.pile, piles.length, c.id === this.hovered)
+          ? this.slot(region, zone, row, at.pile, piles.length, c.id === this.hovered, wide)
           : this.slot(region, zone, row, i, cards.length, c.id === this.hovered);
         if (zone === "battlefield") {
           // Each card under the top of a pile peeks out up and to the left.
@@ -400,12 +404,36 @@ export class Board {
           if (c.id !== this.hovered) t.z = at.pile * 50 + at.depth;
           // Attackers step out toward the middle of the table.
           if (c.attacking) t.y += (region.mine ? -1 : 1) * CARD_H * region.scale * 0.22;
+          if (docked.has(c.id)) hostSlots.set(c.id, t);
         }
         s.body.target.x = t.x;
         s.body.target.y = t.y;
         s.body.target.scale = t.scale;
         if (zone !== "battlefield") s.body.target.rotation = t.rotation;
         s.zIndex = t.z;
+      });
+    }
+
+    // Each attachment peeks out up and to the right from behind its host (piles peek up and left).
+    for (const [hostId, gear] of docked) {
+      const host = this.sprites.get(hostId);
+      const region = host && this.regions.get(host.card.controller);
+      if (!host || !region) continue;
+      const base = hostSlots.get(hostId) ?? { x: host.x, y: host.y, scale: host.scale.x, z: host.zIndex };
+      const f = Math.min(1, 2.5 / gear.length);
+      gear.forEach((c, k) => {
+        seen.add(c.id);
+        const s = this.spriteFor(c, region, "battlefield");
+        s.setPlayable(playable.has(c.id), targeting && c.controller === view.viewer);
+        s.setLinked(linked.has(c.id));
+        s.setPileCount(1);
+        if (this.drag?.moved && this.drag.sprite === s) return;
+        const n = (k + 1) * f;
+        const up = c.id === this.hovered;
+        s.body.target.x = base.x + CARD_W * base.scale * 0.24 * n;
+        s.body.target.y = base.y - CARD_H * base.scale * 0.14 * n;
+        s.body.target.scale = up ? base.scale * 1.1 : base.scale;
+        s.zIndex = up ? 2600 : base.z - 1 - k;
       });
     }
 
@@ -447,6 +475,8 @@ export class Board {
     i: number,
     count: number,
     hovered: boolean,
+    /** The row holds a card with attachments: space slots out so they show. */
+    wide = false,
   ): { x: number; y: number; scale: number; rotation: number; z: number } {
     const r = region.rect;
     const sc = region.scale;
@@ -492,7 +522,7 @@ export class Board {
         const landStep = lands > 1 ? Math.min(cw * 0.34, ((right - left) * 0.4 - cw) / (lands - 1)) : 0;
         // A tapped land lies sideways, card-height wide; leave room so the first one stays on the table.
         const landEnd = lands ? left + ch + landStep * (lands - 1) + 14 : left;
-        const x = row === "land" ? left + ch / 2 + landStep * i : this.spread(row === "back" ? landEnd : left, right, cw, i, count);
+        const x = row === "land" ? left + ch / 2 + landStep * i : this.spread(row === "back" ? landEnd : left, right, wide ? cw * 1.3 : cw, i, count);
         const backRow = row === "back" || row === "land";
         if (region.mine) {
           const y = backRow ? r.y + 30 + ch * 1.5 : r.y + 18 + ch / 2;
@@ -503,6 +533,23 @@ export class Board {
         return { x, y, rotation: 0, ...lift };
       }
     }
+  }
+
+  /** The card's sprite, made at the zone's spawn point the first time it is seen. */
+  private spriteFor(c: CardView, region: Region, zone: string): CardSprite {
+    let s = this.sprites.get(c.id);
+    if (s) {
+      s.update(c);
+      return s;
+    }
+    s = new CardSprite(c);
+    const start = this.spawnPoint(region, zone);
+    s.position.set(start.x, start.y);
+    s.scale.set(region.scale);
+    this.attach(s);
+    this.cardLayer.addChild(s);
+    this.sprites.set(c.id, s);
+    return s;
   }
 
   private seatOf(region: Region): number {
