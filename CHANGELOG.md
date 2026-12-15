@@ -5,6 +5,16 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+- Auras and Equipment sit tucked behind the permanent they are attached to, peeking out up and to the
+  right, instead of in the back row. Hovering either one outlines the whole group. An equipped creature
+  no longer shares a pile with an unequipped twin.
+- Card choices say what they do. Scry, surveil, look-at-the-top (Impulse and the like), manifest dread
+  and connive get a plain title ("Scry 2: pick the cards to keep on top of your library. The rest go to
+  the bottom."), and every card in the picker shows where it will go (Top, Bottom, Hand, Graveyard,
+  Discard, Keep), updating as you pick. A selection the engine doesn't offer now says so.
+- Bracket names follow the December 14, 2026 update: Exhibition, Battlecruiser, Clash, High-Power,
+  Unlimited. The estimate itself still uses the engine's older rules until phase.rs updates them.
+
 ## 0.7.1 (2026-12-14)
 
 Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).

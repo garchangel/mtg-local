@@ -302,6 +302,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   }
   function openPicker(choices: ActionOption[]): void {
     const cards = view?.pick ?? [];
+    const fate = view?.waiting.pickFate;
     const sizes = [...new Set(choices.map((a) => a.cardIds!.length))].sort((a, b) => a - b);
     const need = sizes.length === 1 ? `${sizes[0]}` : `${sizes[0]} to ${sizes[sizes.length - 1]}`;
     const match = () => choices.find((a) => a.cardIds!.length === pickSel.size && a.cardIds!.every((id) => pickSel.has(id)));
@@ -310,12 +311,23 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     const refresh = () => {
       const m = match();
       confirm.disabled = !m;
-      count.textContent = `${pickSel.size} selected, choose ${need}.`;
-      for (const t of Array.from(grid.children)) t.classList.toggle("on", pickSel.has(Number((t as HTMLElement).dataset.id)));
+      count.textContent = m || !pickSel.size || !sizes.includes(pickSel.size)
+        ? `${pickSel.size} selected, choose ${need}.`
+        : "The engine doesn't offer that combination. Try another.";
+      for (const t of Array.from(grid.children) as HTMLElement[]) {
+        const on = pickSel.has(Number(t.dataset.id));
+        t.classList.toggle("on", on);
+        const tag = t.querySelector(".fate");
+        if (tag && fate) {
+          tag.textContent = on ? fate.chosen : fate.rest;
+          t.setAttribute("aria-label", `${t.title}: ${tag.textContent}`);
+        }
+      }
     };
     const grid = h("div", { class: "pile-grid" }, ...cards.map((c) => {
       const tile = h("button", { class: "pile-card pick", title: c.name, "data-id": String(c.id), "aria-label": c.name },
-        c.scryfallId ? h("img", { src: imageUrl(c.scryfallId, "small", !!c.backFace), alt: c.name }) : h("span", {}, c.name));
+        c.scryfallId ? h("img", { src: imageUrl(c.scryfallId, "small", !!c.backFace), alt: c.name }) : h("span", {}, c.name),
+        fate ? h("span", { class: "fate", "aria-hidden": "true" }) : null);
       tile.addEventListener("click", () => {
         if (pickSel.has(c.id)) pickSel.delete(c.id);
         else {

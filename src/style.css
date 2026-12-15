@@ -400,6 +400,11 @@ kbd { font: 600 11px var(--font-body); padding: 1px 6px; border-radius: 4px; bac
 .pile-card.pick { cursor: pointer; outline: 2px solid transparent; outline-offset: 2px; transition: outline-color 120ms, transform 120ms; }
 .pile-card.pick.on { outline-color: var(--gold, #f59e0b); transform: translateY(-3px); }
 .pile-card.pick:focus-visible { outline-color: #fff; }
+/* Where the card goes: the rest's fate when not picked, the pick's fate when picked. */
+.pile-card.pick { position: relative; }
+.pile-card.pick .fate { position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); padding: 2px 8px; border-radius: 999px;
+  background: rgba(11, 16, 32, 0.9); color: #cbd5e1; font: 700 11px/1.3 "Inter Variable", system-ui, sans-serif; white-space: nowrap; pointer-events: none; display: block; height: auto; place-items: initial; }
+.pile-card.pick.on .fate { background: var(--gold, #f59e0b); color: #1a1204; }
 
 /* Step tracker: a dot under steps where you stop. */
 .phases div.stop::after { content: ""; position: absolute; left: 50%; bottom: 2px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--gold-soft); }

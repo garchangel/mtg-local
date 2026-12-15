@@ -9,6 +9,7 @@ import { blockProblem } from "./blocks.ts";
 import { mapGet, playerEffects, RING_LEVELS } from "./effects.ts";
 import { effectText, thirdPerson, triggerOrderLabel, triggerText } from "./triggers.ts";
 import { storyLines } from "./story.ts";
+import { pickFate, pickPrompt } from "./pick-fate.ts";
 import { collapse, logLines, ownedPhrase, whose, type Line } from "./log-lines.ts";
 import type { ActionOption, AttackChoice, BlockChoice, CardView, GameView, PassingView, PlayerView, StackItem, Target, Zone, DieRoll } from "./adapter.ts";
 
@@ -222,6 +223,8 @@ function promptFor(st: Any, wf: Any): string {
   }
   const d = wf.data ?? {};
   const src = (id: number | undefined, shown?: string | null) => shown ?? (id !== undefined ? objName(st, id) : "An effect");
+  const picking = pickPrompt(wf, (id) => src(id));
+  if (picking) return picking;
   if (wf.type === "OptionalEffectChoice") {
     // Effect text ends in a period; ask about it rather than tacking "?" onto a sentence.
     const what = fromDecider(st, d, String(d.description ?? "")).trim().replace(/\.$/, "").replace(/^you may /i, "");
@@ -413,7 +416,8 @@ function view(viewer: number | null): GameView {
     cards,
     stack,
     waiting: { seat, kind: wf.type, prompt: promptFor(st, wf), sourceId: decisionSource(wf), attack: viewer !== null && seat === viewer ? attackChoice(st, wf, derived) : undefined,
-      block: viewer !== null && seat === viewer ? blockChoice(wf, derived) : undefined },
+      block: viewer !== null && seat === viewer ? blockChoice(wf, derived) : undefined,
+      pickFate: viewer !== null && seat === viewer ? pickFate(wf) ?? undefined : undefined },
     ...(viewer !== null ? { passing: passingView(st, viewer) } : {}),
     over: wf.type === "GameOver",
     winner: wf.type === "GameOver" ? (wf.data?.winner ?? null) : null,

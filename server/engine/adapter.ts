@@ -125,6 +125,14 @@ export interface WaitingView {
   attack?: AttackChoice;
   /** Declare blockers, viewer only: which attackers each of the viewer's creatures may block. */
   block?: BlockChoice;
+  /** Card choices, viewer only: what picking a card does and where the others go, for tile labels. */
+  pickFate?: PickFate;
+}
+
+/** Tile labels: `chosen` on picked cards, `rest` on the others. */
+export interface PickFate {
+  chosen: string;
+  rest: string;
 }
 
 export interface BlockChoice {
