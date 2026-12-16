@@ -1,0 +1,140 @@
+// Play styles that change what an AI does, not only what it says. The engine plans each move; a style
+// reshapes that plan using only choices the engine listed as legal (who an attacker hits, which legal
+// blocks to add, which listed target to pick, whether to cast a board wipe). The engine still validates
+// the result, and the caller falls back to the engine's own move if it refuses.
+
+/** What a style needs to know about the table, from one AI seat's point of view. */
+export interface Table {
+  me: number;
+  /** Turns the active player has taken: 1 in the first round. */
+  round: number;
+  seats: { seat: number; life: number; alive: boolean; power: number; openMana: number }[];
+  creatures: { id: number; controller: number; power: number; toughness: number; tapped: boolean }[];
+  /** Damage and life loss dealt to `me` by each other seat this game. */
+  hurtBy: Record<number, number>;
+  /** Table option: nobody piles on a player who is already far behind. */
+  fair: boolean;
+}
+
+export const STYLE_IDS = ["aggressive", "political", "controlling", "combo", "grudge", "defender", "battlecruiser"] as const;
+export type StyleId = (typeof STYLE_IDS)[number];
+
+export function isStyle(s: string | undefined): s is StyleId {
+  return (STYLE_IDS as readonly string[]).includes(s ?? "");
+}
+
+/** Opponents this seat may pick on. Fair fight drops one who is far behind (at most 60% of the healthiest's life). */
+export function candidates(t: Table): number[] {
+  const opp = t.seats.filter((s) => s.alive && s.seat !== t.me);
+  if (!t.fair || opp.length < 2) return opp.map((s) => s.seat);
+  const top = Math.max(...opp.map((s) => s.life));
+  const low = opp.reduce((a, b) => (b.life < a.life ? b : a));
+  return opp.filter((s) => !(s === low && low.life <= 0.6 * top)).map((s) => s.seat);
+}
+
+/** The opponent this style wants to hit, or null to leave the engine's choice. */
+export function favorite(style: StyleId | undefined, t: Table): number | null {
+  const pool = t.seats.filter((s) => candidates(t).includes(s.seat));
+  if (!pool.length) return null;
+  const best = (score: (s: Table["seats"][number]) => number) => pool.reduce((a, b) => (score(b) > score(a) ? b : a)).seat;
+  switch (style) {
+    case "aggressive": return best((s) => -s.life);
+    case "political": return best((s) => s.life + s.power);
+    case "controlling":
+    case "battlecruiser": return best((s) => s.power);
+    case "combo": return best((s) => -s.openMana * 100 - s.life);
+    case "grudge":
+    case "defender": {
+      const hurt = pool.filter((s) => (t.hurtBy[s.seat] ?? 0) > 0);
+      return hurt.length ? hurt.reduce((a, b) => ((t.hurtBy[b.seat] ?? 0) > (t.hurtBy[a.seat] ?? 0) ? b : a)).seat : null;
+    }
+    default: return null;
+  }
+}
+
+/** A player attack target's seat ({Player: n} or {type: "Player", data: n}); null for planeswalkers and battles. */
+export function seatOf(target: unknown): number | null {
+  const t = target as { Player?: unknown; type?: unknown; data?: unknown } | null;
+  if (typeof t?.Player === "number") return t.Player;
+  return t?.type === "Player" && typeof t.data === "number" ? t.data : null;
+}
+
+/** Reshape the engine's attack: who to hit, and (Battlecruiser, Defender) who stays home. */
+export function styleAttacks(style: StyleId | undefined, t: Table, attacks: [number, unknown][], targetsOf: (id: number) => unknown[]): [number, unknown][] {
+  // Battlecruiser: the first two rounds are for building a board.
+  if (style === "battlecruiser" && t.round < 3) return [];
+  let out = attacks;
+  if (style === "defender") {
+    // Keep at least half the untapped creatures home, the sturdiest first, as blockers.
+    const mine = t.creatures.filter((c) => c.controller === t.me && !c.tapped).sort((a, b) => b.toughness - a.toughness);
+    const home = new Set(mine.slice(0, Math.ceil(mine.length / 2)).map((c) => c.id));
+    out = out.filter(([id]) => !home.has(id));
+  }
+  const fav = favorite(style, t);
+  const allowed = candidates(t);
+  return out.map(([id, target]) => {
+    const at = seatOf(target);
+    if (at === null) return [id, target];
+    const legal = targetsOf(id);
+    const pick = (seat: number | null) => (seat === null ? undefined : legal.find((x) => seatOf(x) === seat));
+    // The style's favorite, else (fair fight) anyone but the player being piled on, else the engine's choice.
+    const next = pick(fav) ?? (allowed.includes(at) ? undefined : allowed.map(pick).find((x) => x !== undefined));
+    return [id, next ?? target];
+  });
+}
+
+/** Defender adds blocks the engine skipped: ones that survive or trade up, and chumps when the attack is lethal.
+ *  `incoming`: attackers hitting `me`; `canBlock`: blocker id to the attackers it may legally block. */
+export function styleBlocks(style: StyleId | undefined, t: Table, blocks: [number, number][], incoming: number[], canBlock: Record<string, number[]>): [number, number][] {
+  if (style !== "defender") return blocks;
+  const by = new Map(t.creatures.map((c) => [c.id, c]));
+  const used = new Set(blocks.map(([b]) => b));
+  const covered = new Set(blocks.map(([, a]) => a));
+  const out = [...blocks];
+  const open = incoming.filter((a) => !covered.has(a)).sort((x, y) => (by.get(y)?.power ?? 0) - (by.get(x)?.power ?? 0));
+  const myLife = t.seats.find((s) => s.seat === t.me)?.life ?? 0;
+  let unblocked = open.reduce((n, a) => n + (by.get(a)?.power ?? 0), 0);
+  for (const a of open) {
+    const atk = by.get(a);
+    if (!atk) continue;
+    const free = Object.keys(canBlock).map(Number).filter((b) => !used.has(b) && canBlock[String(b)]!.includes(a) && by.has(b));
+    const survive = free.filter((b) => by.get(b)!.toughness > atk.power).sort((x, y) => by.get(x)!.toughness - by.get(y)!.toughness);
+    const trade = free.filter((b) => by.get(b)!.power >= atk.toughness && by.get(b)!.power + by.get(b)!.toughness <= atk.power + atk.toughness);
+    const chump = unblocked >= myLife ? free.sort((x, y) => by.get(x)!.power + by.get(x)!.toughness - (by.get(y)!.power + by.get(y)!.toughness)) : [];
+    const b = survive[0] ?? trade[0] ?? chump[0];
+    if (b === undefined) continue;
+    out.push([b, a]);
+    used.add(b);
+    unblocked -= atk.power;
+  }
+  return out;
+}
+
+/** Pick among listed targets for a harmful effect: the style's favorite opponent (Controlling: the biggest
+ *  creature anywhere). `options` are the legal targets; returns the index to use. */
+export function styleTarget(style: StyleId | undefined, t: Table, options: ({ seat: number } | { card: number } | null)[], engine: number): number {
+  const by = new Map(t.creatures.map((c) => [c.id, c]));
+  const owner = (o: (typeof options)[number]) => (o && "seat" in o ? o.seat : o ? by.get(o.card)?.controller : undefined);
+  // Swap like for like: a player for a player, a creature for a creature.
+  const kind = (o: (typeof options)[number]) => (!o ? "none" : "seat" in o ? "player" : by.has(o.card) ? "creature" : "card");
+  const power = (i: number) => { const o = options[i]; return o && "card" in o ? (by.get(o.card)?.power ?? -1) : -1; };
+  const chosen = options[engine];
+  const target = owner(chosen);
+  // Only steer a pick that already hurts an opponent; the engine decides whether to help or hurt.
+  if (target === undefined || target === t.me) return engine;
+  const alike = options.map((_, i) => i).filter((i) => kind(options[i]) === kind(chosen) && owner(options[i]) !== undefined && owner(options[i]) !== t.me);
+  if (style === "controlling" && kind(chosen) === "creature") return alike.reduce((a, b) => (power(b) > power(a) ? b : a), engine);
+  const fav = favorite(style, t) ?? (candidates(t).includes(target) ? null : candidates(t)[0] ?? null);
+  if (fav === null || fav === target) return engine;
+  const theirs = alike.filter((i) => owner(options[i]) === fav);
+  return theirs.length ? theirs.reduce((a, b) => (power(b) > power(a) ? b : a)) : engine;
+}
+
+/** Battlecruiser keeps the board big: no board wipe unless it is losing (lowest life, or half the biggest board). */
+export function allowsWipe(style: StyleId | undefined, t: Table): boolean {
+  if (style !== "battlecruiser") return true;
+  const me = t.seats.find((s) => s.seat === t.me);
+  const opp = t.seats.filter((s) => s.alive && s.seat !== t.me);
+  if (!me || !opp.length) return true;
+  return me.life <= Math.min(...opp.map((s) => s.life)) || me.power * 2 < Math.max(...opp.map((s) => s.power));
+}

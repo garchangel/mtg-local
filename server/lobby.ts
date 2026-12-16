@@ -16,6 +16,8 @@ export interface GameSetup {
   deckIds: number[];
   humanSeats: number[];
   ai?: (SeatAi | null)[];
+  /** AIs don't pile on a player far behind (server/engine/styles.ts). */
+  fairFight?: boolean;
 }
 
 export interface LobbySeat {

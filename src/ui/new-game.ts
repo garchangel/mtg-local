@@ -124,6 +124,9 @@ export async function newGameScreen(root: HTMLElement, start: (gameId: string, s
   repaint();
 
   const status = h("span", { class: "muted", "aria-live": "polite" });
+  const fair = h("input", { type: "checkbox" }) as HTMLInputElement;
+  const fairRow = h("label", { class: "check", title: "AI opponents won't pile on a player who is already far behind (60% or less of the healthiest player's life)." },
+    fair, "Fair fight: no piling on whoever is behind");
   const go = h("button", { class: "primary lg" }, icon(Swords), "Start game");
   const humanSeatsNow = () => watch ? [] : seatCards.slice(0, count).flatMap((s, i) => i === 0 || s.isPlayer() ? [i] : []);
   // Player seats for friends open a lobby first, where each friend picks a deck and says ready.
@@ -138,11 +141,11 @@ export async function newGameScreen(root: HTMLElement, start: (gameId: string, s
       const seats = seatCards.slice(0, count);
       const deckIds = seats.map((s) => Number(s.sel.value));
       if (humanSeats.length > 1) {
-        const l = await api.openLobby(deckIds, humanSeats, seats.map((s) => s.profile()));
+        const l = await api.openLobby(deckIds, humanSeats, seats.map((s) => s.profile()), fair.checked);
         location.hash = `lobby/${l.id}`;
         return;
       }
-      const g = await api.newGame(deckIds, humanSeats, seats.map((s) => s.profile()));
+      const g = await api.newGame(deckIds, humanSeats, seats.map((s) => s.profile()), fair.checked);
       start(g.id, watch ? null : 0);
     } catch (e) {
       status.textContent = errorText(e);
@@ -157,7 +160,7 @@ export async function newGameScreen(root: HTMLElement, start: (gameId: string, s
         h("div", { class: "segmented", role: "group", "aria-label": "Players" }, ...countBtns),
         h("div", { class: "segmented", role: "group", "aria-label": "Mode" }, playBtn, watchBtn))),
     h("div", { class: "seats" }, ...seatCards.map((s) => s.card)),
-    h("div", { class: "start-row" }, go, status),
+    h("div", { class: "start-row" }, go, fairRow, status),
     history));
   void api.games().then((games) => {
     if (!games.length) return;

@@ -58,8 +58,8 @@ export const api = {
   precons: () => req<Precon[]>("GET", "/api/precons"),
   importPrecon: (fileName: string) => req<{ id: number }>("POST", `/api/precons/${fileName}/import`),
   aiChoices: () => req<AiChoices>("GET", "/api/ai-choices"),
-  newGame: (deckIds: number[], humanSeats: number[], ai: SeatAi[]) =>
-    req<{ id: string; humanSeats: number[] }>("POST", "/api/games", { deckIds, humanSeats, ai }),
+  newGame: (deckIds: number[], humanSeats: number[], ai: SeatAi[], fairFight = false) =>
+    req<{ id: string; humanSeats: number[] }>("POST", "/api/games", { deckIds, humanSeats, ai, fairFight }),
   /** Invite links when the host runs LAN mode; empty otherwise, and refused off the host machine. */
   lan: () => req<{ urls: string[] }>("GET", "/api/lan"),
   liveGames: () => req<LiveGame[]>("GET", "/api/games/live"),
@@ -70,7 +70,8 @@ export const api = {
   bracket: (id: number) => req<Bracket | null>("GET", `/api/decks/${id}/bracket`),
   games: () => req<GameRecord[]>("GET", "/api/games"),
   rematch: (gameId: string) => req<{ id: string; humanSeats: number[] }>("POST", `/api/games/${gameId}/rematch`),
-  openLobby: (deckIds: number[], humanSeats: number[], ai: SeatAi[]) => req<{ id: string }>("POST", "/api/lobbies", { deckIds, humanSeats, ai }),
+  openLobby: (deckIds: number[], humanSeats: number[], ai: SeatAi[], fairFight = false) =>
+    req<{ id: string }>("POST", "/api/lobbies", { deckIds, humanSeats, ai, fairFight }),
   lobbies: () => req<LobbyView[]>("GET", "/api/lobbies"),
   /** The host's view; also tells the server the host is still there. */
   lobby: (id: string) => req<LobbyView>("GET", `/api/lobbies/${id}`),

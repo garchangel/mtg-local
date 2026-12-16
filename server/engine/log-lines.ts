@@ -19,6 +19,8 @@ export interface LogContext {
   lastHit: Map<number, string>;
   /** Per seat, life lost to each source this game. Kept across calls so a knockout can name the main one. */
   hurtBy?: Map<number, Map<string, number>>;
+  /** Per seat, life lost to each other seat this game, for the Grudge and Defender styles. */
+  hurtBySeat?: Map<number, Map<number, number>>;
 }
 
 const LOSS_REASONS: Record<string, string> = {
@@ -103,7 +105,12 @@ export function logLines(rawEntries: Any[], events: Any[], base: LogContext): Li
     if (c === undefined) return card?.name || "a face-down card";
     return ownedPhrase(card?.name || "face-down card", whose(c, seatName));
   };
-  const hurt = (who: number, src: string, n: number) => {
+  const hurt = (who: number, src: string, n: number, by?: number) => {
+    if (ctx.hurtBySeat && by !== undefined && by !== who) {
+      const s = ctx.hurtBySeat.get(who) ?? new Map<number, number>();
+      s.set(by, (s.get(by) ?? 0) + n);
+      ctx.hurtBySeat.set(who, s);
+    }
     if (!ctx.hurtBy) return;
     const m = ctx.hurtBy.get(who) ?? new Map<string, number>();
     m.set(src, (m.get(src) ?? 0) + n);
@@ -193,7 +200,7 @@ export function logLines(rawEntries: Any[], events: Any[], base: LogContext): Li
       const to = segs.slice(1).find((s) => s.type === "PlayerName")?.value.player_id;
       if (typeof to === "number") {
         ctx.lastHit.set(to, `${dmg[1]} ${dmg[2] ?? ""}damage from ${owned(first.value)}`);
-        hurt(to, owned(first.value), Number(dmg[1]));
+        hurt(to, owned(first.value), Number(dmg[1]), ctx.controller(first.value.object_id));
       }
     }
 
@@ -215,7 +222,7 @@ export function logLines(rawEntries: Any[], events: Any[], base: LogContext): Li
       }
       if (!gain && src) {
         ctx.lastHit.set(who, `${n} life lost to ${src}`);
-        hurt(who, src, n);
+        hurt(who, src, n, srcSeat);
       }
       const key = `${src}|${gain}|${n}`;
       const prev = out[out.length - 1];

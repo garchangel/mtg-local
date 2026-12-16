@@ -3,6 +3,17 @@
 Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it was tested with
 (`engine.version`, prebuilt as GitHub release `engine-<commit>`). Make one with `bash scripts/release.sh X.Y.Z`.
 
+## Unreleased
+
+- AI play styles now change how the AI plays, not just what it says. The engine still plans each move;
+  the style picks who to attack, which blocks to add and which target to hit, from the engine's legal
+  choices. Aggressive hits the weakest, Political the leader, Controlling the biggest board (and removes
+  the biggest creature), Combo whoever has the least mana open.
+- New styles: Grudge (hits back at whoever hurt it most), Defender (keeps blockers home, blocks to survive
+  or trade, chumps only when an attack would be lethal) and Battlecruiser (builds for two rounds, never wipes
+  the board unless it is losing, swings at the biggest board).
+- Fair fight, on the new-game screen: AI opponents don't pile on a player who is already far behind.
+
 ## 0.8.0 (2026-12-16)
 
 Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).

@@ -220,6 +220,8 @@ export interface SeatConfig {
   printings: Record<string, string>;
   controller: "human" | "ai";
   persona?: string;
+  /** Play style id (config/ai/brains.json "styles"); built-in ids also change how the seat plays. */
+  style?: string;
   /** Engine AI skill for this seat: VeryEasy, Easy, Medium, Hard, VeryHard or CEDH. */
   difficulty?: string;
 }
@@ -228,6 +230,8 @@ export interface NewGameConfig {
   gameId: string;
   seats: SeatConfig[];
   seed?: number;
+  /** AIs don't pile on a player who is already far behind (server/engine/styles.ts). */
+  fairFight?: boolean;
 }
 
 /** Opening d20 roll: every seat rolls, tied high rolls reroll among themselves. Highest goes first. */

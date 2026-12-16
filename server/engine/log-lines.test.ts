@@ -133,3 +133,10 @@ test("a targeted card's result is said: attached, tapped, exiled from a graveyar
   const bog = [7, 67, 400].map((id) => E("Zone", "Detail", C(id, `Card ${id}`), T(" moves from "), { type: "Zone", value: "Graveyard" }, T(" to "), { type: "Zone", value: "Exile" }));
   assert.match(texts(collapse(logLines(bog, [], ctx())))[0]!, /^3 cards are exiled from the graveyard: /);
 });
+
+test("life lost is tallied by the seat that caused it", () => {
+  const hurtBySeat = new Map<number, Map<number, number>>();
+  logLines([E("Damage", "Essential", C(67, "Ogre"), T(" deals "), N(3), T(" combat damage to "), P(0))], [], { ...ctx(), hurtBySeat });
+  logLines([E("Damage", "Essential", C(67, "Ogre"), T(" deals "), N(2), T(" damage to "), P(0))], [], { ...ctx(), hurtBySeat });
+  assert.deepEqual([...hurtBySeat.get(0)!], [[1, 5]], "seat 1 controls the Ogre");
+});

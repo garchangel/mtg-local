@@ -194,6 +194,18 @@
     "combo": {
       "label": "Combo",
       "persona": "Combo-minded: protects its engine, races to assemble its win condition. Voice: deflects attention, plays innocent, quietly excited when a piece lands, nervous about removal."
+    },
+    "grudge": {
+      "label": "Grudge",
+      "persona": "Grudge: hits back at whoever has hurt it most, attacks and removal included. Voice: keeps score out loud, names who started it, warns that it never forgets."
+    },
+    "defender": {
+      "label": "Defender",
+      "persona": "Defender: keeps blockers home, blocks when the trade is good, strikes back at whoever attacked it. Voice: calm and steady, dares people to attack into its board, points out bad attacks."
+    },
+    "battlecruiser": {
+      "label": "Battlecruiser",
+      "persona": "Battlecruiser: builds a big board, holds off attacking for the first two rounds, never wipes the board unless it is losing, swings at the biggest board. Voice: cheerful show-off, excited about big creatures and big turns, groans at board wipes."
     }
   },
   "tableTalk": {

@@ -9,6 +9,7 @@ import { blockProblem } from "./blocks.ts";
 import { mapGet, playerEffects, RING_LEVELS } from "./effects.ts";
 import { effectText, thirdPerson, triggerOrderLabel, triggerText } from "./triggers.ts";
 import { numberRepeats } from "./repeats.ts";
+import { allowsWipe, isStyle, styleAttacks, styleBlocks, styleTarget, type Table } from "./styles.ts";
 import { storyLines } from "./story.ts";
 import { pickFate, pickPrompt } from "./pick-fate.ts";
 import { manaLabel, manaPrompt, withManaActions } from "./mana-labels.ts";
@@ -28,6 +29,8 @@ interface SeatMeta {
   commander: string[];
   mainDeck: string[];
   human: boolean;
+  /** Play style id from config/ai/brains.json; the built-in ones change play (styles.ts). */
+  style?: string;
 }
 
 const { wasmPath, cardDataPath } = workerData as WorkerInit;
@@ -44,6 +47,8 @@ let lastActive = -1;
 /** Per seat, the last thing that cost them life, for the knockout line. */
 const lastHit = new Map<number, string>();
 const hurtBy = new Map<number, Map<string, number>>();
+const hurtBySeat = new Map<number, Map<number, number>>();
+let fairFight = false;
 let legalCache: { seat: number; revision: number; actions: Any[] } | null = null;
 /** The engine checkpoint taken before a human's last own action, for undo. Cleared once another seat acts. */
 let checkpoint: { seat: number; json: string; scope: string } | null = null;
@@ -789,7 +794,7 @@ function logsFrom(r: Any): Line[] {
   const controller = (id: number): number | undefined => st.objects?.[id]?.controller ?? st.objects?.[id]?.owner;
   const owner = (id: number): number | undefined => st.objects?.[id]?.owner;
   const creature = (id: number): boolean => (st.objects?.[id]?.card_types?.core_types ?? []).includes("Creature");
-  return logLines(r?.result?.log_entries ?? r?.log_entries ?? [], r?.result?.events ?? r?.events ?? [], { seatName, controller, owner, creature, lastHit, hurtBy });
+  return logLines(r?.result?.log_entries ?? r?.log_entries ?? [], r?.result?.events ?? r?.events ?? [], { seatName, controller, owner, creature, lastHit, hurtBy, hurtBySeat });
 }
 
 function rejected(r: Any): string | null {
@@ -866,7 +871,8 @@ function aiPreview(seat: number, difficulty: string): Any {
     kind: st.waiting_for.type,
     options: opts.options,
     heuristicId: idx >= 0 && legalCache ? actionId(legalCache.revision, idx) : null,
-    heuristicLabel: describe(st, p.action).label,
+    // The move the seat will make, after its style (talk describes this one).
+    heuristicLabel: describe(st, styled(seat, p.action)).label,
     situation: situation(st, seat),
     context: { ownTurn: st.active_player === seat, stack: st.stack?.length ?? 0, phase: String(st.phase), turn: st.turn_number },
   };
@@ -886,11 +892,78 @@ function aiAct(seat: number, difficulty: string, optionId: string | null): Any {
     const id = fallbackId(seat);
     return id ? aiAct(seat, difficulty, id) : { logs: [], acted: false };
   }
+  // The seat's style may reshape the engine's plan; if the engine refuses the reshaped move, play its own.
+  const mine = styled(seat, p.action);
+  if (mine !== p.action) {
+    const r = w.submit_action(seat, mine);
+    if (!rejected(r)) {
+      legalCache = null;
+      return { ...outcome(r, mine), acted: true, passed: mine?.type === "PassPriority", play: aiPlay(seat, mine) };
+    }
+  }
   const r = w.submit_ai_action_proposal(p.token, seat, p.action);
   const err = rejected(r);
   if (err) throw new Error(`AI action rejected: ${err}`);
   legalCache = null;
   return { ...outcome(r, p.action), acted: true, passed: p.action?.type === "PassPriority", play: aiPlay(seat, p.action) };
+}
+
+/** The table from `seat`'s side, for its style. */
+function tableFor(st: Any, seat: number): Table {
+  const onField = (st.battlefield ?? []).map((id: number) => st.objects?.[id]).filter(Boolean);
+  const creatures = onField.filter((o: Any) => o.card_types?.core_types?.includes("Creature"))
+    .map((o: Any) => ({ id: o.id, controller: o.controller, power: Number(o.power ?? 0), toughness: Number(o.toughness ?? 0), tapped: !!o.tapped }));
+  return {
+    me: seat,
+    round: Number(st.players?.find((p: Any) => p.id === st.active_player)?.turns_taken ?? 1),
+    seats: (st.players ?? []).map((p: Any) => ({
+      seat: p.id,
+      life: p.life,
+      alive: !p.is_eliminated,
+      power: creatures.filter((c: Any) => c.controller === p.id).reduce((n: number, c: Any) => n + Math.max(0, c.power), 0),
+      openMana: onField.filter((o: Any) => o.controller === p.id && !o.tapped && o.card_types?.core_types?.includes("Land")).length,
+    })),
+    creatures,
+    hurtBy: Object.fromEntries(hurtBySeat.get(seat) ?? []),
+    fair: fairFight,
+  };
+}
+
+const WIPE = /\b(destroy|exile) all\b|\ball (other )?creatures get -|\beach (other )?creature\b.*\b(destroy|sacrifice|-\d)/i;
+
+/** The engine's proposed move for an AI seat, reshaped by the seat's play style (or unchanged). */
+function styled(seat: number, action: Any): Any {
+  const style = seats[seat]?.style;
+  if ((!isStyle(style) && !fairFight) || !action) return action;
+  const st = state(seat).st;
+  const t = tableFor(st, seat);
+  const s = isStyle(style) ? style : undefined;
+  const wf = st.waiting_for ?? {};
+  const d = action.data ?? {};
+  if (action.type === "DeclareAttackers" && wf.type === "DeclareAttackers") {
+    const by: Record<string, Any[]> | undefined = wf.data?.valid_attack_targets_by_attacker ?? undefined;
+    const all: Any[] = wf.data?.valid_attack_targets ?? [];
+    const attacks = styleAttacks(s, t, d.attacks ?? [], (id) => by?.[String(id)] ?? all);
+    return canonical(attacks) === canonical(d.attacks ?? []) ? action : { ...action, data: { ...d, attacks } };
+  }
+  if (action.type === "DeclareBlockers" && wf.type === "DeclareBlockers") {
+    const incoming = (st.combat?.attackers ?? []).filter((a: Any) => { const x = toTarget(a.attack_target); return !!x && "seat" in x && x.seat === seat; }).map((a: Any) => a.object_id);
+    const blocks = styleBlocks(s, t, d.assignments ?? [], incoming, wf.data?.valid_block_targets ?? {});
+    return blocks.length === (d.assignments ?? []).length ? action : { ...action, data: { ...d, assignments: blocks } };
+  }
+  if (action.type === "CastSpell" && !allowsWipe(s, t)) {
+    const text = (st.objects?.[d.object_id]?.abilities ?? []).map((a: Any) => a?.description ?? "").join(" ");
+    const pass = WIPE.test(text) ? legal(seat) && legalCache?.actions.find((a) => a.type === "PassPriority") : undefined;
+    return pass ?? action;
+  }
+  if (action.type === "ChooseTarget" && /TargetSelection$/.test(wf.type ?? "") && HARMFUL.test(decisionText(st))) {
+    legal(seat);
+    const list = (legalCache?.actions ?? []).filter((a) => a.type === "ChooseTarget");
+    const engine = list.findIndex((a) => sameAction(a, action));
+    if (engine < 0) return action;
+    return list[styleTarget(s, t, list.map((a) => toTarget(a.data?.target)), engine)] ?? action;
+  }
+  return action;
 }
 
 /** Interaction an AI seat used, for the end-of-game summary: blocks, and spells or abilities on another player's turn or in response. */
@@ -931,13 +1004,15 @@ function situation(st: Any, seat: number): string {
   return lines.join("\n");
 }
 
-function newGame(cfg: { gameId: string; seats: SeatMeta[]; printings: Record<string, string>; seed: number }): Any {
+function newGame(cfg: { gameId: string; seats: SeatMeta[]; printings: Record<string, string>; seed: number; fairFight?: boolean }): Any {
   gameId = cfg.gameId;
   seats = cfg.seats;
   printings = cfg.printings;
+  fairFight = !!cfg.fairFight;
   legalCache = null;
   lastHit.clear();
   hurtBy.clear();
+  hurtBySeat.clear();
   const lists = seats.map((s) => ({ commander: s.commander, main_deck: s.mainDeck }));
   const r = w.initialize_game(
     { player: lists[0], opponent: lists[1], ai_decks: lists.slice(2) },

@@ -195,8 +195,9 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
       for (const s of cfg.seats) Object.assign(printings, s.printings);
       emit(await rpc.call<Logs>("newGame", {
         gameId: cfg.gameId,
-        seats: cfg.seats.map((s) => ({ name: s.name, commander: s.commander, mainDeck: s.mainDeck, human: s.controller === "human" })),
+        seats: cfg.seats.map((s) => ({ name: s.name, commander: s.commander, mainDeck: s.mainDeck, human: s.controller === "human", ...(s.style ? { style: s.style } : {}) })),
         printings,
+        fairFight: !!cfg.fairFight,
         seed: cfg.seed ?? Math.floor(Math.random() * 2 ** 31),
       }));
     },

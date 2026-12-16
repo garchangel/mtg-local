@@ -107,6 +107,13 @@ function problemOf(deck: ReturnType<typeof getDeck>, deckId: number): string | n
   return deck.cards.some((c) => c.board === "commander") ? null : `${deck.name} has no commander`;
 }
 
+/** The seat's style (the one asked for, else the next in the list) and its talk persona. */
+function styleOf(styles: AiConfig["styles"], asked: string | undefined, i: number): { style?: string; persona?: string } {
+  const ids = Object.keys(styles);
+  const id = asked !== undefined && own(styles, asked) ? asked : ids[i % Math.max(1, ids.length)];
+  return id === undefined ? {} : { style: id, persona: styles[id]!.persona };
+}
+
 function seatFromDeck(db: DatabaseSync, lookup: CardLookup, deckId: number, i: number, human: boolean, styles: AiConfig["styles"], ai: SeatAi = {}): SeatConfig {
   const deck = getDeck(db, deckId);
   const problem = problemOf(deck, deckId);
@@ -128,7 +135,7 @@ function seatFromDeck(db: DatabaseSync, lookup: CardLookup, deckId: number, i: n
     mainDeck,
     printings,
     controller: human ? "human" : "ai",
-    persona: human ? undefined : (own(styles, ai.style) ?? Object.values(styles)[i % Math.max(1, Object.keys(styles).length)])?.persona,
+    ...(human ? {} : styleOf(styles, ai.style, i)),
     ...(!human && ai.skill && SKILLS.includes(ai.skill) ? { difficulty: ai.skill } : {}),
   };
 }
@@ -154,7 +161,7 @@ function checkSetup(body: { deckIds: number[]; humanSeats?: number[]; humanSeat?
 export async function createGame(
   db: DatabaseSync,
   lookup: CardLookup,
-  body: { deckIds: number[]; humanSeats?: number[]; humanSeat?: number | null; ai?: (SeatAi | null)[] },
+  body: { deckIds: number[]; humanSeats?: number[]; humanSeat?: number | null; ai?: (SeatAi | null)[]; fairFight?: boolean },
 ): Promise<{ id: string; humanSeats: number[] }> {
   const humanSeats = checkSetup(body);
   const cfg = loadAiConfig();
@@ -232,9 +239,9 @@ export async function createGame(
     onDice: (rolls) => sendDice(session, rolls),
   });
   try {
-    await session.adapter.newGame({ gameId: id, seats });
+    await session.adapter.newGame({ gameId: id, seats, fairFight: body.fairFight === true });
     db.prepare("INSERT INTO games (id, setup, players) VALUES (?, ?, ?)").run(id,
-      JSON.stringify({ deckIds: body.deckIds, humanSeats, ai: body.ai ?? null }),
+      JSON.stringify({ deckIds: body.deckIds, humanSeats, ai: body.ai ?? null, ...(body.fairFight === true ? { fairFight: true } : {}) }),
       JSON.stringify(seats.map((x) => ({ name: x.name, deck: x.deckName, human: x.controller === "human" }))));
   } catch (e) {
     await session.adapter.dispose();
@@ -543,7 +550,7 @@ export function openLobbyFor(db: DatabaseSync, body: GameSetup): { id: string } 
     const problem = deckProblem(db, Number(deckId));
     if (problem) throw new HttpError(400, problem);
   }
-  const l = openLobby(randomUUID(), { deckIds: body.deckIds.map(Number), humanSeats, ...(body.ai ? { ai: body.ai } : {}) }, Date.now());
+  const l = openLobby(randomUUID(), { deckIds: body.deckIds.map(Number), humanSeats, ...(body.ai ? { ai: body.ai } : {}), ...(body.fairFight === true ? { fairFight: true } : {}) }, Date.now());
   lobbies.set(l.id, l);
   return { id: l.id };
 }
