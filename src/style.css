@@ -150,7 +150,9 @@ label.field { display: block; margin: 0 0 14px; font-size: 13px; font-weight: 60
 .deck-tile .name { font-family: var(--font-display); font-weight: 700; font-size: 15px; line-height: 1.3; }
 .deck-tile .meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--fg-muted); }
 .deck-tile .tag { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--gold-soft); min-height: 1lh; }
-.deck-tile .tile-actions { display: flex; gap: 6px; margin-top: 4px; }
+.deck-tile .tile-actions { display: flex; gap: 6px; margin-top: 4px; width: 100%; }
+/* Buttons share the row and shrink with the tile, so the last one is never cut off by the border. */
+.deck-tile .tile-actions > * { flex: 1 1 0; min-width: 0; padding-inline: 0; justify-content: center; }
 
 /* Precon cards */
 .precon {
