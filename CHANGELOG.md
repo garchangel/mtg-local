@@ -5,6 +5,17 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+- Table talk can no longer reveal a card in the speaker's hand or mention a player who is not at the table:
+  the talk model no longer sees the hand, and a line that names a hand card or a made-up seat is dropped.
+  The prompt also asks for plain words and only plays that happened.
+- The log no longer says a search "finds nothing" before the found card arrives. A double-faced card is
+  named by the face it had in play. Equipment and Auras attaching, a targeted creature being tapped, and
+  cards exiled from a graveyard now get a line, so a "targeted by" line is followed by what happened.
+- Prompts name the card asking: "Dispatch: choose a target", "Unexpected Windfall: to pay its cost, discard
+  1 card" (options read "Discard ..."), "Adventure: cast Bonecrusher Giant now?". Effect text is cut at a
+  word, trigger prompts show the whole effect, mode names drop "{0}" and long dashes, and identical options
+  for different cards are numbered ("Target AI 3's Myr (2 of 3)").
+
 - The top card of a library shows when you may see it (Summoning Materia, Future Sight, Courser of
   Kruphix), left of the graveyard and labeled "Library top". Hover it to read it; it glows when you can
   cast or play it, and you click or drag it like a card in hand.
@@ -22,7 +33,8 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 - Mana payment says what each choice does. Sources read "Sacrifice Treasure: add {R} (red)" or
   "Tap City of Brass: add {U} (blue) (deals 1 damage to you)" and glow on the board, so you click the
   card you want to pay with. Color choices read "Add {G} (green)". During a payment the pass button
-  reads "Finish paying".
+  reads "Finish paying". Lands and Treasures now appear as choices while you pay (they were missing,
+  leaving only Back when picking a Treasure), and identical sources show one button.
 
 - Auras and Equipment sit tucked behind the permanent they are attached to, peeking out up and to the
   right, instead of in the back row. Hovering either one outlines the whole group. An equipped creature

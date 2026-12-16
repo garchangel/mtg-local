@@ -93,3 +93,24 @@ export function tableContext(log: readonly LogEntry[], names: readonly string[],
 
   return { game, turn, strategy };
 }
+
+const HAND = /^Your hand: (.*)$/m;
+
+/** The board text for table talk: the seat's own hand is hidden information, so it is left out. */
+export function publicSituation(situation: string): string {
+  return situation.replace(HAND, "").trim();
+}
+
+/** Why a talk line must not be shown, or null if it may: it names a card only in the seat's hand, or a seat
+ *  that is not at the table ("AI 1" when the seats are You and AI 2 to 4). The seats are read from the board
+ *  text, which has one "Name: life ..." or "Name: eliminated." line per seat. */
+export function talkProblem(line: string, situation: string): string | null {
+  const names = [...situation.matchAll(/^(.+?)(?: \(you\))?: (?:life|eliminated)/gm)].map((m) => m[1]!);
+  const said = line.toLowerCase();
+  const shown = publicSituation(situation).toLowerCase();
+  const hidden = (HAND.exec(situation)?.[1] ?? "").split(", ").filter((c) => c && !shown.includes(c.toLowerCase()));
+  const leak = hidden.find((c) => said.includes(c.toLowerCase()));
+  if (leak) return `names a card in hand (${leak})`;
+  const seat = [...line.matchAll(/\bAI \d+\b/g)].map((m) => m[0]).find((n) => !names.includes(n));
+  return seat ? `names a seat not at the table (${seat})` : null;
+}

@@ -8,9 +8,10 @@ import { parentPort, workerData } from "node:worker_threads";
 import { blockProblem } from "./blocks.ts";
 import { mapGet, playerEffects, RING_LEVELS } from "./effects.ts";
 import { effectText, thirdPerson, triggerOrderLabel, triggerText } from "./triggers.ts";
+import { numberRepeats } from "./repeats.ts";
 import { storyLines } from "./story.ts";
 import { pickFate, pickPrompt } from "./pick-fate.ts";
-import { manaLabel, manaPrompt } from "./mana-labels.ts";
+import { manaLabel, manaPrompt, withManaActions } from "./mana-labels.ts";
 import { collapse, logLines, ownedPhrase, whose, type Line } from "./log-lines.ts";
 import type { ActionOption, AttackChoice, BlockChoice, CardView, GameView, PassingView, PlayerView, StackItem, Target, Zone, DieRoll } from "./adapter.ts";
 
@@ -236,7 +237,20 @@ function promptFor(st: Any, wf: Any): string {
     const has = RING_LEVELS.slice(0, Math.max(1, level)).join(" ");
     return `The Ring tempts you (level ${Math.max(1, level)} of 4). Choose your Ring-bearer. It is: ${has}`;
   }
-  if (wf.type === "TriggerTargetSelection") return `Choose a target for ${triggerText({ source_name: src(d.source_id), description: d.description })}`;
+  if (wf.type === "TargetSelection") {
+    const id = decisionSource(wf);
+    return id !== undefined ? `${objName(st, id)}: choose a target` : "Choose a target";
+  }
+  if (wf.type === "PayCost") {
+    const kind = String(d.kind?.type ?? d.kind ?? "");
+    const spell = d.resume?.Spell?.object_id ?? d.resume?.ManaAbility?.source_id;
+    const n = d.count ?? 1;
+    const verb: Record<string, string> = { Discard: "discard", Sacrifice: "sacrifice", Reveal: "reveal", ReturnToHand: "return to your hand", ExileFromZone: "exile" };
+    const what = verb[kind] ? `${verb[kind]} ${n} card${n === 1 ? "" : "s"}` : "choose what pays the cost";
+    return `${spell !== undefined ? `${objName(st, spell)}: to pay its cost, ` : "To pay the cost, "}${what}`;
+  }
+  // A prompt title has room for the whole effect ("where X is the number of Dragons you control").
+  if (wf.type === "TriggerTargetSelection") return `Choose a target for ${triggerText({ source_name: src(d.source_id), description: d.description }, 160)}`;
   if (wf.type === "DiscardToHandSize") return `Discard ${d.count} card${d.count === 1 ? "" : "s"} down to your hand size`;
   if (wf.type === "ReplacementChoice") return (d.kind?.type ?? d.kind) === "OptionalBranch" ? "Apply this replacement effect?" : "Choose which replacement effect applies";
   if (wf.type === "AbilityModeChoice" || wf.type === "ModeChoice") {
@@ -267,8 +281,11 @@ function promptFor(st: Any, wf: Any): string {
   if (wf.type === "ChooseXValue") return `${src(d.pending_cast?.object_id)}: choose a value for X (${d.min ?? 0} to ${d.max})`;
   if (wf.type === "CastOffer") {
     const k = d.kind?.type ?? d.kind;
-    const id = d.kind?.data?.object_id ?? d.kind?.data?.hit_card;
-    return `${words(String(k ?? "Offer"))}: cast ${id !== undefined ? objName(st, id) : "the offered card"} now?`;
+    // The kind is adjacently tagged ({type, data}) for some offers and internally tagged for others.
+    const body = d.kind?.data ?? d.kind ?? {};
+    const id = body.object_id ?? body.hit_card;
+    const kind = words(String(k ?? "Offer"));
+    return `${kind[0]!.toUpperCase()}${kind.slice(1)}: cast ${id !== undefined ? objName(st, id) : "the offered card"} now?`;
   }
   if (wf.type === "MiracleReveal") return `Miracle: cast ${objName(st, d.object_id)} for its miracle cost?`;
   return map[wf.type] ?? wf.type.replace(/([a-z])([A-Z])/g, "$1 $2");
@@ -617,7 +634,10 @@ function describe(st: Any, a: Any): { label: string; cardId?: number; cardIds?: 
     case "SelectTargets": return { label: `Targets: ${(d.targets ?? []).map((t: Any) => targetName(st, t)).join(", ")}` };
     case "SelectCards": {
       const c: number[] = d.cards ?? [];
-      return { label: c.length ? `Choose ${c.map((id) => objName(st, id)).join(", ")}` : "Choose nothing", cardIds: c };
+      // Paying a cost says what happens to the card: "Discard Atsushi", not "Choose Atsushi".
+      const wd = st.waiting_for?.data ?? {};
+      const pay = st.waiting_for?.type === "PayCost" ? ({ Discard: "Discard", Sacrifice: "Sacrifice", Reveal: "Reveal", ExileFromZone: "Exile" } as Record<string, string>)[wd.kind?.type ?? ""] : undefined;
+      return { label: c.length ? `${pay ?? "Choose"} ${c.map((id) => objName(st, id)).join(", ")}` : "Choose nothing", cardIds: c };
     }
     case "DecideOptionalEffect": return { label: optionalLabel(st, !!d.accept) };
     case "DecideOptionalEffectAndRemember":
@@ -644,7 +664,7 @@ function describe(st: Any, a: Any): { label: string; cardId?: number; cardIds?: 
     case "ChooseOption": return { label: `Choose: ${d.choice}` };
     case "SelectModes": {
       const texts: string[] = st.waiting_for?.data?.modal?.mode_descriptions ?? [];
-      const picked = (d.indices ?? []).map((i: number) => (texts[i] ? effectText(texts[i], "it", 80) : `mode ${i + 1}`));
+      const picked = (d.indices ?? []).map((i: number) => (texts[i] ? effectText(texts[i], "it", 140) : `mode ${i + 1}`));
       return { label: picked.length ? `Choose: ${picked.join(" + ")}` : "Choose no mode" };
     }
     case "ChooseReplacement": {
@@ -678,6 +698,12 @@ function legal(seat: number): { options: ActionOption[]; autoPass: boolean } {
     seen.add(key);
     return true;
   });
+  actions = withManaActions(st.waiting_for?.type ?? "", actions, la.legal_actions_by_object);
+  // Two Treasures make the same mana for the same cost: one button.
+  if (/Mana(SourceSelection|Payment)$/.test(st.waiting_for?.type ?? "")) {
+    const labels = new Set<string>();
+    actions = actions.filter((a) => !/^(ActivateManaSource|TapLandForMana)$/.test(a.type) || (!labels.has(describe(st, a).label) && !!labels.add(describe(st, a).label)));
+  }
   // Paying again can't make an overpaid cast affordable; leave only Cancel casting.
   if (overpaid(st.waiting_for, actions)) actions = actions.filter((a) => a.type !== "DecideOptionalCost");
   // Orders of identical triggers (Squad copies, say) read the same and play the same; keep one.
@@ -701,7 +727,7 @@ function legal(seat: number): { options: ActionOption[]; autoPass: boolean } {
   legalCache = { seat, revision, actions };
   // Ids carry the state revision so a click on an outdated option can never
   // be applied to a different option list.
-  const options = actions.map((a, i): ActionOption => ({ id: actionId(revision, i), kind: a.type, ...describe(st, a) }));
+  const options = numberRepeats(actions.map((a, i): ActionOption => ({ id: actionId(revision, i), kind: a.type, ...describe(st, a) })));
   return { options, autoPass: !!la.autoPassRecommended && !targetedBy(st, seat) };
 }
 

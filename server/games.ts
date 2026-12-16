@@ -12,7 +12,7 @@ import { rollForFirst } from "./opening-roll.ts";
 import { createPhaseAdapter } from "./engine/phase.ts";
 import { advisorFor, isLocalBackend, loadAiConfig, type AiConfig, type BrainSpec, type TalkSpec } from "./ai/index.ts";
 import { ollamaTalk, warmOllama } from "./ai/ollama.ts";
-import { tableContext, type TableContext } from "./ai/table-context.ts";
+import { publicSituation, tableContext, talkProblem, type TableContext } from "./ai/table-context.ts";
 import { brainProblems, ollamaModel, runnable, usableDefault } from "./ai/availability.ts";
 import type { SeatBrain } from "./engine/phase.ts";
 import { isLoopback } from "./lan.ts";
@@ -251,8 +251,9 @@ export async function createGame(
 function engineTalk(s: Session, seat: number, persona: string, situation: string, move: string): void {
   if (!s.talk.enabled || s.talk.backend !== "ollama" || s.clients.size === 0 || Date.now() - s.lastTalk[seat]! < s.talk.cooldownMs || spokeThisRound(s.log, seat)) return;
   s.lastTalk[seat] = Date.now();
-  ollamaTalk(s.talk, { persona, situation, move, ...contextFor(s, seat, persona) }, AbortSignal.timeout(s.talk.timeoutMs))
-    .then((line) => sessions.has(s.id) && addLog(s, seat, `"${line}"`, "llm"))
+  ollamaTalk(s.talk, { persona, situation: publicSituation(situation), move, ...contextFor(s, seat, persona) }, AbortSignal.timeout(s.talk.timeoutMs))
+    // A small model still invents now and then; a line that leaks or makes up a player is dropped, not shown.
+    .then((line) => sessions.has(s.id) && !talkProblem(line, situation) && addLog(s, seat, `"${line}"`, "llm"))
     .catch(() => undefined); // table talk is optional; the move already happened
 }
 

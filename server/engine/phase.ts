@@ -1,5 +1,6 @@
 // EngineAdapter for phase.rs. The engine lives in a worker thread (see
 // phase-worker.ts); this side handles RPC and LLM advice for AI seats.
+import { talkProblem } from "../ai/table-context.ts";
 import { Worker } from "node:worker_threads";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
@@ -367,7 +368,7 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
         const overrode = d.choice !== pre.heuristicId;
         opts.onAdvice?.(seat, "llm", overrode);
         opts.onLog(seat, `${brain.label} ${overrode ? "overrides" : "agrees"}: ${label}. ${d.reason}`, "llm");
-        if (d.say) opts.onLog(seat, `"${d.say}"`, "llm");
+        if (d.say && !talkProblem(d.say, pre.situation)) opts.onLog(seat, `"${d.say}"`, "llm");
         if (overrode) choice = d.choice;
       } else if (d.error && d.error !== "call budget exhausted") {
         opts.onLog(seat, `LLM unavailable (${brain.label}: ${d.error}); using heuristic.`, "system");

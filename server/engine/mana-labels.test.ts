@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { manaLabel, manaPrompt } from "./mana-labels.ts";
+import { manaLabel, manaPrompt, withManaActions } from "./mana-labels.ts";
 
 const name = (id: number) => ({ 5: "Treasure", 6: "Forest", 7: "City of Brass" })[id] ?? "?";
 const source = (id: number, extra: object) => ({ type: "ActivateManaSource", data: { selection: { source: { object_id: id, incarnation: 0 }, penalty: "None", ...extra } } });
@@ -20,4 +20,15 @@ test("color choices say which mana; passing in a payment finishes it, elsewhere 
   assert.match(manaLabel({ type: "PassPriority" }, "ManaPayment", name)!.label, /^Finish paying/);
   assert.equal(manaLabel({ type: "PassPriority" }, "Priority", name), null);
   assert.equal(manaPrompt({ type: "ChooseManaColor", data: { context: { type: "ManaAbility", data: { source_id: 5 } } } }, name), "Treasure: choose the mana to add");
+});
+
+test("while paying, per-card mana actions become choices, sources first when picking one", () => {
+  const sac = source(5, { mana_type: "Red", penalty: "Sacrifices" });
+  const back = { type: "BackToManaPayment" };
+  const byObject = { 5: [{ action: sac }, { action: { type: "ActivateAbility", data: { source_id: 5 } } }] };
+  assert.deepEqual(withManaActions("ManaSourceSelection", [back], byObject), [sac, back]);
+  // The flat "Activate Treasure" says less than the mana action for the same card.
+  const pass = { type: "PassPriority" };
+  assert.deepEqual(withManaActions("ManaPayment", [pass, { type: "ActivateAbility", data: { source_id: 5 } }], byObject), [pass, sac]);
+  assert.deepEqual(withManaActions("Priority", [pass], byObject), [pass]);
 });

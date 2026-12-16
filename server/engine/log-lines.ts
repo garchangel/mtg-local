@@ -77,10 +77,19 @@ function list(names: string[]): string {
 
 type LifeLine = Line & { life?: { key: string; who: number[]; gain: boolean; n: number; src: string } };
 
-export function logLines(entries: Any[], events: Any[], base: LogContext): Line[] {
+export function logLines(rawEntries: Any[], events: Any[], base: LogContext): Line[] {
   // A token that died is gone from the state by now; the engine's zone-change record still knows it.
   const rec = new Map<number, Any>();
   for (const e of events) if (e?.type === "ZoneChanged" && e.data?.record) rec.set(e.data.object_id, e.data.record);
+  // CR 712.8: a double-faced card off the battlefield shows its front face, but the line is about the face that
+  // was in play ("Kazandu Valley is destroyed", not "Kazandu Mammoth"); the record keeps that name.
+  const entries = rawEntries.map((e) => ({
+    ...e,
+    segments: (e.segments ?? []).map((sg: Any) => {
+      const r = sg?.type === "CardName" ? rec.get(sg.value?.object_id) : undefined;
+      return r?.name && sg.value?.name && r.name !== sg.value.name ? { ...sg, value: { ...sg.value, name: r.name } } : sg;
+    }),
+  }));
   const ctx: LogContext = {
     ...base,
     controller: (id) => base.controller(id) ?? rec.get(id)?.controller,
@@ -110,6 +119,8 @@ export function logLines(entries: Any[], events: Any[], base: LogContext): Line[
   for (const e of events) if (e?.type === "PlayerLost") lost.set(e.data.player_id, (e.data.reasons ?? []).map(String));
   const gone = new Set<number>([...lost.keys(), ...events.filter((e) => e?.type === "PlayerEliminated").map((e) => e.data?.player_id)]);
   const pub: Any[] = entries.filter((e) => e.presentation?.visibility === "Public");
+  // Cards a spell or ability targeted in this batch: their tapping is the result, so it is said (Dispatch).
+  const targeted = new Set<number>(pub.filter((e) => / is targeted by /.test(text(e.segments ?? [])) && e.segments?.[0]?.type === "CardName").map((e) => e.segments[0].value.object_id));
   const out: LifeLine[] = [];
   let lastDamage: { card: Any; n: number } | null = null;
 
@@ -131,6 +142,7 @@ export function logLines(entries: Any[], events: Any[], base: LogContext): Line[
           "exile>hand": `${name} returns from exile to its owner's hand`,
           "library>battlefield": `${name} is put onto the battlefield from the library`,
           "library>exile": `${name} is exiled from the top of the library`,
+          "graveyard>exile": `${name} is exiled from the graveyard`,
           "battlefield>hand": `${name} returns to its owner's hand`,
           "battlefield>exile": `${name} is exiled`,
           "battlefield>library": `${name} is put into its owner's library`,
@@ -148,14 +160,27 @@ export function logLines(entries: Any[], events: Any[], base: LogContext): Line[
         }
         continue;
       }
+      // An Aura or Equipment landing on its host is the point of an equip or an Aura spell.
+      const attach = / becomes attached to (.+)$/.exec(raw);
+      const host = segs[segs.length - 1];
+      if (attach && first?.type === "CardName") {
+        const to = host?.type === "CardName" ? owned(host.value) : host?.type === "PlayerName" ? seatName(host.value.player_id) : attach[1];
+        out.push({ seat: ctx.controller(first.value.object_id) ?? null, text: `${owned(first.value)} is attached to ${to}` });
+        continue;
+      }
+      const tap = /^.+ (tapped|untapped)$/.exec(raw);
+      if (tap && first?.type === "CardName" && targeted.has(first.value.object_id)) {
+        out.push({ seat: ctx.controller(first.value.object_id) ?? null, text: `${owned(first.value)} is ${tap[1]}` });
+        continue;
+      }
       const search = /^(.+) searches their library$/.exec(raw);
       if (search && first?.type === "PlayerName") {
         const who: number = first.value.player_id;
         const next: Seg[] = pub[i + 1]?.segments ?? [];
         const via = next[0]?.type === "CardName" && /'s effect resolves$/.test(text(next)) ? ` (${owned(next[0].value)})` : "";
-        const found = events.some((e) => e?.type === "ZoneChanged" && e.data?.from === "Library" && e.data?.to !== "Graveyard");
+        // No "finds nothing": the pick often comes in a later batch, and its move line says what was found.
         const n = seatName(who);
-        out.push({ seat: who, text: `${n} ${n === "You" ? "search your" : "searches their"} library${via}${found ? "" : " and finds nothing"}` });
+        out.push({ seat: who, text: `${n} ${n === "You" ? "search your" : "searches their"} library${via}` });
       }
       continue;
     }
@@ -256,10 +281,10 @@ export function collapse(lines: Line[]): Line[] {
   const out: Line[] = [];
   for (let i = 0; i < same.length;) {
     let j = i;
-    const verb = / (is destroyed|is exiled|dies)$/.exec(same[i]!.text)?.[1];
+    const verb = / (is destroyed|is exiled|dies|is exiled from the graveyard)$/.exec(same[i]!.text)?.[1];
     while (verb && j < same.length && same[j]!.text.endsWith(` ${verb}`)) j++;
     if (verb && j - i >= 3) {
-      const what = verb === "dies" ? "creatures die" : `permanents are ${verb.slice(3)}`;
+      const what = verb === "dies" ? "creatures die" : verb.endsWith("graveyard") ? "cards are exiled from the graveyard" : `permanents are ${verb.slice(3)}`;
       out.push({ seat: null, text: `${j - i} ${what}: ${same.slice(i, j).map((l) => l.text.slice(0, -verb.length - 1).replace(/^Your /, "your ")).join(", ")}` });
       i = j;
     } else out.push(same[i++]!);

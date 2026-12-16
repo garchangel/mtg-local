@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { tableContext } from "./table-context.ts";
+import { publicSituation, tableContext, talkProblem } from "./table-context.ts";
 import type { LogEntry } from "../engine/adapter.ts";
 
 let seq = 0;
@@ -31,4 +31,13 @@ test("tableContext summarizes attacks, the current turn, talk and grudges", () =
   assert.match(c.strategy, /Has attacked you most: AI 3, 1x/);
   assert.match(c.strategy, /Your recent lines \(do not repeat them\): "Nothing personal\."/);
   assert.doesNotMatch(c.strategy, /agrees/);
+});
+
+test("talk never names a card only in hand, or a seat that is not at the table", () => {
+  const board = "Turn 13, Main, active player: AI 3.\nYou: life 40, hand 5\nAI 2: life 38, hand 6\nAI 3 (you): life 40, hand 4; other: Sol Ring\nAI 4: eliminated.\nYour hand: Throne of the High City, Sol Ring";
+  assert.equal(publicSituation(board).includes("Throne"), false);
+  assert.match(talkProblem("Throne of the High City is coming down soon.", board)!, /card in hand/);
+  assert.equal(talkProblem("My Sol Ring keeps me ahead of AI 2.", board), null, "a card also on the battlefield is public");
+  assert.match(talkProblem("AI 1 is wide open.", board)!, /not at the table \(AI 1\)/);
+  assert.equal(talkProblem("AI 4 is out, so I'm coming for You next.", board), null);
 });

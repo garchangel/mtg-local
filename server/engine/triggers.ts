@@ -13,12 +13,17 @@ export function effectText(description: string | undefined, sourceName = "it", m
   // Inside quotes, ~ is the object that gets the ability (a token, an enchanted creature), not the source.
   const self = /\btoken\b/i.test(d) ? "this token" : "this permanent";
   d = d.replace(/"[^"]*"/g, (q) => q.replace(/~/g, self)).replace(/~/g, sourceName);
-  return d.length > max ? `${d.slice(0, max - 3)}...` : d;
+  // Mode text arrives as "Name — {0} — effect": the free cost and the dashes say nothing to a player.
+  d = d.replace(/\s*\u2014\s*\{0\}\s*\u2014\s*/g, ": ").replace(/\s+\u2014\s+/g, ": ");
+  if (d.length <= max) return d;
+  // Cut at a word, never mid-word.
+  const cut = d.slice(0, max - 3);
+  return `${cut.slice(0, cut.lastIndexOf(" ") > max / 2 ? cut.lastIndexOf(" ") : cut.length).replace(/[,;:]$/, "")}...`;
 }
 
 /** Short label for a pending trigger: its source, then what it does. */
-export function triggerText(t: Trigger | undefined): string {
-  const d = effectText(t?.description, t?.source_name);
+export function triggerText(t: Trigger | undefined, max = 50): string {
+  const d = effectText(t?.description, t?.source_name, max);
   const name = t?.source_name ?? "a trigger";
   return d ? `${name} (${d})` : name;
 }

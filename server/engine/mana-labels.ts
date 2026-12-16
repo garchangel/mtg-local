@@ -67,3 +67,19 @@ export function manaPrompt(wf: Any, name: (id: number) => string): string | null
     default: return null;
   }
 }
+
+const PAYING = new Set(["ManaPayment", "ManaAbilityManaPayment", "ManaSourceSelection"]);
+const MANA = new Set(["ActivateManaSource", "TapLandForMana"]);
+
+/** The engine leaves mana actions out of its flat list (they live per card in `legal_actions_by_object`).
+ *  While paying, they are the choices, so add them; a plain "Activate" for the same card then says less. */
+export function withManaActions(waiting: string, actions: Any[], byObject: Record<string, { action: Any }[]> | undefined): Any[] {
+  if (!PAYING.has(waiting)) return actions;
+  const have = new Set(actions.map((a) => JSON.stringify(a)));
+  const mana = Object.values(byObject ?? {}).flat().map((p) => p?.action)
+    .filter((a) => MANA.has(a?.type) && !have.has(JSON.stringify(a)) && have.add(JSON.stringify(a)));
+  const sources = new Set(mana.map((a) => a.data?.selection?.source?.object_id));
+  const rest = actions.filter((a) => !(a.type === "ActivateAbility" && sources.has(a.data?.source_id)));
+  // Picking a source: the sources come first, so Space never means Back.
+  return waiting === "ManaSourceSelection" ? [...mana, ...rest] : [...rest, ...mana];
+}

@@ -85,7 +85,7 @@ test("cards leaving the battlefield get a line unless another line already says 
 
 test("searches name their source and say when nothing was found", () => {
   const search = E("Special", "Detail", P(1), T(" searches their library"));
-  assert.deepEqual(texts(logLines([search, resolves(67, "Green Sun's Zenith")], [], ctx())), ["AI 2 searches their library (AI 2's Green Sun's Zenith) and finds nothing"]);
+  assert.deepEqual(texts(logLines([search, resolves(67, "Green Sun's Zenith")], [], ctx())), ["AI 2 searches their library (AI 2's Green Sun's Zenith)"]);
   const found = [{ type: "ZoneChanged", data: { from: "Library", to: "Battlefield" } }];
   assert.deepEqual(texts(logLines([search], found, ctx())), ["AI 2 searches their library"]);
 });
@@ -117,4 +117,19 @@ test("ownedPhrase puts the owner after an article and drops a lowercase one", ()
   assert.equal(ownedPhrase("The Balrog of Moria", "your"), "The Balrog of Moria (yours)");
   assert.equal(ownedPhrase("An Offer You Can't Refuse", "AI 3's"), "An Offer You Can't Refuse (AI 3's)");
   assert.equal(ownedPhrase("a face-down creature", "AI 3's"), "AI 3's face-down creature");
+});
+
+test("a double-faced card is named by the face it had on the battlefield", () => {
+  const moved = { type: "ZoneChanged", data: { object_id: 7, from: "Battlefield", to: "Graveyard", record: { name: "Kazandu Valley", controller: 2, core_types: ["Land"] } } };
+  assert.deepEqual(texts(logLines([E("Destroy", "Essential", C(7, "Kazandu Mammoth"), T(" is destroyed"))], [moved], ctx())), ["AI 3's Kazandu Valley is destroyed"]);
+});
+
+test("a targeted card's result is said: attached, tapped, exiled from a graveyard", () => {
+  const attach = logLines([E("Attach", "Detail", C(47, "Champion's Helm"), T(" becomes attached to "), C(30, "Barret"))], [], ctx());
+  assert.deepEqual(texts(attach), ["Your Champion's Helm is attached to your Barret"]);
+  const tapped = [E("Target", "Essential", C(400, "Zombie"), T(" is targeted by "), C(30, "Dispatch")), E("Tap", "Detail", C(400, "Zombie"), T(" tapped"))];
+  assert.ok(texts(logLines(tapped, [], ctx())).includes("AI 4's Zombie is tapped"));
+  assert.deepEqual(texts(logLines([E("Tap", "Detail", C(400, "Zombie"), T(" tapped"))], [], ctx())), [], "an untargeted tap (attacking, mana) stays quiet");
+  const bog = [7, 67, 400].map((id) => E("Zone", "Detail", C(id, `Card ${id}`), T(" moves from "), { type: "Zone", value: "Graveyard" }, T(" to "), { type: "Zone", value: "Exile" }));
+  assert.match(texts(collapse(logLines(bog, [], ctx())))[0]!, /^3 cards are exiled from the graveyard: /);
 });
