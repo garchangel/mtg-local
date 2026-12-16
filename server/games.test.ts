@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { brainSummary, checkPassing, closeLobby, createGame, humanSeatsOf, liveGames, lobbyById, lobbyList, openLobbyFor, shareOnce, startLobby } from "./games.ts";
+import { brainSummary, checkPassing, spokeThisRound, closeLobby, createGame, humanSeatsOf, liveGames, lobbyById, lobbyList, openLobbyFor, shareOnce, startLobby } from "./games.ts";
 import { openDb } from "./db.ts";
 import { saveDeck } from "./decks/repo.ts";
 import { hold } from "./lobby.ts";
@@ -113,4 +113,18 @@ test("startLobby refuses while a seat is not ready, with the reason", async () =
   const { id } = openLobbyFor(db, { deckIds: [deck(db, "A"), deck(db, "B")], humanSeats: [0, 1] });
   await assert.rejects(startLobby(db, undefined as never, id), /Seat 2 has no player yet/);
   closeLobby(id);
+});
+
+test("each AI seat gets one line of table talk per round, counted from its own turn", () => {
+  let seq = 0;
+  const e = (seat: number | null, text: string, source: "engine" | "llm" = "engine") => ({ seq: seq++, seat, text, source });
+  const log = [e(1, "Turn 1 — AI 2"), e(1, "AI 2 casts Sol Ring")];
+  assert.equal(spokeThisRound(log, 1), false);
+  log.push(e(1, '"Mana first, problems later."', "llm"), e(2, "Turn 2 — AI 3"));
+  assert.equal(spokeThisRound(log, 1), true, "silent for the rest of the round");
+  assert.equal(spokeThisRound(log, 2), false, "another seat still may speak");
+  log.push(e(1, "AI 2 agrees: Attack. Lethal soon.", "llm"));
+  assert.equal(spokeThisRound(log, 1), true, "an advisor reason is not talk and does not reset it");
+  log.push(e(1, "Turn 5 — AI 2"));
+  assert.equal(spokeThisRound(log, 1), false, "its next turn opens a new round");
 });

@@ -249,11 +249,24 @@ export async function createGame(
 
 /** One fire-and-forget line of table talk from the local model, at most one per seat per cooldown. */
 function engineTalk(s: Session, seat: number, persona: string, situation: string, move: string): void {
-  if (!s.talk.enabled || s.talk.backend !== "ollama" || s.clients.size === 0 || Date.now() - s.lastTalk[seat]! < s.talk.cooldownMs) return;
+  if (!s.talk.enabled || s.talk.backend !== "ollama" || s.clients.size === 0 || Date.now() - s.lastTalk[seat]! < s.talk.cooldownMs || spokeThisRound(s.log, seat)) return;
   s.lastTalk[seat] = Date.now();
   ollamaTalk(s.talk, { persona, situation, move, ...contextFor(s, seat, persona) }, AbortSignal.timeout(s.talk.timeoutMs))
     .then((line) => sessions.has(s.id) && addLog(s, seat, `"${line}"`, "llm"))
     .catch(() => undefined); // table talk is optional; the move already happened
+}
+
+const TALK = /^".*"$/;
+
+/** One line of table talk per seat per round: false until the seat speaks, then again from its next turn. */
+export function spokeThisRound(log: readonly LogEntry[], seat: number): boolean {
+  for (let i = log.length - 1; i >= 0; i--) {
+    const e = log[i]!;
+    if (e.seat !== seat) continue;
+    if (e.source === "engine" && /^Turn \d+/.test(e.text)) return false;
+    if (e.source === "llm" && TALK.test(e.text)) return true;
+  }
+  return false;
 }
 
 function contextFor(s: Session, seat: number, persona: string): TableContext {
@@ -297,7 +310,8 @@ function maybeEnd(s: Session): void {
 
 function addLog(s: Session, seat: number | null, text: string, source: LogEntry["source"]): void {
   // Small models repeat themselves despite the prompt; drop a table-talk line this seat said recently.
-  if (source === "llm" && /^".*"$/.test(text) && s.log.slice(-200).some((e) => e.seat === seat && e.source === "llm" && e.text.toLowerCase() === text.toLowerCase())) return;
+  // Advisor brains offer a line with every decision; keep the first of each round.
+  if (source === "llm" && TALK.test(text) && seat !== null && (spokeThisRound(s.log, seat) || s.log.slice(-200).some((e) => e.seat === seat && e.source === "llm" && e.text.toLowerCase() === text.toLowerCase()))) return;
   const entry: LogEntry = { seq: s.nextSeq++, seat, text, source };
   s.log.push(entry);
   if (source !== "engine") log("INFO", text, { "game.id": s.id, "game.seat": seat === null ? undefined : s.seats[seat]?.name, "log.source": source });
