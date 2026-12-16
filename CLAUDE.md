@@ -45,6 +45,9 @@ Env: AI_DEFAULT_BRAIN, LLM_BACKEND=off, TABLE_TALK=off, OLLAMA_HOST, OLLAMA_MODE
 AI_STEP_MS (250), GAME_IDLE_MS (600000), OTEL_LOGS_EXPORTER (server logs, silent by default: console | otlp, via server/log.ts), ALLOWED_ORIGINS (also sets the accepted Host names), LAN=1 + HOST_KEY (LAN play, server/lan.ts), PORT, DB_PATH. Findings: docs/llm-local.md.
 
 ## Current step
+0.8.0 released: Auras and Equipment tucked behind their host, card choices say where each card goes,
+mana payment names source and color, stack and visible library top show their card, Dec 2026 bracket names,
+one table-talk line per seat per round with no hidden-card leaks, truthful log lines, prompts name their card.
 0.7.1 released: guest lobby over plain http, double-faced cards show the side in play.
 0.7.0: LAN lobby (server/lobby.ts, src/ui/lobby.ts): guests pick their own deck and say ready before the host starts.
 0.6.0: LAN multiplayer (docs/adr/0013: LAN=1, shared host key, several human seats, Join screen), 2 to 4 players.

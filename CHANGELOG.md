@@ -3,7 +3,9 @@
 Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it was tested with
 (`engine.version`, prebuilt as GitHub release `engine-<commit>`). Make one with `bash scripts/release.sh X.Y.Z`.
 
-## Unreleased
+## 0.8.0 (2026-12-16)
+
+Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
 
 - Table talk can no longer reveal a card in the speaker's hand or mention a player who is not at the table:
   the talk model no longer sees the hand, and a line that names a hand card or a made-up seat is dropped.
