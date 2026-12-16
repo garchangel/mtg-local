@@ -326,7 +326,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     };
     const grid = h("div", { class: "pile-grid" }, ...cards.map((c) => {
       const tile = h("button", { class: "pile-card pick", title: c.name, "data-id": String(c.id), "aria-label": c.name },
-        c.scryfallId ? h("img", { src: imageUrl(c.scryfallId, "small", !!c.backFace), alt: c.name }) : h("span", {}, c.name),
+        c.scryfallId ? h("img", { src: imageUrl(c.scryfallId, "normal", !!c.backFace), alt: c.name }) : h("span", {}, c.name),
         fate ? h("span", { class: "fate", "aria-hidden": "true" }) : null);
       tile.addEventListener("click", () => {
         if (pickSel.has(c.id)) pickSel.delete(c.id);
@@ -442,7 +442,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       const src = v.cards.find((c) => c.id === s.sourceId);
       const targets = (s.targets ?? []).map((t) => ("seat" in t ? nameOf(v, t.seat) : v.cards.find((c) => c.id === t.card)?.name ?? "a card"));
       return h("div", { class: "item", title: s.text ?? s.label, ...previewOn(src) },
-        src?.scryfallId ? h("img", { src: imageUrl(src.scryfallId, "small", !src.faceDown && !!src.backFace), alt: "" }) : null,
+        src?.scryfallId ? h("img", { src: imageUrl(src.scryfallId, "normal", !src.faceDown && !!src.backFace), alt: "" }) : null,
         h("div", {},
           h("div", { class: "who", style: `color:var(--seat-${s.controller})` }, nameOf(v, s.controller)),
           h("div", {}, s.label),
@@ -605,9 +605,11 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     passBtn.classList.toggle("hidden", !passAction);
     if (passAction) {
       // With a stack, passing only resolves the top item once every player passes in turn; "Resolve" overpromised.
-      const label = view?.stack.length || cardPlays ? "Pass" : "Next";
+      // During a payment, passing finishes it (the engine pays the rest); "Pass" read as giving up the spell.
+      const paying = /^Mana(Ability)?(Mana)?Payment$/.test(view?.waiting.kind ?? "");
+      const label = paying ? "Finish paying" : view?.stack.length || cardPlays ? "Pass" : "Next";
       passBtn.replaceChildren(label, h("kbd", {}, "Space"));
-      passBtn.title = cardPlays ? `Pass priority, skipping ${cardPlays} available play${cardPlays === 1 ? "" : "s"}` : passAction.label;
+      passBtn.title = paying ? passAction.label : cardPlays ? `Pass priority, skipping ${cardPlays} available play${cardPlays === 1 ? "" : "s"}` : passAction.label;
       passBtn.className = `${cardPlays ? "" : "primary "}lg pass`;
     }
   }
@@ -769,7 +771,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   /** A card image tile that zooms on hover. */
   function cardTile(c: CardView): HTMLElement {
     const tile = h("button", { class: "pile-card", title: c.name },
-      tileArt(c) ? h("img", { src: imageUrl(tileArt(c)!, "small", !c.faceDown && !!c.backFace), alt: c.hiddenName ?? c.name, loading: "lazy" }) : h("span", {}, c.faceDown ? (c.foretold ? "Foretold card" : "Face-down card") : c.name));
+      tileArt(c) ? h("img", { src: imageUrl(tileArt(c)!, "normal", !c.faceDown && !!c.backFace), alt: c.hiddenName ?? c.name, loading: "lazy" }) : h("span", {}, c.faceDown ? (c.foretold ? "Foretold card" : "Face-down card") : c.name));
     tile.addEventListener("mouseenter", (e) => showZoom(c, e.clientX, e.clientY));
     tile.addEventListener("mouseleave", () => zoom.classList.add("hidden"));
     return tile;
@@ -800,7 +802,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     const who = view ? nameOf(view, seat) : "?";
     openPanel(`${who === "You" ? "Your" : `${who}'s`} effects`, h("div", { class: "effect-list" }, ...list.map((e) =>
       h("div", { class: "effect-row" },
-        e.scryfallId ? h("img", { src: imageUrl(e.scryfallId, "small"), alt: "", loading: "lazy" }) : null,
+        e.scryfallId ? h("img", { src: imageUrl(e.scryfallId, "normal"), alt: "", loading: "lazy" }) : null,
         h("div", {}, h("div", { class: "title" }, e.label), h("p", {}, e.detail))))));
   }
 
@@ -808,7 +810,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   function showEffect(e: PlayerEffect | null, x: number, y: number): void {
     if (!e || !menu.classList.contains("hidden")) return void zoom.classList.add("hidden");
     zoom.replaceChildren(h("div", { class: "text-card" },
-      e.scryfallId ? h("img", { class: "effect-art", src: imageUrl(e.scryfallId, "small"), alt: "" }) : null,
+      e.scryfallId ? h("img", { class: "effect-art", src: imageUrl(e.scryfallId, "normal"), alt: "" }) : null,
       h("div", { class: "title" }, e.label),
       h("div", {}, e.detail)));
     placeZoom(x, y, 300, 220);

@@ -394,7 +394,10 @@ export class Board {
         if (this.drag?.moved && this.drag.sprite === s) return;
         const t = zone === "battlefield"
           ? this.slot(region, zone, row, at.pile, piles.length, c.id === this.hovered, wide)
-          : this.slot(region, zone, row, i, cards.length, c.id === this.hovered);
+          // Spells fan out in stack order across all players, newest on top.
+          : zone === "stack"
+            ? this.slot(region, zone, row, Math.max(0, view.stack.findIndex((x) => x.sourceId === c.id)), view.stack.length, c.id === this.hovered)
+            : this.slot(region, zone, row, i, cards.length, c.id === this.hovered);
         if (zone === "battlefield") {
           // Each card under the top of a pile peeks out up and to the left.
           const back = at.size - 1 - at.depth;
@@ -504,15 +507,23 @@ export class Board {
           rotation: 0,
           z: 500 + i,
         };
-      case "stack":
-        return { x: this.app.screen.width / 2 + i * 26, y: r.y + (region.mine ? 0 : r.h) + i * 10, scale: 0.85, rotation: 0, z: 4000 + i };
+      case "stack": {
+        // Right of the table, on the line between your side and the opponents': rows and piles leave it free.
+        // The newest spell is in front; older ones step up and left so their name bars show.
+        const back = count - 1 - i;
+        const seam = this.regions.get(this.view?.viewer ?? 0)?.rect.y ?? this.app.screen.height * 0.42;
+        return { x: this.app.screen.width - 240 - back * 34, y: seam - back * 34, scale: 0.95, rotation: 0, z: 4000 + i };
+      }
       case "graveyard":
       case "exile": {
         const p = this.pileSlot(region, zone);
         return { x: p.x, y: p.y + i * p.h * PILE_STEP, scale: p.scale, rotation: 0, z: 400 + i };
       }
-      case "library":
-        return hidden;
+      case "library": {
+        // Only a top card you may see arrives here; it sits left of the graveyard.
+        const p = this.pileSlot(region, "graveyard");
+        return { x: p.x - p.w - 12, y: p.y, scale: p.scale, rotation: 0, z: 400 };
+      }
       default: {
         const right = r.x + r.w - cw * 1.3 - 30; // leave room for the command zone and piles
         const lift = hovered ? { scale: sc * 1.1, z: 2500 } : { scale: sc, z: i };
@@ -597,6 +608,13 @@ export class Board {
       label.position.set(slot.x, slot.y + slot.h / 2 + (shown - 1) * slot.h * PILE_STEP + 3);
       this.chrome.addChild(outline);
       // The label goes above the cards so a neighbouring pile never covers it.
+      this.hud.addChild(label);
+    }
+    if (this.view?.cards.some((c) => c.zone === "library" && c.owner === p.seat)) {
+      const slot = this.pileSlot(region, "graveyard");
+      const label = new Text({ text: slot.w < 56 ? "Top" : "Library top", style: { fill: 0xcbd5e1, fontFamily: BODY, fontSize: 10, fontWeight: "600" } });
+      label.anchor.set(0.5, 0);
+      label.position.set(slot.x - slot.w - 12, slot.y + slot.h / 2 + 3);
       this.hud.addChild(label);
     }
   }

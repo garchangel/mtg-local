@@ -5,6 +5,25 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+- The top card of a library shows when you may see it (Summoning Materia, Future Sight, Courser of
+  Kruphix), left of the graveyard and labeled "Library top". Hover it to read it; it glows when you can
+  cast or play it, and you click or drag it like a card in hand.
+
+- Spells on the stack show their card. The stack panel has the art and the hover preview for spells,
+  not only abilities, and the board shows the spells at the right edge of the table, newest in front.
+
+- Sharper card images. A card named without a set uses its newest high-res scan instead of the newest
+  printing, which is often a low-res preview. Card pickers, graveyard and exile lists and effect chips load
+  the normal size instead of the small one.
+- Table talk: each AI player says at most one line per round, about what just happened to it, what it did
+  on its turn, or what it plans next, naming the real card or player. It stays quiet when it has nothing
+  to say.
+
+- Mana payment says what each choice does. Sources read "Sacrifice Treasure: add {R} (red)" or
+  "Tap City of Brass: add {U} (blue) (deals 1 damage to you)" and glow on the board, so you click the
+  card you want to pay with. Color choices read "Add {G} (green)". During a payment the pass button
+  reads "Finish paying".
+
 - Auras and Equipment sit tucked behind the permanent they are attached to, peeking out up and to the
   right, instead of in the back row. Hovering either one outlines the whole group. An equipped creature
   no longer shares a pile with an unequipped twin.

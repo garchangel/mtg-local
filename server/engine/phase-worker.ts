@@ -10,6 +10,7 @@ import { mapGet, playerEffects, RING_LEVELS } from "./effects.ts";
 import { effectText, thirdPerson, triggerOrderLabel, triggerText } from "./triggers.ts";
 import { storyLines } from "./story.ts";
 import { pickFate, pickPrompt } from "./pick-fate.ts";
+import { manaLabel, manaPrompt } from "./mana-labels.ts";
 import { collapse, logLines, ownedPhrase, whose, type Line } from "./log-lines.ts";
 import type { ActionOption, AttackChoice, BlockChoice, CardView, GameView, PassingView, PlayerView, StackItem, Target, Zone, DieRoll } from "./adapter.ts";
 
@@ -223,7 +224,7 @@ function promptFor(st: Any, wf: Any): string {
   }
   const d = wf.data ?? {};
   const src = (id: number | undefined, shown?: string | null) => shown ?? (id !== undefined ? objName(st, id) : "An effect");
-  const picking = pickPrompt(wf, (id) => src(id));
+  const picking = pickPrompt(wf, (id) => src(id)) ?? manaPrompt(wf, (id) => objName(st, id));
   if (picking) return picking;
   if (wf.type === "OptionalEffectChoice") {
     // Effect text ends in a period; ask about it rather than tacking "?" onto a sentence.
@@ -345,6 +346,23 @@ function view(viewer: number | null): GameView {
   for (const p of st.players) for (const id of p.graveyard ?? []) add(id);
   for (const id of st.exile ?? []) add(id);
   if (viewer !== null) for (const id of st.players[viewer]?.hand ?? []) add(id);
+  // CR 401.5: a library's top card the viewer may see (Summoning Materia, Future Sight, Courser of Kruphix).
+  // The filtered view leaves exactly those unhidden; without the card, "cast it from the top" has nothing to click.
+  if (viewer !== null) {
+    for (const p of st.players) {
+      const o = st.objects[(p.library ?? [])[0]];
+      if (o && o.name && o.name !== "Hidden Card" && !o.face_down) add(o.id);
+    }
+  }
+  // CR 601.2a: a cast spell is public, so send its card for the stack panel's art and preview and the board.
+  // A spell mid-cast can still be hidden in an opponent's filtered view; take it from the full state then.
+  for (const e of st.stack ?? []) {
+    const id = e.source_id;
+    if ((e.kind?.type ?? "Spell") !== "Spell" || typeof id !== "number") continue;
+    const o = st.objects[id];
+    const shown = o && (o.face_down || (o.name && o.name !== "Hidden Card")) ? o : state(null).st.objects?.[id];
+    if (shown && !cards.some((c) => c.id === id)) cards.push(cardView(shown));
+  }
   const byId = new Map(cards.map((c) => [c.id, c]));
   for (const a of st.combat?.attackers ?? []) {
     const c = byId.get(a.object_id);
@@ -561,6 +579,8 @@ function genericLabel(st: Any, type: string, d: Any): string {
 
 function describe(st: Any, a: Any): { label: string; cardId?: number; cardIds?: number[] } {
   const d = a.data ?? {};
+  const mana = manaLabel(a, st.waiting_for?.type ?? "", (id) => objName(st, id));
+  if (mana) return mana;
   switch (a.type) {
     case "PassPriority": return { label: st.stack?.length ? "Pass (let it resolve)" : "Pass priority" };
     case "PlayLand": return { label: `Play ${objName(st, d.object_id)}`, cardId: d.object_id };
