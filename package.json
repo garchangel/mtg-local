@@ -1,6 +1,6 @@
 {
   "name": "mtg-commander-sim",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Play Magic: The Gathering Commander against AI opponents locally, with your own decks.",
   "private": true,
   "license": "MIT-0",

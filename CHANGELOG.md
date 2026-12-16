@@ -3,7 +3,9 @@
 Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it was tested with
 (`engine.version`, prebuilt as GitHub release `engine-<commit>`). Make one with `bash scripts/release.sh X.Y.Z`.
 
-## Unreleased
+## 0.9.0 (2026-12-16)
+
+Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
 
 - AI play styles now change how the AI plays, not just what it says. The engine still plans each move;
   the style picks who to attack, which blocks to add and which target to hit, from the engine's legal
