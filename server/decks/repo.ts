@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { CardLookup } from "../cards/types.ts";
+import { PRINTING_ORDER } from "../cards/lookup.ts";
 import type { DeckCard } from "./validate.ts";
 
 export interface DeckRow {
@@ -68,7 +69,7 @@ export function listDecks(db: DatabaseSync, id?: number): DeckSummary[] {
   const cmdRows = db.prepare(
     `SELECT dc.deck_id AS deckId,
        COALESCE((SELECT scryfall_id FROM cards WHERE scryfall_id = dc.printing), (SELECT scryfall_id FROM cards WHERE oracle_id = dc.oracle_id
-         ORDER BY is_paper DESC, released_at DESC LIMIT 1)) AS img,
+         ${PRINTING_ORDER})) AS img,
        (SELECT color_identity FROM cards WHERE oracle_id = dc.oracle_id LIMIT 1) AS ci
      FROM deck_cards dc WHERE dc.board = 'commander' ${id === undefined ? "" : "AND dc.deck_id = ?"}`,
   ).all(...args) as { deckId: number; img: string | null; ci: string | null }[];

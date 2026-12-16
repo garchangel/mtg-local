@@ -13,8 +13,12 @@ interface Row {
 
 const COLS =
   "scryfall_id, oracle_id, name, type_line, oracle_text, color_identity, legal_commander";
-// Prefer paper printings, then the most recent one.
-const ORDER = "ORDER BY is_paper DESC, released_at DESC LIMIT 1";
+/**
+ * Which printing stands for a card named without a set: paper first, then a high-res scan (the newest
+ * printing is often a low-res preview), then the most recent.
+ */
+export const PRINTING_ORDER =
+  "ORDER BY is_paper DESC, CASE json_extract(raw, '$.image_status') WHEN 'highres_scan' THEN 0 WHEN 'lowres' THEN 1 ELSE 2 END, released_at DESC LIMIT 1";
 
 function toInfo(r: Row | undefined): CardInfo | undefined {
   if (!r) return undefined;
@@ -31,7 +35,7 @@ function toInfo(r: Row | undefined): CardInfo | undefined {
 
 export function createLookup(db: DatabaseSync): CardLookup {
   const q = (where: string): StatementSync =>
-    db.prepare(`SELECT ${COLS} FROM cards WHERE ${where} ${ORDER}`);
+    db.prepare(`SELECT ${COLS} FROM cards WHERE ${where} ${PRINTING_ORDER}`);
   const byPrint = q("set_code = ? COLLATE NOCASE AND collector_no = ?");
   const byFull = q("name = ? COLLATE NOCASE AND type_line NOT LIKE 'Token%'");
   const byFace = q("face_name = ? COLLATE NOCASE AND type_line NOT LIKE 'Token%'");
