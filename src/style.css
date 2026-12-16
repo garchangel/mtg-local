@@ -181,7 +181,9 @@ label.field { display: block; margin: 0 0 14px; font-size: 13px; font-weight: 60
 .segmented button.on { background: var(--surface-3); color: var(--fg); }
 .head-controls { display: flex; gap: 12px; flex-wrap: wrap; }
 .start-row { display: flex; align-items: center; gap: 16px; margin-top: 24px; flex-wrap: wrap; }
-.start-row .check { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.start-row .check { display: flex; gap: 10px; align-items: center; font-size: 14px; color: var(--fg-muted); white-space: nowrap; cursor: pointer; }
+.start-row .check:hover { color: var(--fg); }
+.start-row .check input { width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; accent-color: var(--gold); cursor: pointer; }
 
 /* Game screen */
 .game { display: grid; grid-template-columns: 1fr 320px; grid-template-rows: 1fr 72px; height: 100%; }

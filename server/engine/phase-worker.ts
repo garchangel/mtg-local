@@ -9,7 +9,7 @@ import { blockProblem } from "./blocks.ts";
 import { mapGet, playerEffects, RING_LEVELS } from "./effects.ts";
 import { effectText, thirdPerson, triggerOrderLabel, triggerText } from "./triggers.ts";
 import { numberRepeats } from "./repeats.ts";
-import { allowsWipe, isStyle, styleAttacks, styleBlocks, styleTarget, type Table } from "./styles.ts";
+import { allowsWipe, isStyle, onlyUntapsItself, styleAttacks, styleBlocks, styleTarget, type Table } from "./styles.ts";
 import { storyLines } from "./story.ts";
 import { pickFate, pickPrompt } from "./pick-fate.ts";
 import { manaLabel, manaPrompt, withManaActions } from "./mana-labels.ts";
@@ -933,9 +933,14 @@ const WIPE = /\b(destroy|exile) all\b|\ball (other )?creatures get -|\beach (oth
 
 /** The engine's proposed move for an AI seat, reshaped by the seat's play style (or unchanged). */
 function styled(seat: number, action: Any): Any {
-  const style = seats[seat]?.style;
-  if ((!isStyle(style) && !fairFight) || !action) return action;
+  if (!action) return action;
   const st = state(seat).st;
+  // Every AI seat: don't spend a Monolith's own mana untapping it (the engine AI does, up to 4 times a turn).
+  if (action.type === "ActivateAbility" && onlyUntapsItself(st.objects?.[action.data?.source_id]?.abilities?.[action.data?.ability_index]?.description)) {
+    return (legal(seat) && legalCache?.actions.find((a) => a.type === "PassPriority")) ?? action;
+  }
+  const style = seats[seat]?.style;
+  if (!isStyle(style) && !fairFight) return action;
   const t = tableFor(st, seat);
   const s = isStyle(style) ? style : undefined;
   const wf = st.waiting_for ?? {};

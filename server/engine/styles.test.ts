@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { allowsWipe, candidates, favorite, styleAttacks, styleBlocks, styleTarget, type Table } from "./styles.ts";
+import { allowsWipe, candidates, favorite, onlyUntapsItself, styleAttacks, styleBlocks, styleTarget, type Table } from "./styles.ts";
 
 // Seat 1 is the AI deciding. Seat 0 is weak, seat 2 is the leader, seat 3 hit seat 1 the most.
 const table = (over: Partial<Table> = {}): Table => ({
@@ -86,4 +86,12 @@ test("battlecruiser wipes the board only when it is losing", () => {
   assert.equal(allowsWipe("battlecruiser", table()), true, "6 power is under half of 15");
   assert.equal(allowsWipe("battlecruiser", table({ seats: table().seats.map((s) => (s.seat === 1 ? { ...s, power: 1 } : s)) })), true);
   assert.equal(allowsWipe("controlling", table()), true);
+});
+
+test("a paid ability that only untaps its own source is spotted", () => {
+  assert.equal(onlyUntapsItself("{3}: Untap ~."), true);
+  assert.equal(onlyUntapsItself("{4}: Untap ~."), true);
+  assert.equal(onlyUntapsItself("{T}: Add {C}{C}{C}."), false);
+  assert.equal(onlyUntapsItself("{2}{G}: Untap target creature."), false);
+  assert.equal(onlyUntapsItself("{1}, {T}: Untap ~ and draw a card."), false);
 });

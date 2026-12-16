@@ -138,3 +138,9 @@ export function allowsWipe(style: StyleId | undefined, t: Table): boolean {
   if (!me || !opp.length) return true;
   return me.life <= Math.min(...opp.map((s) => s.life)) || me.power * 2 < Math.max(...opp.map((s) => s.power));
 }
+
+/** "{3}: Untap ~." (Basalt Monolith, Grim Monolith): an ability that only pays mana to untap its own source.
+ *  The engine AI pays for it with that source's own mana, which gains nothing. */
+export function onlyUntapsItself(description: string | undefined): boolean {
+  return /^(\{[^}T]+\})+: Untap ~\.$/.test(String(description ?? "").trim());
+}

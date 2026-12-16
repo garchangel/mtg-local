@@ -3,6 +3,12 @@
 Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it was tested with
 (`engine.version`, prebuilt as GitHub release `engine-<commit>`). Make one with `bash scripts/release.sh X.Y.Z`.
 
+## Unreleased
+
+- AI seats no longer spend Basalt Monolith's (or Grim Monolith's) own mana to untap it, which gained
+  nothing and repeated up to four times a turn.
+- The Fair fight checkbox sits on one line next to Start game.
+
 ## 0.9.0 (2026-12-16)
 
 Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
