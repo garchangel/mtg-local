@@ -5,6 +5,9 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+- Choosing how to cast a card (Morph, Evoke, Dash, Blitz, Bestow and the other alternative costs) says what
+  each option does: "Cast normally for {2}{B}" or "Cast face down as a 2/2 ... for {3}", under the title
+  "Grim Haruspex: choose how to cast it".
 - AI seats no longer spend Basalt Monolith's (or Grim Monolith's) own mana to untap it, which gained
   nothing and repeated up to four times a turn.
 - The Fair fight checkbox sits on one line next to Start game.

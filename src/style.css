@@ -381,7 +381,7 @@ kbd { font: 600 11px var(--font-body); padding: 1px 6px; border-radius: 4px; bac
 .effect-row img { width: 72px; border-radius: 6px; flex: none; }
 .effect-row .title { font-family: var(--font-display); font-weight: 700; margin-bottom: 4px; }
 .effect-row p { margin: 0; color: var(--fg); line-height: 1.45; }
-.zoom .text-card .effect-art { width: 96px; border-radius: 6px; float: right; margin: 0 0 8px 10px; }
+.zoom .text-card .effect-art { width: 96px; height: auto; border-radius: 6px; float: right; margin: 0 0 8px 10px; }
 
 /* Deck details: bracket, suggestions, combos. */
 .row { display: flex; gap: 8px; align-items: center; }

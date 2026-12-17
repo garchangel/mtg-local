@@ -9,6 +9,7 @@ import { blockProblem } from "./blocks.ts";
 import { mapGet, playerEffects, RING_LEVELS } from "./effects.ts";
 import { effectText, thirdPerson, triggerOrderLabel, triggerText } from "./triggers.ts";
 import { numberRepeats } from "./repeats.ts";
+import { alternativeCastLabel } from "./cast-labels.ts";
 import { allowsWipe, isStyle, onlyUntapsItself, styleAttacks, styleBlocks, styleTarget, type Table } from "./styles.ts";
 import { storyLines } from "./story.ts";
 import { pickFate, pickPrompt } from "./pick-fate.ts";
@@ -292,6 +293,7 @@ function promptFor(st: Any, wf: Any): string {
     const kind = words(String(k ?? "Offer"));
     return `${kind[0]!.toUpperCase()}${kind.slice(1)}: cast ${id !== undefined ? objName(st, id) : "the offered card"} now?`;
   }
+  if (wf.type === "AlternativeCastChoice") return `${src(d.object_id)}: choose how to cast it`;
   if (wf.type === "MiracleReveal") return `Miracle: cast ${objName(st, d.object_id)} for its miracle cost?`;
   return map[wf.type] ?? wf.type.replace(/([a-z])([A-Z])/g, "$1 $2");
 }
@@ -606,6 +608,10 @@ function describe(st: Any, a: Any): { label: string; cardId?: number; cardIds?: 
   switch (a.type) {
     case "PassPriority": return { label: st.stack?.length ? "Pass (let it resolve)" : "Pass priority" };
     case "PlayLand": return { label: `Play ${objName(st, d.object_id)}`, cardId: d.object_id };
+    case "ChooseAlternativeCast": {
+      const wd = st.waiting_for?.data ?? {};
+      return { label: alternativeCastLabel(String(d.choice), wd, manaText), ...(typeof wd.object_id === "number" ? { cardId: wd.object_id } : {}) };
+    }
     case "CastSpell": {
       const t = (d.targets ?? []).map((id: number) => objName(st, id));
       const o = st.objects?.[d.object_id];
