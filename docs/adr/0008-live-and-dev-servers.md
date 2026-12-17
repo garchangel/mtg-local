@@ -15,3 +15,5 @@ being played.
 ## Consequences
 - Live picks up changes only when restarted.
 - AI config is read at game start from each server's own copy.
+- The engine build (`engine/build`, `card-data.json`) is copied into `.live/` as well (a copy-on-write clone
+  where the disk supports it), so rebuilding or reinstalling the engine does not change the live server.

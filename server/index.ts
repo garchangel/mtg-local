@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { WebSocketServer } from "ws";
 import { ALLOWED_ORIGINS, PORT } from "./config.ts";
 import { networkInterfaces } from "node:os";
-import { HOST_KEY, isLoopback, KEY_COOKIE, LAN, lanAllowed, lanOrigins } from "./lan.ts";
+import { HOST_KEY, isLoopback, KEY_COOKIE, LAN, lanAllowed, lanOrigins, sameSite } from "./lan.ts";
 import { CLIENT_DIR, serveClient } from "./static.ts";
 import { existsSync } from "node:fs";
 import { getDb } from "./db.ts";
@@ -232,31 +232,20 @@ function inviteUrls(): string[] {
   return lanNow().map((o) => `${o}/?key=${HOST_KEY}`);
 }
 
-/**
- * Blocks cross-site requests. Browsers attach Origin to cross-site calls, and
- * some (a text/plain POST) are sent without a CORS preflight, so binding to
- * loopback alone does not stop a web page from driving this API.
- */
-function originAllowed(origin: string | undefined): boolean {
-  return origin === undefined || ALLOWED_ORIGINS.has(origin) || lanNow().includes(origin);
-}
-
-/** Hosts of the allowed origins. Checking Host stops DNS rebinding: a same-origin GET carries no Origin. */
-const ALLOWED_HOSTS = new Set([...ALLOWED_ORIGINS].flatMap((o) => URL.canParse(o) ? [new URL(o).host] : []));
-
-function hostAllowed(host: string | undefined): boolean {
-  return ALLOWED_HOSTS.has(host ?? "") || lanNow().some((o) => new URL(o).host === host);
+/** Origins allowed to call the API: the configured ones plus, in LAN mode, this machine's addresses now. */
+function origins(): string[] {
+  return [...ALLOWED_ORIGINS, ...lanNow()];
 }
 
 function requestAllowed(req: IncomingMessage): boolean {
-  return hostAllowed(req.headers.host) && originAllowed(req.headers.origin) && lanAllowed(req);
+  return sameSite(req.headers, origins()) && lanAllowed(req);
 }
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
   try {
     // An invite link (?key=) sets the key cookie once, then drops the key from the address bar.
-    if (LAN && req.method === "GET" && url.searchParams.get("key") === HOST_KEY && hostAllowed(req.headers.host)) {
+    if (LAN && req.method === "GET" && url.searchParams.get("key") === HOST_KEY && sameSite({ host: req.headers.host }, origins())) {
       res.writeHead(302, { "Set-Cookie": `${KEY_COOKIE}=${HOST_KEY}; HttpOnly; SameSite=Lax; Path=/`, Location: "/#join" });
       return void res.end();
     }

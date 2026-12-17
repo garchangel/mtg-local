@@ -702,6 +702,13 @@ function describe(st: Any, a: Any): { label: string; cardId?: number; cardIds?: 
   }
 }
 
+/** True the first time `label` is seen. */
+function firstLabel(seen: Set<string>, label: string): boolean {
+  if (seen.has(label)) return false;
+  seen.add(label);
+  return true;
+}
+
 function legal(seat: number): { options: ActionOption[]; autoPass: boolean } {
   const { st, derived } = state(seat);
   if (actorOf(st, derived) !== seat) return { options: [], autoPass: false };
@@ -719,7 +726,7 @@ function legal(seat: number): { options: ActionOption[]; autoPass: boolean } {
   // Two Treasures make the same mana for the same cost: one button.
   if (/Mana(SourceSelection|Payment)$/.test(st.waiting_for?.type ?? "")) {
     const labels = new Set<string>();
-    actions = actions.filter((a) => !/^(ActivateManaSource|TapLandForMana)$/.test(a.type) || (!labels.has(describe(st, a).label) && !!labels.add(describe(st, a).label)));
+    actions = actions.filter((a) => !/^(ActivateManaSource|TapLandForMana)$/.test(a.type) || firstLabel(labels, describe(st, a).label));
   }
   // CR 700.3: the engine lists four sample splits; offer every split so the picker can build any pile.
   if (st.waiting_for?.type === "SeparatePilesPartition") actions = withAllPartitions(st.waiting_for.data?.eligible ?? [], actions);
@@ -728,7 +735,7 @@ function legal(seat: number): { options: ActionOption[]; autoPass: boolean } {
   // Orders of identical triggers (Squad copies, say) read the same and play the same; keep one.
   if (st.waiting_for?.type === "OrderTriggers") {
     const labels = new Set<string>();
-    actions = actions.filter((a) => a.type !== "OrderTriggers" || (!labels.has(describe(st, a).label) && !!labels.add(describe(st, a).label)));
+    actions = actions.filter((a) => a.type !== "OrderTriggers" || firstLabel(labels, describe(st, a).label));
   }
   // CR 903.9a: moving your commander back is almost always right; offer it first so a quick click keeps it.
   if (st.waiting_for?.type === "CommanderZoneChoice") actions = [...actions].sort((a, b) => Number(!!b.data?.accept) - Number(!!a.data?.accept));
@@ -781,15 +788,16 @@ function outcome(r: Any, action?: Any): { logs: Line[]; rolls: DieRoll[] } {
   const rolls = events
     .filter((e) => e?.type === "DieRolled" && typeof e.data?.result === "number")
     .map((e): DieRoll => ({ seat: e.data.player_id, sides: e.data.sides, result: e.data.result }));
-  const logs = collapse(storyLines(logsFrom(r), events, action, { name: nameNow, seatName, stack: lastStack }));
+  // One read of the whole game for this result: each read serializes every object out of WASM.
+  const st = state(null).st;
+  const logs = collapse(storyLines(logsFrom(st, r), events, action, { name: (id) => objName(st, id), seatName, stack: lastStack }));
   // CR 903.8: a commander cast from the command zone costs 2 more each time; say what the next one costs.
-  const cast = action?.type === "CastSpell" ? state(null).st.objects?.[action.data?.object_id] : null;
+  const cast = action?.type === "CastSpell" ? st.objects?.[action.data?.object_id] : null;
   if (cast?.is_commander) {
     const line = logs.find((l) => / casts? /.test(l.text) && l.text.includes(cast.name));
-    if (line) line.text = `${line.text} (commander; next cast from the command zone costs ${commanderTax(state(null).st, cast)} more)`;
+    if (line) line.text = `${line.text} (commander; next cast from the command zone costs ${commanderTax(st, cast)} more)`;
   }
   // Life paid as part of casting (Toxic Deluge, Snuff Out) has no "effect resolves" source; say it was a cost.
-  const st = state(null).st;
   const added = (st.stack ?? []).filter((x: Any) => !lastStack.some((y) => y.id === x.id) && x.kind?.type === "Spell");
   for (const item of added) {
     const who = seatName(item.controller);
@@ -799,12 +807,7 @@ function outcome(r: Any, action?: Any): { logs: Line[]; rolls: DieRoll[] } {
   return { logs, rolls };
 }
 
-function nameNow(id: number): string {
-  return objName(state(null).st, id);
-}
-
-function logsFrom(r: Any): Line[] {
-  const st = state(null).st;
+function logsFrom(st: Any, r: Any): Line[] {
   const controller = (id: number): number | undefined => st.objects?.[id]?.controller ?? st.objects?.[id]?.owner;
   const owner = (id: number): number | undefined => st.objects?.[id]?.owner;
   const creature = (id: number): boolean => (st.objects?.[id]?.card_types?.core_types ?? []).includes("Creature");

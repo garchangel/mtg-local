@@ -2,6 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 import type { CardLookup } from "../cards/types.ts";
 import { HAND_DRAWN, PRINTING_ORDER } from "../cards/lookup.ts";
 import type { DeckCard } from "./validate.ts";
+import type { DeckSummary } from "../api-types.ts";
+export type { DeckSummary };
 
 export interface DeckRow {
   oracleId: string;
@@ -9,19 +11,6 @@ export interface DeckRow {
   printing: string | null;
   board: "commander" | "main" | "maybe";
   qty: number;
-}
-
-export interface DeckSummary {
-  id: number;
-  name: string;
-  notes: string | null;
-  commanders: string[];
-  cardCount: number;
-  updatedAt: string;
-  /** Scryfall printing ids of the commanders, for deck art. */
-  commanderImages: string[];
-  /** Combined color identity of the commanders, WUBRG order. */
-  colors: string[];
 }
 
 export interface Deck extends DeckSummary {

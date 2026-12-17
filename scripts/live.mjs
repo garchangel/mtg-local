@@ -1,6 +1,6 @@
 // Live server: runs a frozen copy of the app from .live/, so edits in the working tree (and the
 // dev server's restarts) never touch a game in progress. Run it again to pick up new changes.
-import { cpSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { constants, cpSync, existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { createConnection } from "node:net";
 import { join } from "node:path";
@@ -25,8 +25,14 @@ mkdirSync(live);
 for (const f of ["server", "src", "config", "db", "index.html", "vite.config.ts", "tsconfig.json", "tsconfig.server.json", "package.json"]) {
   cpSync(join(root, f), join(live, f), { recursive: true });
 }
-// Shared, not copied: packages, the engine build, and data (card database, decks, image cache).
-for (const f of ["node_modules", "engine", "data"]) symlinkSync(join(root, f), join(live, f), "dir");
+// The engine is copied too, so rebuilding it never changes what the live server's next game loads.
+// FICLONE makes a copy-on-write clone where the disk supports it (APFS, btrfs), else a plain copy.
+// A missing engine is left missing: the server then says to run npm run setup.
+for (const f of ["engine/build", "engine/phase/client/public/card-data.json"]) {
+  if (existsSync(join(root, f))) cpSync(join(root, f), join(live, f), { recursive: true, mode: constants.COPYFILE_FICLONE });
+}
+// Shared, not copied: packages and data (card database, decks, image cache).
+for (const f of ["node_modules", "data"]) symlinkSync(join(root, f), join(live, f), "dir");
 
 const npx = process.platform === "win32" ? "npx.cmd" : "npx";
 if (spawnSync(npx, ["vite", "build", "--logLevel", "warn"], { cwd: live, stdio: "inherit" }).status !== 0) process.exit(1);

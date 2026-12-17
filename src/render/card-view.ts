@@ -30,6 +30,8 @@ function loadTexture(key: string): Promise<Texture> {
       data: { autoGenerateMipmaps: true, scaleMode: "linear" },
     });
     textureCache.set(key, p);
+    // A failed load (server timeout) is retried the next time the card is drawn.
+    p.catch(() => textureCache.get(key) === p && textureCache.delete(key));
   }
   return p;
 }

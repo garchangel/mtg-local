@@ -4,6 +4,7 @@
 import { createReadStream, existsSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { DATA_DIR } from "../config.ts";
 import { openDb } from "../db.ts";
 
@@ -98,6 +99,7 @@ async function main(): Promise<void> {
   console.log(`Imported ${n} cards in ${((Date.now() - started) / 1000).toFixed(1)}s`);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Compare as URLs: a folder name with a space or accent is percent-encoded in import.meta.url.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   await main();
 }

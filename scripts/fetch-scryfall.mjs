@@ -13,7 +13,9 @@ const headers = {
   Accept: "application/json",
 };
 
-const list = await (await fetch("https://api.scryfall.com/bulk-data", { headers })).json();
+const listRes = await fetch("https://api.scryfall.com/bulk-data", { headers });
+if (!listRes.ok) throw new Error(`Scryfall bulk-data list failed: ${listRes.status}`);
+const list = await listRes.json();
 const entry = list.data.find((d) => d.type === type);
 if (!entry) throw new Error(`No bulk type ${type}`);
 const uri = entry.jsonl_download_uri ?? entry.download_uri;

@@ -20,6 +20,8 @@ import { HttpError } from "./http-error.ts";
 import { claimSeat, undoAllowed } from "./seats.ts";
 import { HEARTBEAT_MS, sweep } from "./heartbeat.ts";
 import { expire, lobbyView, openLobby, stale, startProblem, type GameSetup, type Lobby, type LobbyView } from "./lobby.ts";
+import type { GameRecord, LiveGame } from "./api-types.ts";
+export type { GameRecord, LiveGame };
 
 /** Config lookup by a name from a request; ignores inherited keys like "constructor". */
 function own<T>(table: Record<string, T>, key: string | undefined): T | undefined {
@@ -464,15 +466,6 @@ export function checkPassing(req: unknown): PassingRequest {
   throw new Error("malformed passing request");
 }
 
-export interface GameRecord {
-  id: string;
-  startedAt: string;
-  endedAt: string | null;
-  players: { name: string; deck: string; human: boolean }[];
-  winner: string | null;
-  turns: number | null;
-}
-
 /** The latest games, newest first. */
 export function listGames(db: DatabaseSync, limit = 50): GameRecord[] {
   const rows = db.prepare("SELECT id, started_at, ended_at, players, winner, turns FROM games ORDER BY started_at DESC, rowid DESC LIMIT ?").all(limit) as Record<string, string | number | null>[];
@@ -480,12 +473,6 @@ export function listGames(db: DatabaseSync, limit = 50): GameRecord[] {
     id: String(r.id), startedAt: String(r.started_at), endedAt: r.ended_at === null ? null : String(r.ended_at),
     players: JSON.parse(String(r.players)), winner: r.winner === null ? null : String(r.winner), turns: r.turns === null ? null : Number(r.turns),
   }));
-}
-
-export interface LiveGame {
-  id: string;
-  /** `host`: the first human seat, which only the host machine may take. */
-  players: { name: string; deck: string; human: boolean; taken: boolean; host: boolean }[];
 }
 
 /** Games still being played, for the Join screen. A human seat is taken while a socket holds it. */
@@ -634,6 +621,11 @@ export function attachGameSockets(wss: WebSocketServer): void {
           if (!found) throw new Error("game not found");
           // Set the session only once the seat is granted: the error path resends state to it.
           const seat = claimSeat(found.clients, humansOf(found), ws, msg.seat, local);
+          // Leaving another game frees its seat there; close only cleans up the game the socket is in.
+          if (session && session !== found) {
+            session.clients.delete(ws);
+            maybeEnd(session);
+          }
           session = found;
           session.clients.set(ws, seat);
           clearTimeout(session.idleTimer);

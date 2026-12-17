@@ -38,3 +38,13 @@ export function lanOrigins(port: number, ifaces: ReturnType<typeof networkInterf
 export function lanAllowed(req: IncomingMessage): boolean {
   return !LAN || isLoopback(req.socket.remoteAddress) || keyMatches(req.headers.cookie, HOST_KEY);
 }
+
+/**
+ * Blocks other websites. Host must name an allowed origin's host: that stops DNS rebinding, since a
+ * same-origin GET carries no Origin. Origin, when sent, must be allowed: browsers attach it to cross-site
+ * calls, and some (a text/plain POST) skip the CORS preflight, so binding to loopback alone is not enough.
+ */
+export function sameSite(headers: { host?: string | undefined; origin?: string | undefined }, origins: string[]): boolean {
+  const hosts = origins.flatMap((o) => (URL.canParse(o) ? [new URL(o).host] : []));
+  return hosts.includes(headers.host ?? "") && (headers.origin === undefined || origins.includes(headers.origin));
+}

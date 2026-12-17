@@ -1,18 +1,12 @@
 // Commander deck checks. Errors block play; warnings are informational.
 import type { CardInfo } from "../cards/types.ts";
+import type { Validation } from "../api-types.ts";
+export type { Validation };
 
 export interface DeckCard {
   card: CardInfo;
   qty: number;
   board: "commander" | "main" | "maybe";
-}
-
-export interface Validation {
-  ok: boolean;
-  errors: string[];
-  warnings: string[];
-  total: number;
-  colorIdentity: string[];
 }
 
 const PAIRING = /\b(partner|friends forever|choose a background|doctor's companion)\b/i;

@@ -1,4 +1,7 @@
 // Thin fetch wrappers for the local server's REST API.
+import type { Combo, DeckSummary, GameRecord, LiveGame, LobbyView, Validation } from "../../server/api-types";
+export type { Combo, DeckSummary, GameRecord, LiveGame, LobbyView, Validation };
+
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
     method,
@@ -13,25 +16,6 @@ async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
     throw err;
   }
   return data as T;
-}
-
-export interface Validation {
-  ok: boolean;
-  errors: string[];
-  warnings: string[];
-  total: number;
-  colorIdentity: string[];
-}
-
-export interface DeckSummary {
-  id: number;
-  name: string;
-  notes: string | null;
-  commanders: string[];
-  cardCount: number;
-  updatedAt: string;
-  commanderImages: string[];
-  colors: string[];
 }
 
 export interface ParsePreview {
@@ -83,18 +67,6 @@ export const api = {
   closeLobby: (id: string) => req<null>("DELETE", `/api/lobbies/${id}`),
 };
 
-/** A game waiting for its players (server/lobby.ts). `gameId` is set once the host starts it. */
-export interface LobbyView {
-  id: string;
-  gameId: string | null;
-  seats: { name: string; deck: string; deckId: number; human: boolean; host: boolean; taken: boolean; ready: boolean; mine: boolean }[];
-}
-
-export interface LiveGame {
-  id: string;
-  players: { name: string; deck: string; human: boolean; taken: boolean; host: boolean }[];
-}
-
 export interface DeckCardRow {
   name: string;
   board: "commander" | "main" | "maybe";
@@ -113,13 +85,6 @@ export interface Suggestions {
   combos: { included: Combo[]; almost: Combo[] } | null;
   errors: string[];
 }
-export interface Combo {
-  id: string;
-  uses: string[];
-  produces: string[];
-  missing: string[];
-}
-
 /** The engine's estimate. Tier names follow the official brackets: exhibition 1 ... cedh 5. */
 export interface Bracket {
   tier: "exhibition" | "core" | "upgraded" | "optimized" | "cedh";
@@ -128,15 +93,6 @@ export interface Bracket {
 export const BRACKET_NUMBER: Record<Bracket["tier"], number> = { exhibition: 1, core: 2, upgraded: 3, optimized: 4, cedh: 5 };
 /** Display names from the 2026-12-14 brackets update; the engine still sends the older tier keys. */
 export const BRACKET_NAME: Record<Bracket["tier"], string> = { exhibition: "Exhibition", core: "Battlecruiser", upgraded: "Clash", optimized: "High-Power", cedh: "Unlimited" };
-
-export interface GameRecord {
-  id: string;
-  startedAt: string;
-  endedAt: string | null;
-  players: { name: string; deck: string; human: boolean }[];
-  winner: string | null;
-  turns: number | null;
-}
 
 /** `back`: the second face, for a double-faced card showing that side (transformed, or an MDFC played as its back). */
 export function imageUrl(scryfallId: string, size: "small" | "normal" | "large" = "normal", back = false): string {

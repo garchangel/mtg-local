@@ -3,6 +3,8 @@
 // Pure functions with the clock passed in; server/games.ts keeps the lobbies. See docs/adr/0013.
 import { HttpError } from "./http-error.ts";
 import type { SeatAi } from "./games.ts";
+import type { LobbyView } from "./api-types.ts";
+export type { LobbyView };
 
 /**
  * A guest seat frees this long after its holder's last poll (clients poll every 2 s). Long, because phones
@@ -35,12 +37,6 @@ export interface Lobby {
   /** Set when the host presses Start, before the game exists; seats are frozen from then on. */
   startedAt: number | null;
   gameId: string | null;
-}
-
-export interface LobbyView {
-  id: string;
-  gameId: string | null;
-  seats: { name: string; deck: string; deckId: number; human: boolean; host: boolean; taken: boolean; ready: boolean; mine: boolean }[];
 }
 
 export function openLobby(id: string, setup: GameSetup, now: number): Lobby {

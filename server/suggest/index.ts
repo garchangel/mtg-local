@@ -3,6 +3,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { DAY_MS } from "../config.ts";
 import { fetchJsonCached } from "../http-cache.ts";
+import type { Combo } from "../api-types.ts";
+export type { Combo };
 
 export interface Suggestion {
   name: string;
@@ -11,14 +13,6 @@ export interface Suggestion {
   /** Share of this commander's decks that play it, 0-1. */
   inclusion: number;
   synergy: number;
-}
-
-export interface Combo {
-  id: string;
-  uses: string[];
-  produces: string[];
-  /** Cards the deck lacks; empty for a combo the deck already has. */
-  missing: string[];
 }
 
 /** EDHREC's URL slug: "Sméagol, Helpful Guide" -> "smeagol-helpful-guide". Front face only for DFCs. */
