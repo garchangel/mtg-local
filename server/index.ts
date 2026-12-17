@@ -11,7 +11,7 @@ import { logError } from "./log.ts";
 import { createLookup } from "./cards/lookup.ts";
 import { contentType, getImage, SIZES, type ImageSize } from "./cards/images.ts";
 import { parseDeckText, resolve } from "./decks/parse.ts";
-import { validateDeck, type DeckCard } from "./decks/validate.ts";
+import { inferCommander, validateDeck, type DeckCard } from "./decks/validate.ts";
 import { deleteDeck, getDeck, listDecks, saveDeck, toDeckCards, type DeckRow } from "./decks/repo.ts";
 import { fetchPrecon, listRecentPrecons, mtgjsonToRows } from "./decks/precons.ts";
 import { aiChoices, attachGameSockets, closeLobby, createGame, deckProblem, listGames, liveGames, lobbyById, lobbyList, lobbyViewOf, openLobbyFor, rematch, startLobby } from "./games.ts";
@@ -49,19 +49,21 @@ function send(res: ServerResponse, status: number, body: unknown): void {
 function previewDeck(text: string) {
   const parsed = parseDeckText(text);
   const { resolved, unresolved } = resolve(parsed, lookup);
-  const cards: DeckCard[] = resolved.map((r) => ({ card: r.card, qty: r.qty, board: r.board }));
-  const rows: DeckRow[] = resolved.map((r) => ({
-    oracleId: r.card.oracleId,
-    name: r.card.name,
-    printing: r.card.scryfallId,
-    board: r.board,
-    qty: r.qty,
+  const cards: DeckCard[] = [...resolved].sort((a, b) => a.line - b.line).map((r) => ({ card: r.card, qty: r.qty, board: r.board }));
+  // Moxfield's plain-text export is one flat list with the commander first.
+  const inferred = inferCommander(cards);
+  const rows: DeckRow[] = cards.map((c) => ({
+    oracleId: c.card.oracleId,
+    name: c.card.name,
+    printing: c.card.scryfallId,
+    board: c.board,
+    qty: c.qty,
   }));
   return {
     rows,
     unresolved: unresolved.map((u) => ({ line: u.line, name: u.name, problem: u.problem })),
     ignored: parsed.ignored,
-    inferredCommander: parsed.inferredCommander,
+    inferredCommander: parsed.inferredCommander || inferred,
     validation: validateDeck(cards),
   };
 }

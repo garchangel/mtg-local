@@ -39,6 +39,26 @@ export function canBeCommander(c: CardInfo): boolean {
   );
 }
 
+/** A flat list (Moxfield's plain-text export) marks no commander. Mark one in place and return true when
+ *  the first card is a commander that covers the deck's colors (two in a row with a pairing ability are a
+ *  pair), or else exactly one card could lead the deck. `cards` are in list order. */
+export function inferCommander(cards: DeckCard[]): boolean {
+  if (cards.some((c) => c.board === "commander")) return false;
+  const main = cards.filter((c) => c.board === "main");
+  const can = (c: DeckCard | undefined): c is DeckCard => !!c && c.qty === 1 && canBeCommander(c.card);
+  const covers = (leaders: DeckCard[]) => {
+    const id = new Set(leaders.flatMap((c) => c.card.colorIdentity));
+    return main.every((c) => leaders.includes(c) || c.card.colorIdentity.every((x) => id.has(x)));
+  };
+  const [first, second] = main;
+  const pair = [first, second].filter(can);
+  const lead = pair.length === 2 && pair.every((c) => PAIRING.test(c.card.oracleText)) && covers(pair) ? pair
+    : can(first) && covers([first]) ? [first]
+    : (() => { const fits = main.filter((c) => can(c) && covers([c])); return fits.length === 1 ? fits : []; })();
+  for (const c of lead) c.board = "commander";
+  return lead.length > 0;
+}
+
 export function validateDeck(cards: DeckCard[]): Validation {
   const errors: string[] = [];
   const warnings: string[] = [];

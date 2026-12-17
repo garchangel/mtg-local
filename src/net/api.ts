@@ -38,6 +38,7 @@ export interface ParsePreview {
   unresolved: { line: number; name: string; problem?: string }[];
   ignored: { line: number; text: string }[];
   inferredCommander: boolean;
+  rows: { name: string; board: string }[];
   validation: Validation;
 }
 

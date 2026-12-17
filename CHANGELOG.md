@@ -8,6 +8,12 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 - AI seats no longer spend Basalt Monolith's (or Grim Monolith's) own mana to untap it, which gained
   nothing and repeated up to four times a turn.
 - The Fair fight checkbox sits on one line next to Start game.
+- Moxfield's plain-text export imports as is. When a list marks no commander, the first card becomes the
+  commander if it can lead the deck and covers its colors (two partners at the top become a pair); failing
+  that, the only card that could lead it. The preview names the inferred commander so a wrong guess is easy
+  to fix with *CMDR*.
+- Decided against Moxfield link import (docs/adr/0015): Moxfield blocks non-browser clients, and getting
+  past that would bypass its bot protection. Moxfield decks keep coming in as pasted text.
 
 ## 0.9.0 (2026-12-16)
 

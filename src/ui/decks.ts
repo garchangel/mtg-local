@@ -55,7 +55,7 @@ export async function decksScreen(root: HTMLElement): Promise<void> {
     preview.replaceChildren(
       h("div", { class: `summary ${good ? "ok" : "bad"}` }, icon(good ? CircleCheck : CircleAlert),
         `${v.total} cards`, pips(v.colorIdentity),
-        p.inferredCommander ? h("span", { class: "muted" }, "(commander inferred from sideboard)") : null),
+        p.inferredCommander ? h("span", { class: "muted" }, `(commander inferred: ${p.rows.filter((r) => r.board === "commander").map((r) => r.name).join(" and ")}. Mark another with *CMDR* if that's wrong)`) : null),
       ...p.unresolved.map((u) => h("div", { class: "bad" }, `Line ${u.line}: ${u.problem ?? `unknown card "${u.name}"`}`)),
       ...v.errors.map((e) => h("div", { class: "bad" }, e)),
       ...v.warnings.map((w) => h("div", { class: "warn" }, w)),
@@ -183,7 +183,7 @@ export async function decksScreen(root: HTMLElement): Promise<void> {
         h("label", { class: "field", for: "deck-link" }, "Archidekt link (optional)", h("div", { class: "row" }, link, fetchBtn)),
         h("label", { class: "field", for: "deck-name" }, "Name", name),
         h("label", { class: "field", for: "deck-text" }, "Decklist", text,
-          h("div", { class: "help" }, "Moxfield, Arena, MTGO or Archidekt text. Mark the commander with *CMDR* or a Commander section. A Maybeboard section is kept but not played.")),
+          h("div", { class: "help" }, "Moxfield, Arena, MTGO or Archidekt text. Moxfield's plain export works as is (its first card is the commander); otherwise mark the commander with *CMDR* or a Commander section. A Maybeboard section is kept but not played.")),
         h("div", { class: "row" }, save, cancelEdit), preview),
       h("section", {}, details, grid))));
   await refresh();

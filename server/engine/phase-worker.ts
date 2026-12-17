@@ -936,6 +936,7 @@ function styled(seat: number, action: Any): Any {
   if (!action) return action;
   const st = state(seat).st;
   // Every AI seat: don't spend a Monolith's own mana untapping it (the engine AI does, up to 4 times a turn).
+  // shortcut: text match on "{N}: Untap ~."; drop once phase-rs/phase#12196 values these activations in the engine.
   if (action.type === "ActivateAbility" && onlyUntapsItself(st.objects?.[action.data?.source_id]?.abilities?.[action.data?.ability_index]?.description)) {
     return (legal(seat) && legalCache?.actions.find((a) => a.type === "PassPriority")) ?? action;
   }

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { validateDeck, type DeckCard } from "./validate.ts";
+import { inferCommander, validateDeck, type DeckCard } from "./validate.ts";
+import type { CardInfo } from "../cards/types.ts";
 import { card } from "../test/fake-lookup.ts";
 
 const giada = card("Giada, Font of Hope", "Legendary Creature — Angel", ["W"]);
@@ -64,4 +65,39 @@ test("an 'up to nine' card is limited to nine copies", () => {
   ];
   assert.deepEqual(validateDeck(build(9)).errors, []);
   assert.deepEqual(validateDeck(build(10)).errors, ["Nazgûl x10: a deck can have at most 9."]);
+});
+
+test("a flat list (Moxfield plain text) gets its commander from the first line, a pair, or the only fit", () => {
+  const cap = card("Captain America, Team Leader", "Legendary Creature — Human Soldier Hero", ["W", "U"]);
+  const antMan = card("Ant-Man, Elusive Avenger", "Legendary Creature — Human Hero", ["U"]);
+  const denial = card("Arcane Denial", "Instant", ["U"]);
+  const flat = (...cs: CardInfo[]): DeckCard[] => cs.map((c) => ({ card: c, qty: 1, board: "main" }));
+  const commanders = (d: DeckCard[]) => d.filter((c) => c.board === "commander").map((c) => c.card.name);
+
+  // The example list: Captain America first.
+  const moxfield = flat(cap, antMan, denial, solRing);
+  assert.equal(inferCommander(moxfield), true);
+  assert.deepEqual(commanders(moxfield), ["Captain America, Team Leader"]);
+
+  // Two partners at the top are a pair.
+  const a = card("Thrasios, Triton Hero", "Legendary Creature — Merfolk Wizard", ["G", "U"], "Partner");
+  const b = card("Tymna the Weaver", "Legendary Creature — Human Cleric", ["W", "B"], "Partner");
+  const pair = flat(a, b, denial);
+  inferCommander(pair);
+  assert.deepEqual(commanders(pair), ["Thrasios, Triton Hero", "Tymna the Weaver"]);
+
+  // First card can't lead (Sol Ring): the only legendary that covers the colors does.
+  const lower = flat(solRing, denial, cap, plains);
+  inferCommander(lower);
+  assert.deepEqual(commanders(lower), ["Captain America, Team Leader"]);
+
+  // First card doesn't cover the deck's colors, and two others could: no guess.
+  const twoFit = flat(antMan, card("Lightning Bolt", "Instant", ["R"]), card("Boros Charm Lord", "Legendary Creature — Human", ["U", "R"]), card("Izzet Twin", "Legendary Creature — Weird", ["U", "R"]));
+  assert.equal(inferCommander(twoFit), false);
+  assert.deepEqual(commanders(twoFit), []);
+
+  // An explicit commander always wins.
+  const marked: DeckCard[] = [{ card: antMan, qty: 1, board: "main" }, { card: cap, qty: 1, board: "commander" }];
+  assert.equal(inferCommander(marked), false);
+  assert.deepEqual(commanders(marked), ["Captain America, Team Leader"]);
 });
