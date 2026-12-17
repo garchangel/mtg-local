@@ -28,6 +28,7 @@ export function pickFate(wf: Any): PickFate | null {
       return { chosen: kept ?? "Chosen", rest: zoneOf(d.rest_destination) ?? "Graveyard" };
     }
     case "ManifestDreadChoice": return { chosen: "Manifest", rest: "Graveyard" };
+    case "SeparatePilesPartition": return { chosen: "Pile 1", rest: "Pile 2" };
     case "DiscardChoice":
     case "DiscardToHandSize":
     case "ConniveDiscard": return { chosen: "Discard", rest: "Keep" };
@@ -51,6 +52,7 @@ export function pickPrompt(wf: Any, source: (id: number | undefined) => string):
       const rest = zoneOf(d.rest_destination) ?? "Graveyard";
       return `${source(d.source_id ?? undefined)}: pick ${cards(d.keep_count ?? 1, !!d.up_to)}${kept ? ` to put ${into(kept)}` : ""}. The rest go ${into(rest)}.`;
     }
+    case "SeparatePilesPartition": return `${source(d.source_id ?? undefined)}: split the cards into two piles. Pick the cards for pile 1; the rest are pile 2. Then a pile is chosen.`;
     case "ManifestDreadChoice": return "Manifest dread: pick a card to put onto the battlefield face down as a 2/2. The other goes to your graveyard.";
     case "ConniveDiscard": return `${source(d.source_id)}: connive, discard ${cards(d.count ?? 1)} (each nonland card discarded adds a +1/+1 counter)`;
     default: return null;

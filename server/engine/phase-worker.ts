@@ -8,7 +8,7 @@ import { parentPort, workerData } from "node:worker_threads";
 import { blockProblem } from "./blocks.ts";
 import { mapGet, playerEffects, RING_LEVELS } from "./effects.ts";
 import { effectText, thirdPerson, triggerOrderLabel, triggerText } from "./triggers.ts";
-import { numberRepeats } from "./repeats.ts";
+import { numberRepeats, withAllPartitions } from "./repeats.ts";
 import { alternativeCastLabel } from "./cast-labels.ts";
 import { allowsWipe, isStyle, onlyUntapsItself, styleAttacks, styleBlocks, styleTarget, type Table } from "./styles.ts";
 import { storyLines } from "./story.ts";
@@ -660,6 +660,12 @@ function describe(st: Any, a: Any): { label: string; cardId?: number; cardIds?: 
       const ids: number[] = (side === "A" ? cur.pile_a : cur.pile_b) ?? [];
       return { label: `Pile ${side === "A" ? 1 : 2}: ${ids.length ? ids.map((id) => objName(st, id)).join(", ") : "no cards"}` };
     }
+    case "SubmitPilePartition": {
+      const a: number[] = d.pile_a ?? [];
+      const b: number[] = (st.waiting_for?.data?.eligible ?? []).filter((id: number) => !a.includes(id));
+      const pile = (ids: number[]) => (ids.length ? ids.map((id) => objName(st, id)).join(", ") : "no cards");
+      return { label: `Pile 1: ${pile(a)}. Pile 2: ${pile(b)}`, cardIds: a };
+    }
     case "ChoosePileOpponent": return { label: `${seatName(d.opponent)} separates the cards into piles` };
     case "ChooseRingBearer": return { label: `Make ${objName(st, d.target)} your Ring-bearer`, cardId: d.target };
     case "MulliganDecision": {
@@ -715,6 +721,8 @@ function legal(seat: number): { options: ActionOption[]; autoPass: boolean } {
     const labels = new Set<string>();
     actions = actions.filter((a) => !/^(ActivateManaSource|TapLandForMana)$/.test(a.type) || (!labels.has(describe(st, a).label) && !!labels.add(describe(st, a).label)));
   }
+  // CR 700.3: the engine lists four sample splits; offer every split so the picker can build any pile.
+  if (st.waiting_for?.type === "SeparatePilesPartition") actions = withAllPartitions(st.waiting_for.data?.eligible ?? [], actions);
   // Paying again can't make an overpaid cast affordable; leave only Cancel casting.
   if (overpaid(st.waiting_for, actions)) actions = actions.filter((a) => a.type !== "DecideOptionalCost");
   // Orders of identical triggers (Squad copies, say) read the same and play the same; keep one.

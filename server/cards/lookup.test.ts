@@ -17,3 +17,15 @@ test("a card named without a set gets its newest high-res paper printing, not a 
   db.prepare("UPDATE cards SET set_code = 'new', collector_no = '1' WHERE scryfall_id = 'preview'").run();
   assert.equal(look.byName("Sol Ring", "new", "1")?.scryfallId, "preview");
 });
+
+test("MSCHF's hand-drawn printing is never the default while another exists", () => {
+  const db = openDb(":memory:");
+  const add = db.prepare("INSERT INTO cards (scryfall_id, oracle_id, name, type_line, released_at, is_paper, raw) VALUES (?, ?, ?, 'Sorcery', ?, 1, ?)");
+  const art = (artist: string) => JSON.stringify({ image_status: "highres_scan", artist });
+  add.run("regular", "o1", "Feed the Swarm", "2024-01-01", art("Someone"));
+  add.run("mschf", "o1", "Feed the Swarm", "2026-09-02", art("MSCHF"));
+  add.run("only", "o2", "Lone Card", "2026-09-02", art("MSCHF"));
+  const look = createLookup(db);
+  assert.equal(look.byName("Feed the Swarm")?.scryfallId, "regular");
+  assert.equal(look.byName("Lone Card")?.scryfallId, "only");
+});

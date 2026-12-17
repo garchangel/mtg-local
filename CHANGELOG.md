@@ -5,6 +5,12 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+- Splitting cards into piles (Fact or Fiction and other pile effects) opens the card picker: pick the
+  cards for pile 1, the rest are pile 2, each card tagged with its pile. Any split can be made, not only
+  the engine's four sample splits.
+- MSCHF's hand-drawn Secret Lair printings are never shown when another printing exists, even if a
+  pasted list named one. Saved decks are unchanged on disk.
+- The emblem art in the hover tip keeps its card shape.
 - Choosing how to cast a card (Morph, Evoke, Dash, Blitz, Bestow and the other alternative costs) says what
   each option does: "Cast normally for {2}{B}" or "Cast face down as a 2/2 ... for {3}", under the title
   "Grim Haruspex: choose how to cast it".

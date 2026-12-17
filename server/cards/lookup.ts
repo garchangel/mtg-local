@@ -13,12 +13,15 @@ interface Row {
 
 const COLS =
   "scryfall_id, oracle_id, name, type_line, oracle_text, color_identity, legal_commander";
+/** MSCHF's hand-drawn Secret Lair printings: never shown when another printing exists. */
+export const HAND_DRAWN = "json_extract(raw, '$.artist') = 'MSCHF'";
+
 /**
- * Which printing stands for a card named without a set: paper first, then a high-res scan (the newest
+ * Which printing stands for a card named without a set: paper first, not hand-drawn, then a high-res scan (the newest
  * printing is often a low-res preview), then the most recent.
  */
 export const PRINTING_ORDER =
-  "ORDER BY is_paper DESC, CASE json_extract(raw, '$.image_status') WHEN 'highres_scan' THEN 0 WHEN 'lowres' THEN 1 ELSE 2 END, released_at DESC LIMIT 1";
+  `ORDER BY is_paper DESC, ${HAND_DRAWN}, CASE json_extract(raw, '$.image_status') WHEN 'highres_scan' THEN 0 WHEN 'lowres' THEN 1 ELSE 2 END, released_at DESC LIMIT 1`;
 
 function toInfo(r: Row | undefined): CardInfo | undefined {
   if (!r) return undefined;

@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { CardLookup } from "../cards/types.ts";
-import { PRINTING_ORDER } from "../cards/lookup.ts";
+import { HAND_DRAWN, PRINTING_ORDER } from "../cards/lookup.ts";
 import type { DeckCard } from "./validate.ts";
 
 export interface DeckRow {
@@ -68,7 +68,7 @@ export function listDecks(db: DatabaseSync, id?: number): DeckSummary[] {
   const art = new Map<number, { images: string[]; colors: Set<string> }>();
   const cmdRows = db.prepare(
     `SELECT dc.deck_id AS deckId,
-       COALESCE((SELECT scryfall_id FROM cards WHERE scryfall_id = dc.printing), (SELECT scryfall_id FROM cards WHERE oracle_id = dc.oracle_id
+       COALESCE((SELECT scryfall_id FROM cards WHERE scryfall_id = dc.printing AND NOT ${HAND_DRAWN}), (SELECT scryfall_id FROM cards WHERE oracle_id = dc.oracle_id
          ${PRINTING_ORDER})) AS img,
        (SELECT color_identity FROM cards WHERE oracle_id = dc.oracle_id LIMIT 1) AS ci
      FROM deck_cards dc WHERE dc.board = 'commander' ${id === undefined ? "" : "AND dc.deck_id = ?"}`,
@@ -95,9 +95,9 @@ export function getDeck(db: DatabaseSync, id: number): Deck | undefined {
   if (!summary) return undefined;
   const cards = (db.prepare(
     // A stored printing missing from the card data (oracle_cards keeps one per card) reads as null,
-    // so callers fall back to the card's default printing.
+    // so callers fall back to the card's default printing. So does a hand-drawn one, even if the list named it.
     `SELECT oracle_id, name, board, quantity,
-       (SELECT scryfall_id FROM cards WHERE scryfall_id = deck_cards.printing) AS printing
+       (SELECT scryfall_id FROM cards WHERE scryfall_id = deck_cards.printing AND NOT ${HAND_DRAWN}) AS printing
      FROM deck_cards WHERE deck_id = ? ORDER BY board, name`,
   ).all(id) as { oracle_id: string; name: string; printing: string | null; board: DeckRow["board"]; quantity: number }[])
     .map((r) => ({ oracleId: r.oracle_id, name: r.name, printing: r.printing, board: r.board, qty: r.quantity }));

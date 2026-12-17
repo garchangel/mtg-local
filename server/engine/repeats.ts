@@ -14,3 +14,15 @@ export function numberRepeats<T extends { label: string; cardId?: number }>(opti
     return { ...o, label: `${o.label} (${k} of ${n})` };
   });
 }
+
+/** CR 700.3: every way to split `eligible` into pile A and pile B, as SubmitPilePartition actions (other actions kept).
+ *  shortcut: past 10 cards (1024 splits) keep the engine's sample splits; upgrade if a pile effect that big shows up. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function withAllPartitions(eligible: number[], actions: any[]): any[] {
+  if (eligible.length > 10) return actions;
+  const rest = actions.filter((a) => a.type !== "SubmitPilePartition");
+  const splits = Array.from({ length: 2 ** eligible.length }, (_, mask) => ({
+    type: "SubmitPilePartition", data: { pile_a: eligible.filter((_, i) => mask & (1 << i)) },
+  }));
+  return [...splits, ...rest];
+}

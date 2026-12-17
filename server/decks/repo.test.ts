@@ -14,3 +14,14 @@ test("a stored printing missing from the card data falls back to the card's defa
   assert.equal(deck.cards[0]!.printing, null);
   assert.deepEqual(deck.commanderImages, ["known"]);
 });
+
+test("a stored hand-drawn printing reads back as the card's default", () => {
+  const db = openDb(":memory:");
+  const add = db.prepare("INSERT INTO cards (scryfall_id, oracle_id, name, released_at, is_paper, raw) VALUES (?, 'o1', 'Feed the Swarm', ?, 1, ?)");
+  add.run("regular", "2024-01-01", JSON.stringify({ artist: "Someone" }));
+  add.run("mschf", "2026-09-02", JSON.stringify({ artist: "MSCHF" }));
+  const id = saveDeck(db, "d", [{ oracleId: "o1", name: "Feed the Swarm", printing: "mschf", board: "commander", qty: 1 }]);
+  const deck = getDeck(db, id)!;
+  assert.equal(deck.cards[0]!.printing, null);
+  assert.deepEqual(deck.commanderImages, ["regular"]);
+});
