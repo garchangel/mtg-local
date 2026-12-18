@@ -44,8 +44,10 @@ fi
 
 echo
 echo "[1/4] npm packages"
-# Reinstalled when package-lock.json changed since the last install (a git pull added or updated a package).
-if cmp -s package-lock.json node_modules/.installed-lock; then
+# Reinstalled when the locked packages changed since the last install (a git pull added or updated one).
+# Only the packages count: a version bump of the app itself rewrites package-lock.json too.
+locked() { node -e 'const p = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).packages; delete p[""]; console.log(JSON.stringify(p))' "$1" 2>/dev/null; }
+if [ -f node_modules/.installed-lock ] && [ "$(locked package-lock.json)" = "$(locked node_modules/.installed-lock)" ]; then
   echo "  up to date"
 else
   npm ci && cp package-lock.json node_modules/.installed-lock

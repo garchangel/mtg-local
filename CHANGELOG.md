@@ -5,11 +5,22 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+## 0.10.0 (2026-12-18)
+
+Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
+
 - `./commander` starts the game without npm: it offers new changes from GitHub (`git pull --ff-only`), catches
   up packages, card data and the engine only when they changed, starts the live server and opens the browser.
   On macOS, double-click `Commander.command`. The installer offers a Desktop shortcut (macOS) or an
   applications menu entry (Linux).
-- `npm run setup` reinstalls packages when `package-lock.json` changed since the last install; before, it only
+- AI turns with a local model are faster on big boards: the board sent to the model groups identical
+  creatures ("Vampire 5/5 x45 (12 tapped)"), the engine searches once per AI move instead of twice, and the
+  model is not asked when a seat's only play is one spell or pass. With `OTEL_LOGS_EXPORTER=console` each AI
+  step logs its engine time, model time and prompt size.
+- Rebuilding the engine no longer changes a running live server's next game (live copies the engine build).
+  A card image that failed to load is retried instead of staying blank; joining another game leaves the
+  previous one; the card importer runs from any folder.
+- `npm run setup` reinstalls packages when the locked packages changed since the last install; before, it only
   installed them when `node_modules` was missing, so a pull that added a package broke the next start.
 - Splitting cards into piles (Fact or Fiction and other pile effects) opens the card picker: pick the
   cards for pile 1, the rest are pile 2, each card tagged with its pile. Any split can be made, not only

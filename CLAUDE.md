@@ -46,6 +46,8 @@ Env: AI_DEFAULT_BRAIN, LLM_BACKEND=off, TABLE_TALK=off, OLLAMA_HOST, OLLAMA_MODE
 AI_STEP_MS (250), GAME_IDLE_MS (600000), OTEL_LOGS_EXPORTER (server logs, silent by default: console | otlp, via server/log.ts), ALLOWED_ORIGINS (also sets the accepted Host names), LAN=1 + HOST_KEY (LAN play, server/lan.ts), PORT, DB_PATH. Findings: docs/llm-local.md.
 
 ## Current step
+0.10.0 released: ./commander launcher (updates by git pull, no npm needed to play), faster local-model AI turns,
+AI loop guard and model log fixes.
 0.9.0 released: AI play styles change play (Grudge, Defender, Battlecruiser plus the original four), Fair fight table option.
 0.8.0 released: Auras and Equipment tucked behind their host, card choices say where each card goes,
 mana payment names source and color, stack and visible library top show their card, Dec 2026 bracket names,
