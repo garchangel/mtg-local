@@ -5,6 +5,7 @@ import { Worker } from "node:worker_threads";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { ENGINE_DIR } from "../config.ts";
+import { log } from "../log.ts";
 import type { DecisionKind, GameAdvisor } from "../ai/index.ts";
 import type { TableContext } from "../ai/table-context.ts";
 import type { ActionOption, EngineAdapter, GameView, NewGameConfig, DieRoll } from "./adapter.ts";
@@ -115,8 +116,9 @@ function decisionKind(kind: string): DecisionKind | null {
 export function worthAsking(kind: string, options: ActionOption[], ctx?: DecisionContext): boolean {
   if (options.length < 2 || !decisionKind(kind)) return false;
   if (kind === "Priority") {
-    // Only when there is a real spell or ability choice, not just land drops.
-    if (!options.some((o) => o.kind === "CastSpell" || o.kind === "ActivateAbility")) return false;
+    // Only when there is a choice between plays: with one spell or ability (or only land drops), cast-or-pass
+    // goes to the engine. Each model call costs seconds, and these windows come up several times a turn per seat.
+    if (options.filter((o) => o.kind === "CastSpell" || o.kind === "ActivateAbility").length < 2) return false;
     // An opponent's turn with nothing on the stack: an instant here is rarely right except in the
     // end step (CR 513), the classic window. Responses (stack not empty) are still asked.
     if (ctx && !ctx.ownTurn && ctx.stack === 0 && ctx.phase !== "End") return false;
@@ -173,6 +175,7 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
   const { worker, rpc } = startWorker();
   await rpc.ready;
   let personas: (string | undefined)[] = [];
+  let gameId = "";
   // Per seat: the last question asked and the label the model picked, to answer repeats without a call.
   const answered = new Map<number, { key: string; label: string }>();
   let skills: (string | undefined)[] = [];
@@ -188,6 +191,7 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
 
   return {
     async newGame(cfg: NewGameConfig) {
+      gameId = cfg.gameId;
       personas = cfg.seats.map((s) => s.persona);
       skills = cfg.seats.map((s) => s.difficulty);
       // Printings keyed by oracle id so engine objects map to images.
@@ -339,8 +343,12 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
 
   async function stepAiOnce(seat: number): Promise<"acted" | "passed" | null> {
     const skill = skills[seat] ?? DIFFICULTY;
+    const started = performance.now();
     const pre = await rpc.call<Preview>("aiPreview", seat, skill);
+    const previewMs = performance.now() - started;
     if (!pre.ok) return null;
+    let modelMs: number | undefined;
+    let contextChars = 0;
     let choice: string | null = null;
     const kind = decisionKind(pre.kind);
     const brain = opts.brainFor(seat);
@@ -354,15 +362,19 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
       if (repeat.id !== pre.heuristicId) choice = repeat.id;
     } else if (kind && brain && brain.askOn.includes(kind) && worthAsking(pre.kind, pre.options, pre.context)) {
       const options = pickOptions(pre.options, pre.heuristicId);
+      const context = opts.context?.(seat, persona);
+      contextChars = pre.situation.length + (context ? context.game.length + context.turn.length + context.strategy.length : 0);
+      const asked = performance.now();
       const d = await brain.advisor.decide({
         seat,
         persona,
         kind,
         situation: pre.situation,
-        ...(opts.context ? { context: opts.context(seat, persona) } : {}),
+        ...(context ? { context } : {}),
         options: options.map((o) => ({ id: o.id, label: o.label })),
         ...(pre.heuristicId ? { heuristicChoice: pre.heuristicId } : {}),
       });
+      modelMs = performance.now() - asked;
       if (d.source === "llm") {
         const label = options.find((o) => o.id === d.choice)?.label ?? d.choice;
         answered.set(seat, { key, label });
@@ -376,7 +388,14 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
       }
       if (d.source === "heuristic") opts.onAdvice?.(seat, "heuristic", false);
     }
+    const acting = performance.now();
     const r = await rpc.call<Logs & { acted?: boolean; passed?: boolean; play?: "block" | "response" | null }>("aiAct", seat, skill, choice);
+    const actMs = performance.now() - acting;
+    // Where an AI step's time goes; silent unless OTEL_LOGS_EXPORTER is set (server/log.ts).
+    log("DEBUG", "ai step", {
+      "game.id": gameId, "game.seat": seat, "ai.decision": pre.kind, "ai.options": pre.options.length, "ai.asked_model": modelMs !== undefined,
+      "ai.preview_ms": Math.round(previewMs), "ai.model_ms": modelMs === undefined ? undefined : Math.round(modelMs), "ai.act_ms": Math.round(actMs), "ai.context_chars": contextChars,
+    });
     emit(r);
     if (r.play) opts.onAiPlay?.(seat, r.play);
     if (r.acted === false) return null;

@@ -34,9 +34,15 @@ Every model call costs time (local) or tokens (Haiku). Levers, cheapest first:
 
 1. `askOn` per brain in `config/ai/brains.json`: drop decision kinds where the engine is already good
    (for example blocks), so the engine decides those alone.
-2. `worthAsking` in `server/engine/phase.ts` already skips forced and land-only decisions.
+2. `worthAsking` in `server/engine/phase.ts` already skips forced and land-only decisions, and priority
+   windows with a single spell or ability (cast or pass is left to the engine).
 3. Raise the engine skill (`Hard`, `VeryHard`) for engine-only seats instead of adding a model.
 4. `maxCallsPerGame` caps a hosted brain's spend per game.
+
+Call time grows with the prompt: in one 4-player game, calls went from about 3 s to 9 s as boards filled up,
+mostly from a creature list with 45 identical tokens. The board summary now groups identical creatures
+(`server/engine/board-text.ts`). To see where an AI step's time goes, run with `OTEL_LOGS_EXPORTER=console`:
+each `ai step` record has `ai.preview_ms` (engine), `ai.model_ms`, `ai.act_ms` and `ai.context_chars`.
 
 Open question: whether an independent model ever beats the engine at the same skill. Measure with the
 end-of-game summary line over several games before adding rules-based shortcuts.

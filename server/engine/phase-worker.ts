@@ -12,6 +12,7 @@ import { numberRepeats, withAllPartitions } from "./repeats.ts";
 import { alternativeCastLabel } from "./cast-labels.ts";
 import { allowsWipe, isStyle, onlyUntapsItself, styleAttacks, styleBlocks, styleTarget, type Table } from "./styles.ts";
 import { storyLines } from "./story.ts";
+import { creatureList } from "./board-text.ts";
 import { pickFate, pickPrompt } from "./pick-fate.ts";
 import { manaLabel, manaPrompt, withManaActions } from "./mana-labels.ts";
 import { collapse, logLines, ownedPhrase, whose, type Line } from "./log-lines.ts";
@@ -866,10 +867,20 @@ function fallbackId(seat: number): string | null {
   return actionId(legalCache.revision, pass >= 0 ? pass : 0);
 }
 
+/**
+ * The engine AI's move from the last aiPreview, so aiAct submits it instead of searching again (each search
+ * runs up to the engine's time budget). Any other call that can change the game drops it (see the dispatcher).
+ */
+let previewed: { seat: number; difficulty: string; p: Any } | null = null;
+
+/** Calls that keep `previewed`: the read-only ones, and aiAct, which takes or drops it itself. Any other call drops it. */
+const KEEPS_PREVIEW = new Set(["view", "legal", "aiPreview", "bracket", "aiAct"]);
+
 /** Heuristic AI's choice plus the labelled legal options, for the LLM advisor. */
 function aiPreview(seat: number, difficulty: string): Any {
   const opts = legal(seat);
   const p = w.get_ai_action_proposal(difficulty, seat);
+  previewed = p ? { seat, difficulty, p } : null;
   if (!p) {
     const id = fallbackId(seat);
     if (!id) return { ok: false };
@@ -898,13 +909,16 @@ function aiPreview(seat: number, difficulty: string): Any {
 /** Act for an AI seat. With an option id, submit that legal action; otherwise use the engine AI. */
 function aiAct(seat: number, difficulty: string, optionId: string | null): Any {
   if (optionId) {
+    previewed = null;
     const m = /a(\d+)$/.exec(optionId);
     const chosen = m ? legal(seat) && legalCache?.actions[Number(m[1])] : undefined;
     checkpoint = null;
     return { ...submit(seat, optionId, false), acted: true, passed: chosen?.type === "PassPriority", play: aiPlay(seat, chosen) };
   }
   checkpoint = null;
-  const p = w.get_ai_action_proposal(difficulty, seat);
+  const reused = previewed?.seat === seat && previewed.difficulty === difficulty ? previewed.p : null;
+  previewed = null;
+  const p = reused ?? w.get_ai_action_proposal(difficulty, seat);
   if (!p) {
     const id = fallbackId(seat);
     return id ? aiAct(seat, difficulty, id) : { logs: [], acted: false };
@@ -919,6 +933,8 @@ function aiAct(seat: number, difficulty: string, optionId: string | null): Any {
     }
   }
   const r = w.submit_ai_action_proposal(p.token, seat, p.action);
+  // The engine voids a proposal on any change to the game; if one slipped past `previewed`, search again.
+  if (reused && r?.status === "stale") return aiAct(seat, difficulty, null);
   const err = rejected(r);
   if (err) throw new Error(`AI action rejected: ${err}`);
   legalCache = null;
@@ -1004,8 +1020,8 @@ function situation(st: Any, seat: number): string {
       continue;
     }
     const perms = (st.battlefield ?? []).map((id: number) => st.objects[id]).filter((o: Any) => o?.controller === p.id);
-    const creatures = perms.filter((o: Any) => o.card_types?.core_types?.includes("Creature"))
-      .map((o: Any) => `${o.name} ${o.power}/${o.toughness}${o.tapped ? " (tapped)" : ""}`);
+    const creatures = creatureList(perms.filter((o: Any) => o.card_types?.core_types?.includes("Creature"))
+      .map((o: Any) => ({ name: o.name, power: o.power, toughness: o.toughness, tapped: !!o.tapped })));
     const others = perms.filter((o: Any) => !o.card_types?.core_types?.includes("Creature") && !o.card_types?.core_types?.includes("Land"))
       .map((o: Any) => o.name);
     const lands = perms.filter((o: Any) => o.card_types?.core_types?.includes("Land"));
@@ -1015,7 +1031,7 @@ function situation(st: Any, seat: number): string {
       `${seatName(p.id)}${p.id === seat ? " (you)" : ""}: life ${p.life}${p.poison_counters ? `, poison ${p.poison_counters}` : ""}, ` +
       `hand ${p.hand?.length ?? 0}, lands ${lands.length} (${untapped} untapped)` +
       `${cmd.length ? `, commander in command zone: ${cmd.join(", ")}` : ""}` +
-      `${creatures.length ? `; creatures: ${creatures.join(", ")}` : ""}` +
+      `${creatures ? `; creatures: ${creatures}` : ""}` +
       `${others.length ? `; other: ${others.slice(0, 10).join(", ")}` : ""}`,
     );
   }
@@ -1122,6 +1138,7 @@ parentPort!.on("message", (msg: { id: number; method: string; args: Any[] }) => 
   try {
     const fn = methods[msg.method];
     if (!fn) throw new Error(`unknown method ${msg.method}`);
+    if (!KEEPS_PREVIEW.has(msg.method)) previewed = null;
     parentPort!.postMessage({ id: msg.id, result: fn(...msg.args) });
   } catch (e) {
     parentPort!.postMessage({ id: msg.id, error: e instanceof Error ? e.message : String(e) });

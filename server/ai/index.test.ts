@@ -63,14 +63,15 @@ test("pickOptions keeps the heuristic pick when trimming", () => {
   assert.ok(picked.some((o) => o.id === "a17"));
 });
 
-test("worthAsking skips priority decisions with only land drops", () => {
+test("worthAsking skips priority decisions without a choice between plays", () => {
   assert.equal(worthAsking("Priority", [opt(0, "PassPriority"), opt(1, "PlayLand")]), false);
-  assert.equal(worthAsking("Priority", [opt(0, "PassPriority"), opt(1, "CastSpell")]), true);
+  assert.equal(worthAsking("Priority", [opt(0, "PassPriority"), opt(1, "CastSpell"), opt(2, "PlayLand")]), false, "one spell: cast or pass is the engine's");
+  assert.equal(worthAsking("Priority", [opt(0, "PassPriority"), opt(1, "CastSpell"), opt(2, "ActivateAbility")]), true);
   assert.equal(worthAsking("DeclareAttackers", [opt(0, "DeclareAttackers")]), false);
 });
 
 test("worthAsking skips instant-speed windows on an opponent's turn unless there is something to answer", () => {
-  const cast = [opt(0, "PassPriority"), opt(1, "CastSpell")];
+  const cast = [opt(0, "PassPriority"), opt(1, "CastSpell"), opt(2, "CastSpell")];
   const ctx = { ownTurn: false, stack: 0, phase: "Upkeep", turn: 5 };
   assert.equal(worthAsking("Priority", cast, ctx), false);
   assert.equal(worthAsking("Priority", cast, { ...ctx, phase: "End" }), true);
