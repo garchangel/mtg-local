@@ -16,6 +16,13 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
   "Grim Haruspex: choose how to cast it".
 - AI seats no longer spend Basalt Monolith's (or Grim Monolith's) own mana to untap it, which gained
   nothing and repeated up to four times a turn.
+- An AI seat that starts the same spell or ability twice from the same spot without it happening (a spell
+  it cannot pay for, then backs out of) passes instead of trying forever, which froze a game.
+- AI model seats: "agrees" log lines name the move actually played after the seat's style; a model target on
+  the other side from the engine's (removal aimed at its own permanent) is not taken; reasons are written in
+  the first person, so "you" never seems to mean the human; no double period after ability text; a table-talk
+  line the seat already said this game is dropped.
+- A trigger whose source has left the game still names that card instead of "a card".
 - The Fair fight checkbox sits on one line next to Start game.
 - Moxfield's plain-text export imports as is. When a list marks no commander, the first card becomes the
   commander if it can lead the deck and covers its colors (two partners at the top become a pair); failing

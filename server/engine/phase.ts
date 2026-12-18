@@ -127,6 +127,17 @@ export function worthAsking(kind: string, options: ActionOption[], ctx?: Decisio
 }
 
 /** Same seat, same step, same stack and the same options: the model already answered this one. */
+/** A target on the seat's own side: "Target yourself", "Target your X", "Target X in your graveyard". */
+const OWN_TARGET = /^Target (yourself\b|your |.+ in your )/;
+
+/**
+ * True when the model's target is on the other side from the engine's (own vs an opponent's). Small models aim
+ * removal at their own permanents; the engine knows whether an effect helps or harms. Pure; exported for tests.
+ */
+export function sideSwap(engineLabel: string, modelLabel: string): boolean {
+  return /^Target /.test(engineLabel) && /^Target /.test(modelLabel) && OWN_TARGET.test(engineLabel) !== OWN_TARGET.test(modelLabel);
+}
+
 export function decisionKey(ctx: DecisionContext, options: ActionOption[]): string {
   return `${ctx.turn}|${ctx.phase}|${ctx.stack}|${options.map((o) => o.label).sort().join("\n")}`;
 }
@@ -377,10 +388,16 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
       modelMs = performance.now() - asked;
       if (d.source === "llm") {
         const label = options.find((o) => o.id === d.choice)?.label ?? d.choice;
-        answered.set(seat, { key, label });
-        const overrode = d.choice !== pre.heuristicId;
+        const engineLabel = options.find((o) => o.id === pre.heuristicId)?.label;
+        const wrongSide = d.choice !== pre.heuristicId && engineLabel !== undefined && sideSwap(engineLabel, label);
+        answered.set(seat, { key, label: wrongSide ? engineLabel : label });
+        const overrode = d.choice !== pre.heuristicId && !wrongSide;
         opts.onAdvice?.(seat, "llm", overrode);
-        opts.onLog(seat, `${brain.label} ${overrode ? "overrides" : "agrees"}: ${label}. ${d.reason}`, "llm");
+        // Agreeing plays the engine's move after the seat's style (heuristicLabel), which can differ from the option.
+        const shown = (overrode ? label : pre.heuristicLabel).replace(/\.+$/, "");
+        opts.onLog(seat, wrongSide
+          ? `${brain.label} picked ${label.replace(/\.+$/, "")}, aimed at the other side from the engine's choice; keeping ${shown}.`
+          : `${brain.label} ${overrode ? "overrides" : "agrees"}: ${shown}. ${d.reason}`, "llm");
         if (d.say && !talkProblem(d.say, pre.situation)) opts.onLog(seat, `"${d.say}"`, "llm");
         if (overrode) choice = d.choice;
       } else if (d.error && d.error !== "call budget exhausted") {

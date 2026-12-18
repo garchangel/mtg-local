@@ -319,9 +319,9 @@ function maybeEnd(s: Session): void {
 }
 
 function addLog(s: Session, seat: number | null, text: string, source: LogEntry["source"]): void {
-  // Small models repeat themselves despite the prompt; drop a table-talk line this seat said recently.
+  // Small models repeat themselves despite the prompt; drop a table-talk line this seat already said (the log keeps 2000 lines).
   // Advisor brains offer a line with every decision; keep the first of each round.
-  if (source === "llm" && TALK.test(text) && seat !== null && (spokeThisRound(s.log, seat) || s.log.slice(-200).some((e) => e.seat === seat && e.source === "llm" && e.text.toLowerCase() === text.toLowerCase()))) return;
+  if (source === "llm" && TALK.test(text) && seat !== null && (spokeThisRound(s.log, seat) || s.log.some((e) => e.seat === seat && e.source === "llm" && e.text.toLowerCase() === text.toLowerCase()))) return;
   const entry: LogEntry = { seq: s.nextSeq++, seat, text, source };
   s.log.push(entry);
   if (source !== "engine") log("INFO", text, { "game.id": s.id, "game.seat": seat === null ? undefined : s.seats[seat]?.name, "log.source": source });

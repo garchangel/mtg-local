@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GameAdvisor, type AdvisorConfig, type DecisionRequest, type LlmAdvisor } from "./index.ts";
-import { decisionKey, pickOptions, worthAsking } from "../engine/phase.ts";
+import { decisionKey, pickOptions, sideSwap, worthAsking } from "../engine/phase.ts";
 import type { ActionOption } from "../engine/adapter.ts";
 
 const cfg: AdvisorConfig = { timeoutMs: 50, maxCallsPerGame: 2 };
@@ -61,6 +61,16 @@ test("pickOptions keeps the heuristic pick when trimming", () => {
   const picked = pickOptions(options, "a17");
   assert.equal(picked.length, 12);
   assert.ok(picked.some((o) => o.id === "a17"));
+});
+
+test("sideSwap spots a model target on the other side from the engine's", () => {
+  assert.equal(sideSwap("Target AI 3's T'Challa", "Target your Worf"), true);
+  assert.equal(sideSwap("Target your Ghalta", "Target AI 2's Aboleth Spawn"), true);
+  assert.equal(sideSwap("Target AI 3", "Target yourself"), true);
+  assert.equal(sideSwap("Target Gyome in AI 4's graveyard", "Target Okoye in your graveyard"), true);
+  assert.equal(sideSwap("Target your Ghalta", "Target your Rhonas"), false);
+  assert.equal(sideSwap("Target AI 3's Aeon Engine", "Target AI 4's Gorma"), false);
+  assert.equal(sideSwap("Cast Ghalta", "Target your Ghalta"), false);
 });
 
 test("worthAsking skips priority decisions without a choice between plays", () => {
