@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installer for a new machine: detects the OS, installs missing prerequisites (Node.js 22.13+, git, curl,
-# GitHub CLI), signs in to GitHub, clones the repo if needed, runs npm run setup, and optionally sets up
-# Ollama for the local AI brain. Asks before each install; safe to rerun.
+# GitHub CLI), signs in to GitHub, clones the repo if needed, runs npm run setup, optionally sets up
+# Ollama for the local AI brain, and offers a shortcut that starts the game. Asks before each install; safe to rerun.
 #
 #   bash install.sh             interactive
 #   bash install.sh --yes       answer yes to every install (gh sign-in is still interactive)
@@ -181,10 +181,21 @@ if [ "$OLLAMA" = 1 ]; then
   fi
 fi
 
+# --- Optional: a shortcut that starts the game ------------------------------------------------------
+say
+if [ "$OS" = Darwin ]; then
+  if ask "Put a shortcut on the Desktop that starts the game?"; then
+    run "ln -sf \"$ROOT/Commander.command\" \"$HOME/Desktop/MTG Commander.command\""
+  fi
+elif ask "Add the game to the applications menu?"; then
+  # bash -l reads the shell profile, so a Node from fnm, nvm or volta is found.
+  run "mkdir -p \"$HOME/.local/share/applications\" && printf '%s\\n' '[Desktop Entry]' 'Type=Application' 'Name=MTG Commander Sim' 'Exec=bash -l \"$ROOT/commander\"' 'Terminal=true' 'Categories=Game;' > \"$HOME/.local/share/applications/mtg-commander-sim.desktop\""
+fi
+
 # --- Done ----------------------------------------------------------------------------------------
 say
 [ "$DRY" = 1 ] && { say "Dry run done; nothing was changed."; exit 0; }
 bash scripts/setup.sh --check
-say "Installed. Start the app with: cd \"$ROOT\" && npm start   then open http://commander.localhost:5174"
+say "Installed. Start the game with: \"$ROOT/commander\" (it checks for updates each time)."
 [ "${FNM_NOTE:-0}" = 1 ] && say "Node came from fnm. Add this line to your shell profile so new terminals find it: eval \"\$(fnm env --use-on-cd)\""
 exit 0

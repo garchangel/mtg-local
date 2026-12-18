@@ -16,7 +16,7 @@ const inUse = await new Promise((resolve) => {
 });
 if (inUse) {
   // Replacing .live under a running server would change its next game's engine worker.
-  console.error(`Port ${port} is in use (a live server already running?). Stop it first, then run npm start again.`);
+  console.error(`Port ${port} is in use (a live server already running?). Stop it first, then start again (./commander or npm start).`);
   process.exit(1);
 }
 
@@ -36,7 +36,7 @@ for (const f of ["node_modules", "data"]) symlinkSync(join(root, f), join(live, 
 
 const npx = process.platform === "win32" ? "npx.cmd" : "npx";
 if (spawnSync(npx, ["vite", "build", "--logLevel", "warn"], { cwd: live, stdio: "inherit" }).status !== 0) process.exit(1);
-console.log(`Live copy in .live/. Edits to the working tree don't affect it until npm start runs again.`);
+console.log(`Live copy in .live/. Edits to the working tree don't affect it until the next start.`);
 const server = spawn(npx, ["tsx", "server/index.ts"], { cwd: live, stdio: "inherit", env: { ...process.env, PORT: String(port) } });
 const stop = () => server.kill();
 process.on("SIGINT", stop);

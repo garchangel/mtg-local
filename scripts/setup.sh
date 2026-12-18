@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# One-time setup for a fresh clone: checks prerequisites, installs packages,
-# downloads card data, and builds the rules engine. Safe to rerun; finished
-# steps are skipped.
+# Setup for a fresh clone, and catch-up after a git pull (./commander runs it on every start): checks
+# prerequisites, installs packages, downloads card data, and gets the rules engine. Finished steps are skipped.
 #
 #   npm run setup            full setup
 #   npm run setup -- --check only check prerequisites
@@ -45,7 +44,12 @@ fi
 
 echo
 echo "[1/4] npm packages"
-[ -d node_modules ] || npm ci
+# Reinstalled when package-lock.json changed since the last install (a git pull added or updated a package).
+if cmp -s package-lock.json node_modules/.installed-lock; then
+  echo "  up to date"
+else
+  npm ci && cp package-lock.json node_modules/.installed-lock
+fi
 
 echo
 # oracle_cards: one printing per card (26 MB download, ~230 MB database).
@@ -82,4 +86,5 @@ else
 fi
 
 echo
-echo "Setup done. Start the app with: npm start   then open http://commander.localhost:5174"
+# The launcher starts the game itself right after.
+[ "${COMMANDER_LAUNCH:-0}" = 1 ] || echo "Setup done. Start the game with ./commander (macOS: double-click Commander.command)."

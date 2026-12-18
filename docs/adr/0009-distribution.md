@@ -1,6 +1,6 @@
 # 0009: Invite-only distribution with a prebuilt engine
 
-Date: 2026-12-10, revised 2026-12-13. Status: Accepted.
+Date: 2026-12-10, revised 2026-12-13 and 2026-12-18. Status: Accepted.
 
 ## Context
 Invited friends should be able to play with one setup step. Building the engine takes hours and about
@@ -17,6 +17,10 @@ Invited friends should be able to play with one setup step. Building the engine 
 - Platforms: macOS and Linux. Windows through WSL only.
 - App releases are tags `vX.Y.Z` made by `scripts/release.sh`; each names the engine build in
   `CHANGELOG.md`. CI downloads the released engine and runs the engine tests.
+- Players start the game with `./commander` (macOS: double-click `Commander.command`), not npm. It offers
+  `git pull --ff-only`, reruns setup (which skips what is current) and opens the browser, so updates stay plain
+  git pulls and nothing is compiled or packaged. Decided 2026-12-18; an in-app update button could later
+  re-run it.
 - No Docker image. Decided 2026-12-13: the install script covers the need without the overhead.
 
 ## Consequences

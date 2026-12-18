@@ -66,7 +66,8 @@ You need access to the repository on GitHub first (it is invite-only).
 [release](https://github.com/garchangel/mtg-local/releases) and run `bash install.sh`. It detects your system
 (macOS, or Linux with apt, dnf, pacman or zypper; Windows through WSL), installs what is missing (Homebrew on
 macOS, git, curl, Node.js 22, the GitHub CLI), signs you in to GitHub, clones the repository, runs
-`npm run setup`, and offers to set up Ollama for the local AI brain. It asks before each install and says when it
+`npm run setup`, offers to set up Ollama for the local AI brain, and offers a shortcut that starts the game
+(a Desktop icon on macOS, an applications menu entry on Linux). It asks before each install and says when it
 needs your password. `--dry-run` prints the plan without changing anything, `--yes` skips the questions,
 `--dir PATH` picks where to clone, `--no-ollama` skips the model step. Inside a clone, `bash scripts/install.sh`
 does the same.
@@ -77,16 +78,27 @@ Or by hand, with the [requirements](#requirements) installed:
 gh auth login                  # once, if you haven't
 gh repo clone garchangel/mtg-local mtg-commander-sim
 cd mtg-commander-sim
-npm run setup                  # checks tools, installs packages, downloads card data and the engine
-npm start                      # then open http://commander.localhost:5174
+./commander                    # sets up on the first run, then starts the game and opens the browser
 ```
 
-`npm start` is the live server for playing. To work on the code without ending your game, see
-[Live and dev servers](#live-and-dev-servers).
+## Playing and updating
 
-The first `npm run setup` takes a few minutes, mostly the card data download and import. Rerunning it skips
-steps that are already done. `npm run setup -- --check` checks the prerequisites only. To update later:
-`git pull && npm run setup`.
+Start the game with `./commander` from the project folder; on macOS you can double-click `Commander.command`
+in Finder instead (it opens in Terminal). Each time, it:
+
+1. checks GitHub for new changes, lists them and asks `Update now? [Y/n]` (a plain `git pull --ff-only`;
+   local edits or another branch are left alone and the current version starts),
+2. catches up what the update needs and skips the rest: packages when `package-lock.json` changed, card data
+   when missing, the engine when `engine.version` changed (this is `npm run setup`),
+3. starts the live server and opens http://commander.localhost:5174 once it answers.
+
+Closing the Terminal window or `Ctrl+C` stops the game. Run it while the game is already running and it only
+opens the browser. `./commander --update` updates without asking, `--no-update` skips the check. A plain
+`git pull` works too: the next start catches up.
+
+The first run takes a few minutes, mostly the card data download and import. `npm run setup -- --check` checks
+the prerequisites only. `npm start` starts the same live server without the update check and the browser; to
+work on the code without ending your game, see [Live and dev servers](#live-and-dev-servers).
 
 Card data defaults to Scryfall's `oracle_cards` (one printing per card). For the exact printing art of precons
 and pasted set codes, use every printing instead: `CARD_DATA=default_cards REFRESH=1 npm run setup`
@@ -212,14 +224,14 @@ Two servers can run side by side, so changing the code never ends a game you are
 
 | | Live (play) | Dev (work on the code) |
 |---|---|---|
-| Start | `npm start` | `npm run dev:all` |
+| Start | `./commander` or `npm start` | `npm run dev:all` |
 | Open | http://commander.localhost:5174 | http://commander.localhost:5173 |
 | Code it runs | a frozen copy in `.live/`, built once at start | the working tree; the API restarts on every server edit, the client hot-reloads |
 | Ports | 5174 (app and API) | 5173 (Vite), 5176 (API) |
-| Picks up changes | when you stop it (`Ctrl+C`) and run `npm start` again | at once |
+| Picks up changes | when you stop it (`Ctrl+C`) and start it again | at once |
 
 - `npm start` copies `server/`, `src/`, `config/`, `db/` and the build files to `.live/`, builds the client
-  there and serves it. `node_modules/`, `engine/` and `data/` are linked, not copied. It refuses to start
+  there and serves it. The engine build is copied too; `node_modules/` and `data/` are linked. It refuses to start
   while port 5174 is in use, so stop the old live server first.
 - A dev restart ends any game running on the dev server (games live in memory). Play on live while you edit.
 - Both servers use the same `data/`: decks, card database, image cache and game history. A deck saved in one
@@ -227,10 +239,10 @@ Two servers can run side by side, so changing the code never ends a game you are
   `DB_PATH=/path/to/copy.sqlite npm run dev:all`.
 - AI config (`config/ai/`) is read when a game starts. On dev, edits apply to the next game; on live, only
   after `npm start` runs again, because live reads its own copy.
-- Rebuilding the engine (`npm run build:engine`) changes it for both, starting with the next game.
+- Rebuilding the engine (`npm run build:engine`) changes it for dev's next game, and for live after it starts again.
 
 Typical loop: start live once and play there; run `npm run dev:all` in a second terminal while you change
-code; when a change is ready, stop live and `npm start` again.
+code; when a change is ready, stop live and start it again.
 
 ## Play on your network
 
@@ -303,7 +315,8 @@ Decision record: [docs/adr/0013](docs/adr/0013-lan-multiplayer.md).
 
 | Command | What it does |
 |---|---|
-| `npm run setup` | first-time setup (see above) |
+| `./commander` | play: offers updates, catches up setup, starts the live server and opens the browser (macOS: `Commander.command`) |
+| `npm run setup` | first-time setup and catch-up after a pull (see above) |
 | `npm start` | live server: copies the app to `.live/`, builds it and serves it on http://commander.localhost:5174 |
 | `npm run dev:all` | development: API server on :5176 (restarts on edits) and Vite with hot reload on :5173 |
 | `npm run dev` / `npm run dev:server` | either one alone |

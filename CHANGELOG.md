@@ -5,6 +5,12 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+- `./commander` starts the game without npm: it offers new changes from GitHub (`git pull --ff-only`), catches
+  up packages, card data and the engine only when they changed, starts the live server and opens the browser.
+  On macOS, double-click `Commander.command`. The installer offers a Desktop shortcut (macOS) or an
+  applications menu entry (Linux).
+- `npm run setup` reinstalls packages when `package-lock.json` changed since the last install; before, it only
+  installed them when `node_modules` was missing, so a pull that added a package broke the next start.
 - Splitting cards into piles (Fact or Fiction and other pile effects) opens the card picker: pick the
   cards for pile 1, the rest are pile 2, each card tagged with its pile. Any split can be made, not only
   the engine's four sample splits.
