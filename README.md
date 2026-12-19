@@ -10,9 +10,77 @@ your network, with your own decks. Free, local, and unofficial.
 - The table is drawn with PixiJS in the spirit of MTG Arena's match screen. Drag cards to play them and hover to zoom.
 - Rules are enforced by the [phase.rs](https://github.com/phase-rs/phase) engine. This project does not
   implement its own rules.
-- Each AI seat gets its own brain (engine only; a local model through Ollama or an OpenAI-compatible server,
-  the default; Claude through Claude Code; or a hosted API: Anthropic, Amazon Bedrock, OpenAI, Gemini,
+- Each AI seat gets its own brain (engine only, the default; a local model through Ollama or an
+  OpenAI-compatible server; Claude through Claude Code; or a hosted API: Anthropic, Amazon Bedrock, OpenAI, Gemini,
   OpenRouter), play style and skill level. Brains and prompts are plain files in `config/ai/`.
+
+## Getting started
+
+The installer sets up everything the game needs, then puts an **MTG Commander** icon on your Desktop. It explains
+each step and asks before installing anything: type `y` and press Enter to say yes (pressing Enter alone means
+no). It also offers Ollama, an optional local AI model for chattier opponents: `n` is fine, the game plays
+without it. The first setup downloads card data and takes a few minutes. Running it again later is safe: it
+skips what is already there.
+
+### Windows 10 or 11
+
+1. Press Start, type **PowerShell** and open it.
+2. Paste this line and press Enter:
+
+   ```powershell
+   irm https://github.com/garchangel/mtg-local/releases/latest/download/install.ps1 | iex
+   ```
+
+3. Answer `y` to installing Node.js and Git (the two tools the game needs). Windows asks for permission for each:
+   click **Yes**.
+4. When it says **Installed**, answer `y` to "Start the game now?". The browser opens on the game.
+5. From then on, double-click **MTG Commander** on the Desktop to play. A black window opens next to the
+   browser: leave it open while you play, and close it to stop the game.
+
+The game goes in the `mtg-commander-sim` folder in your user folder (`C:\Users\<you>\mtg-commander-sim`).
+
+### macOS
+
+1. Press Cmd+Space, type **Terminal** and press Enter.
+2. Paste this line and press Enter:
+
+   ```sh
+   curl -fsSL https://github.com/garchangel/mtg-local/releases/latest/download/install.sh | bash
+   ```
+
+3. Answer `y` to each install. On a Mac without [Homebrew](https://brew.sh) it installs that first, which asks
+   for your Mac password (nothing shows while you type it; press Enter when done) and may install Apple's
+   command line tools, which can take several minutes.
+4. Answer `y` to "Put a shortcut on the Desktop that starts the game?".
+5. Double-click **MTG Commander** on the Desktop to play; the browser opens on the game. A Terminal window opens
+   next to it: leave it open while you play, and close it to stop the game.
+
+The game goes in the `mtg-commander-sim` folder in your home folder.
+
+### Linux
+
+The same line as macOS works in a terminal (apt, dnf, pacman or zypper). It offers an applications menu entry
+instead of a Desktop icon.
+
+### Installer options
+
+`install.sh`: `--dry-run` prints the plan without changing anything, `--yes` answers yes to every install,
+`--dir PATH` picks where to put the game, `--no-ollama` skips the optional local model step. Pass them after
+`bash -s --`, as in `curl -fsSL .../install.sh | bash -s -- --dry-run`. `install.ps1` has the same options as
+`-DryRun`, `-Yes`, `-Dir PATH` and `-NoOllama` when run from a downloaded copy
+(`powershell -ExecutionPolicy Bypass -File install.ps1 -DryRun`).
+
+### By hand (developers)
+
+With the [requirements](#requirements) installed:
+
+```sh
+git clone https://github.com/garchangel/mtg-local.git mtg-commander-sim
+cd mtg-commander-sim
+./commander                    # sets up on the first run, then starts the game and opens the browser
+```
+
+On Windows, run `Commander.cmd` instead of `./commander`.
 
 ## Requirements
 
@@ -59,43 +127,6 @@ Optional, for model-assisted opponents. AI seats play with the engine alone by d
   [Claude on Amazon Bedrock](https://platform.claude.com/docs/en/build-with-claude/claude-on-amazon-bedrock) and
   [Bedrock model access](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html).
 
-## Getting started
-
-**On Windows:**
-
-1. Press Start, type **PowerShell** and open it.
-2. Paste this line and press Enter:
-
-   ```powershell
-   irm https://github.com/garchangel/mtg-local/releases/latest/download/install.ps1 | iex
-   ```
-
-3. It says what it is about to do and asks before each install. Windows asks for permission to install Node.js
-   and Git (the two tools the game needs): say **Yes**. The first setup downloads card data and takes a few
-   minutes.
-4. When it finishes, double-click **MTG Commander** on the Desktop to play. It checks for updates each time.
-
-The game goes in `mtg-commander-sim` in your user folder. Running the line again is safe: it skips what is
-already there.
-
-**On macOS or Linux**, download `install.sh` from the latest
-[release](https://github.com/garchangel/mtg-local/releases) and run `bash install.sh`. It detects your system
-(macOS, or Linux with apt, dnf, pacman or zypper), installs what is missing (Homebrew on
-macOS, git, curl, Node.js 22), clones the repository, runs
-`npm run setup`, offers to set up Ollama for the local AI brain, and offers a shortcut that starts the game
-(a Desktop icon on macOS, an applications menu entry on Linux). It asks before each install and says when it
-needs your password. `--dry-run` prints the plan without changing anything, `--yes` skips the questions,
-`--dir PATH` picks where to clone, `--no-ollama` skips the model step. Inside a clone, `bash scripts/install.sh`
-does the same.
-
-Or by hand, with the [requirements](#requirements) installed:
-
-```sh
-git clone https://github.com/garchangel/mtg-local.git mtg-commander-sim
-cd mtg-commander-sim
-./commander                    # sets up on the first run, then starts the game and opens the browser
-```
-
 ## Playing and updating
 
 Start the game with `./commander` from the project folder; on macOS you can double-click `Commander.command`
@@ -108,7 +139,7 @@ Each time, it:
    when missing, the engine when `engine.version` changed (this is `npm run setup`),
 3. starts the live server and opens http://commander.localhost:5174 once it answers.
 
-Closing the Terminal window or `Ctrl+C` stops the game. Run it while the game is already running and it only
+Closing the game's window (Terminal on macOS, the black console window on Windows) or `Ctrl+C` stops the game. Run it while the game is already running and it only
 opens the browser. `./commander --update` updates without asking, `--no-update` skips the check. A plain
 `git pull` works too: the next start catches up.
 
@@ -146,15 +177,16 @@ In the app:
 The new-game screen sets three things per AI seat:
 
 - **Brain**: who makes the contested decisions (casting, attacking, blocking, targeting).
-  - *Engine only*: the phase.rs heuristic AI. Fastest, no model calls. A local model writes occasional
+  - *Engine only*, the default: the phase.rs heuristic AI. Fastest, no model calls, nothing to set up. A local model writes occasional
     table talk in the background if Ollama is running; the moves never wait for it.
-  - *Local (Ollama)*, the default: a model on your machine decides without seeing the engine's pick. The menu
+  - *Local (Ollama)*: a model on your machine decides without seeing the engine's pick. The menu
     shows which model it will use. Free and offline; speed depends on the model and your hardware.
   - *Local model server*: the same, through LM Studio, llama.cpp or another OpenAI-compatible server.
   - *Claude*, *Claude Code*, *Claude (Bedrock)*, *OpenAI*, *Gemini*, *OpenRouter*: a hosted model sees the engine's
     preferred move and may agree or override. *Claude* uses the Anthropic API and falls back to *Claude Code*
     when no API key or sign-in is set; the menu says when it will.
-- **Style**: the persona the model plays to (aggressive, political, controlling, combo).
+- **Style**: how the seat plays (aggressive, political, controlling, combo, grudge, defender, battlecruiser).
+  It changes the seat's attacks and targets with any brain, and is the persona a model plays to.
 - **Skill**: the engine AI level, from Very easy to cEDH.
 
 A model can only choose among the engine's legal options. A bad, late or missing answer falls back to the
@@ -381,8 +413,13 @@ a bug. Report security problems privately, as [SECURITY.md](SECURITY.md) describ
 
 ## Troubleshooting
 
-- **"Rules engine not installed"**: run `npm run setup`. If the download fails, check that
-  https://github.com/garchangel/mtg-local/releases opens; setup then builds the engine from source if it can.
+- **The browser didn't open, or the page won't load**: go to http://commander.localhost:5174 yourself while the
+  game's window is open. If that address doesn't load in your browser, use http://localhost:5174.
+- **Installer on Windows says winget is missing**: install **App Installer** from the Microsoft Store, then paste
+  the install line again.
+- **"Rules engine not installed"**: double-click **MTG Commander** again (or run `npm run setup`). If the download
+  fails, check that https://github.com/garchangel/mtg-local/releases opens; on macOS and Linux setup then builds
+  the engine from source if it can.
 - **Precons list is empty or fails**: it comes from MTGJSON and is cached for a day. Offline, the last
   cached copy is used.
 - **A brain is missing from the New game menu**: it isn't set up on this machine. For *Claude*, set
