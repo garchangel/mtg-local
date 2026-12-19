@@ -47,6 +47,8 @@ Env: AI_DEFAULT_BRAIN, LLM_BACKEND=off, TABLE_TALK=off, OLLAMA_HOST, OLLAMA_MODE
 AI_STEP_MS (250), GAME_IDLE_MS (600000), OTEL_LOGS_EXPORTER (server logs, silent by default: console | otlp, via server/log.ts), ALLOWED_ORIGINS (also sets the accepted Host names), LAN=1 + HOST_KEY (LAN play, server/lan.ts), PORT, DB_PATH. Findings: docs/llm-local.md.
 
 ## Current step
+1.1.0 released: native Windows (no WSL: install.ps1, Commander.cmd, Node launcher and setup, docs/adr/0018), Engine default brain,
+AI "may" answers in the play log, every precon listed, hand-drawn Cavolo printings skipped.
 1.0.0 released: public repo (no GitHub account needed to install), SECURITY.md, code of conduct, issue and PR templates, Vite 8.
 0.10.0 released: ./commander launcher (updates by git pull, no npm needed to play), faster local-model AI turns,
 AI loop guard and model log fixes.

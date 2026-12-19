@@ -5,6 +5,10 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+## 1.1.0 (2026-12-19)
+
+Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
+
 - Windows without WSL: paste one line into PowerShell (README, Getting started) to install Node.js and Git,
   download the game and get an "MTG Commander" Desktop icon that updates and starts it. The launcher, setup and
   engine download are now Node scripts (`scripts/launch.mjs`, `setup.mjs`, `fetch-engine.mjs`) shared by every
