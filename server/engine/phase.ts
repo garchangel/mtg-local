@@ -126,7 +126,6 @@ export function worthAsking(kind: string, options: ActionOption[], ctx?: Decisio
   return true;
 }
 
-/** Same seat, same step, same stack and the same options: the model already answered this one. */
 /** A target on the seat's own side: "Target yourself", "Target your X", "Target X in your graveyard". */
 const OWN_TARGET = /^Target (yourself\b|your |.+ in your )/;
 
@@ -138,6 +137,7 @@ export function sideSwap(engineLabel: string, modelLabel: string): boolean {
   return /^Target /.test(engineLabel) && /^Target /.test(modelLabel) && OWN_TARGET.test(engineLabel) !== OWN_TARGET.test(modelLabel);
 }
 
+/** Same seat, same step, same stack and the same options: the model already answered this one. */
 export function decisionKey(ctx: DecisionContext, options: ActionOption[]): string {
   return `${ctx.turn}|${ctx.phase}|${ctx.stack}|${options.map((o) => o.label).sort().join("\n")}`;
 }

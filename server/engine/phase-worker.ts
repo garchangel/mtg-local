@@ -13,6 +13,7 @@ import { alternativeCastLabel } from "./cast-labels.ts";
 import { allowsWipe, isStyle, onlyUntapsItself, styleAttacks, styleBlocks, styleTarget, type Table } from "./styles.ts";
 import { storyLines } from "./story.ts";
 import { creatureList } from "./board-text.ts";
+import { canonical, noteTry, retrying, type Tries } from "./retry-guard.ts";
 import { pickFate, pickPrompt } from "./pick-fate.ts";
 import { manaLabel, manaPrompt, withManaActions } from "./mana-labels.ts";
 import { collapse, logLines, ownedPhrase, whose, type Line } from "./log-lines.ts";
@@ -869,13 +870,6 @@ function submit(seat: number, id: string, capture = true): { logs: { seat: numbe
   return { ...outcome(r, action) };
 }
 
-/** Key order differs between the engine's legal list and its AI proposal, so compare canonically. */
-function canonical(v: Any): string {
-  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
-  if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(",")}}`;
-  return JSON.stringify(v);
-}
-
 function sameAction(a: Any, b: Any): boolean {
   return canonical(a) === canonical(b);
 }
@@ -900,35 +894,8 @@ let previewed: { seat: number; difficulty: string; p: Any } | null = null;
 /** Calls that keep `previewed`: the read-only ones, and aiAct, which takes or drops it itself. Any other call drops it. */
 const KEEPS_PREVIEW = new Set(["view", "legal", "aiPreview", "bracket", "aiAct"]);
 
-/**
- * Per seat: the spot (a summary of the game) where it last started a spell or ability, which one, and how often.
- * The engine AI can start a spell it cannot pay for, back out, and propose it again forever; after two tries
- * from the same spot the seat passes instead (styled).
- */
-const tries = new Map<number, { spot: string; action: string; n: number }>();
-const STARTS = new Set(["CastSpell", "ActivateAbility"]);
-
-function spot(st: Any): string {
-  return JSON.stringify([
-    st.turn_number, st.phase, (st.stack ?? []).map((e: Any) => e.id),
-    (st.players ?? []).map((p: Any) => [p.life, p.hand?.length, p.library?.length, p.graveyard?.length]),
-    (Object.values(st.objects ?? {}) as Any[]).filter((o) => o?.zone === "Battlefield").map((o) => [o.id, !!o.tapped, o.counters ?? null]),
-  ]);
-}
-
-/** True when `seat` already started `action` twice from this same spot without getting anywhere. */
-function retrying(seat: number, st: Any, action: Any): boolean {
-  const t = tries.get(seat);
-  return STARTS.has(action?.type) && !!t && t.n >= 2 && t.action === canonical(action) && t.spot === spot(st);
-}
-
-function noteTry(seat: number, action: Any): void {
-  if (!STARTS.has(action?.type)) return;
-  const here = spot(state(seat).st);
-  const key = canonical(action);
-  const t = tries.get(seat);
-  tries.set(seat, t && t.spot === here && t.action === key ? { ...t, n: t.n + 1 } : { spot: here, action: key, n: 1 });
-}
+/** The AI loop guard's per-seat record (server/engine/retry-guard.ts). */
+const tries: Tries = new Map();
 
 /** Heuristic AI's choice plus the labelled legal options, for the LLM advisor. */
 function aiPreview(seat: number, difficulty: string): Any {
@@ -967,14 +934,14 @@ function aiAct(seat: number, difficulty: string, optionId: string | null): Any {
     const m = /a(\d+)$/.exec(optionId);
     let chosen = m ? legal(seat) && legalCache?.actions[Number(m[1])] : undefined;
     // The model can repeat a spell the seat cannot finish, as the engine does (see `tries`).
-    if (chosen && legalCache && retrying(seat, state(seat).st, chosen)) {
+    if (chosen && legalCache && retrying(tries, seat, state(seat).st, chosen)) {
       const pass = legalCache.actions.findIndex((a) => a.type === "PassPriority");
       if (pass >= 0) {
         optionId = actionId(legalCache.revision, pass);
         chosen = legalCache.actions[pass];
       }
     }
-    noteTry(seat, chosen);
+    noteTry(tries, seat, state(seat).st, chosen);
     checkpoint = null;
     return { ...submit(seat, optionId, false), acted: true, passed: chosen?.type === "PassPriority", play: aiPlay(seat, chosen) };
   }
@@ -989,7 +956,7 @@ function aiAct(seat: number, difficulty: string, optionId: string | null): Any {
   // The seat's style may reshape the engine's plan; if the engine refuses the reshaped move, play its own.
   const mine = styled(seat, p.action);
   if (mine !== p.action) {
-    noteTry(seat, mine);
+    noteTry(tries, seat, state(seat).st, mine);
     const r = w.submit_action(seat, mine);
     if (!rejected(r)) {
       legalCache = null;
@@ -997,7 +964,7 @@ function aiAct(seat: number, difficulty: string, optionId: string | null): Any {
     }
   }
   const before = tries.get(seat);
-  noteTry(seat, p.action);
+  noteTry(tries, seat, state(seat).st, p.action);
   const r = w.submit_ai_action_proposal(p.token, seat, p.action);
   // The engine voids a proposal on any change to the game; if one slipped past `previewed`, search again.
   if (reused && r?.status === "stale") {
@@ -1043,7 +1010,7 @@ function styled(seat: number, action: Any): Any {
   if (action.type === "ActivateAbility" && onlyUntapsItself(st.objects?.[action.data?.source_id]?.abilities?.[action.data?.ability_index]?.description)) {
     return (legal(seat) && legalCache?.actions.find((a) => a.type === "PassPriority")) ?? action;
   }
-  if (retrying(seat, st, action)) return (legal(seat) && legalCache?.actions.find((a) => a.type === "PassPriority")) ?? action;
+  if (retrying(tries, seat, st, action)) return (legal(seat) && legalCache?.actions.find((a) => a.type === "PassPriority")) ?? action;
   const style = seats[seat]?.style;
   if (!isStyle(style) && !fairFight) return action;
   const t = tableFor(st, seat);
