@@ -34,6 +34,17 @@ function Install-Commander {
     & $Do | Out-Host
     return ($LASTEXITCODE -eq 0 -or $null -eq $LASTEXITCODE)
   }
+  # winget prints its own "Successfully installed", which reads like the whole install is done. Keep its output
+  # for when it fails, and say instead that there is more to come.
+  function Winget([string]$Id, [string]$Name) {
+    Say "  + winget install --id $Id --exact --silent"
+    if ($DryRun) { return $true }
+    Say "  Installing $Name (Windows may ask for permission: click Yes)..."
+    $out = winget install --id $Id --exact --silent --accept-source-agreements --accept-package-agreements 2>&1
+    if ($LASTEXITCODE -eq 0) { Say "  $Name is installed. Not done yet: keep this window open."; return $true }
+    $out | Out-Host
+    return $false
+  }
   function Ask([string]$Question) {
     if ($Yes) { return $true }
     if ($DryRun) { Say "  ? $Question [would ask]"; return $true }
@@ -61,29 +72,33 @@ function Install-Commander {
   Say "Git:      $(Ver git)"
   if ($DryRun) { Say "Dry run: nothing will be changed." }
   Say ""
+  Say "Installing takes a few minutes in 4 steps. Keep this window open until it says 'Installed. All done.'"
+  Say ""
 
   if (-not (Have winget)) {
     Say "winget is missing. Install 'App Installer' from the Microsoft Store, then run this again."
     return
   }
-  $wingetArgs = "--exact --silent --accept-source-agreements --accept-package-agreements"
 
   # --- Node.js and Git -------------------------------------------------------------------------------
+  Say "[1/4] Tools the game needs (Node.js, Git)"
+  $installedTools = $false
   if (-not (NodeOk)) {
-    Say "Node.js runs the game. Windows will ask for permission to install it: say Yes."
+    Say "  Node.js runs the game."
     if (-not (Ask "Install Node.js?")) { Say "Install Node.js 22.13 or newer (https://nodejs.org), then run this again."; return }
-    $done = Run "winget install --id OpenJS.NodeJS.LTS $wingetArgs" { winget install --id OpenJS.NodeJS.LTS --exact --silent --accept-source-agreements --accept-package-agreements }
+    $done = Winget "OpenJS.NodeJS.LTS" "Node.js"; $installedTools = $true
     RefreshPath
     # winget also reports "already installed" or "restart needed" as errors: what counts is whether Node works now.
     if (-not $done -and -not (NodeOk)) { Say "Node.js didn't install. Run this again, or install it from https://nodejs.org."; return }
   }
   if (-not (Have git)) {
-    Say "Git downloads the game and its updates. Windows will ask for permission to install it: say Yes."
+    Say "  Git downloads the game and its updates."
     if (-not (Ask "Install Git?")) { Say "Install Git (https://git-scm.com), then run this again."; return }
-    $done = Run "winget install --id Git.Git $wingetArgs" { winget install --id Git.Git --exact --silent --accept-source-agreements --accept-package-agreements }
+    $done = Winget "Git.Git" "Git"; $installedTools = $true
     RefreshPath
     if (-not $done -and -not (Have git)) { Say "Git didn't install. Run this again, or install it from https://git-scm.com."; return }
   }
+  if ((NodeOk) -and (Have git) -and -not $installedTools) { Say "  Already installed." }
   if (-not $DryRun -and -not (NodeOk)) {
     if (Have node) { Say "An older Node.js ($(Ver node)) comes first on this computer. The game needs 22.13 or newer: update or remove the old one, then run this again." }
     else { Say "Node.js still isn't found. Close this window, open a new PowerShell, and run the install line again." }
@@ -95,6 +110,8 @@ function Install-Commander {
   }
 
   # --- The game --------------------------------------------------------------------------------------
+  Say ""
+  Say "[2/4] Download the game"
   $here = if (Have git) { (& git rev-parse --show-toplevel 2>$null) } else { $null }
   if ($here -and (Test-Path (Join-Path $here "scripts\setup.mjs")) -and (Select-String -Quiet -SimpleMatch '"name": "mtg-commander-sim"' (Join-Path $here "package.json"))) {
     $root = $here
@@ -111,13 +128,15 @@ function Install-Commander {
     }
     $root = $Dir
   }
+  Say "  Game folder: $root"
   Say ""
-  Say "Game folder: $root"
-  Say "Setting up (first time: downloads card data, a few minutes)."
+  Say "[3/4] Set up the game (the first time downloads card data: a few minutes)"
   Push-Location -LiteralPath $(if ($DryRun -and -not (Test-Path $root)) { "." } else { $root })
   try {
+    # COMMANDER_LAUNCH: setup skips its own "Setup done" line; the installer isn't done yet.
+    $env:COMMANDER_LAUNCH = "1"
     if (-not (Run "node scripts\setup.mjs" { node scripts\setup.mjs })) { Say "Setup didn't finish; see above. Run this again to retry."; return }
-  } finally { Pop-Location }
+  } finally { Pop-Location; Remove-Item Env:COMMANDER_LAUNCH -ErrorAction SilentlyContinue }
 
   # --- Optional: Ollama for the local AI brain and table talk -----------------------------------------
   if (-not $NoOllama) {
@@ -125,7 +144,7 @@ function Install-Commander {
     Say "Optional: Ollama runs a language model on this computer for the local AI brain and table talk."
     Say "Without it, opponents use the engine's own AI. Free and offline either way."
     if (-not (Have ollama) -and (Ask "Install Ollama?")) {
-      [void](Run "winget install --id Ollama.Ollama $wingetArgs" { winget install --id Ollama.Ollama --exact --silent --accept-source-agreements --accept-package-agreements })
+      [void](Winget "Ollama.Ollama" "Ollama")
       RefreshPath
     }
     if ($DryRun -or ((Have ollama) -and -not ((& ollama list 2>$null | Select-Object -Skip 1) -match '\S'))) {
@@ -142,6 +161,7 @@ function Install-Commander {
 
   # --- Desktop shortcut ------------------------------------------------------------------------------
   Say ""
+  Say "[4/4] Desktop shortcut"
   $desktop = [Environment]::GetFolderPath("Desktop")
   if (-not $desktop) { $desktop = Join-Path $env:USERPROFILE "Desktop" }
   $lnk = Join-Path $desktop "MTG Commander.lnk"
@@ -156,7 +176,7 @@ function Install-Commander {
 
   Say ""
   if ($DryRun) { Say "Dry run done; nothing was changed."; return }
-  Say "Installed. Double-click 'MTG Commander' on the Desktop to play; it checks for updates each time."
+  Say "Installed. All done. Double-click 'MTG Commander' on the Desktop to play; it checks for updates each time."
   if (Ask "Start the game now?") { Start-Process -FilePath (Join-Path $root "Commander.cmd") -WorkingDirectory $root }
 }
 

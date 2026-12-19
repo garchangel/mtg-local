@@ -128,7 +128,8 @@ say "Project: $ROOT"
 [ "$DRY" = 1 ] || { cd "$ROOT"; ROOT="$PWD"; }
 
 # --- App setup (packages, card data, engine) -----------------------------------------------------
-run "node scripts/setup.mjs"
+# COMMANDER_LAUNCH: setup skips its own "Setup done" line; the installer has more steps.
+run "COMMANDER_LAUNCH=1 node scripts/setup.mjs"
 
 # --- Optional: Ollama for the local AI brain and table talk --------------------------------------
 if [ "$OLLAMA" = 1 ]; then
