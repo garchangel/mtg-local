@@ -5,10 +5,20 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
-- The repo is public (docs/adr/0016), with a SECURITY.md on how to report problems privately. Installing needs no GitHub account: the installer clones with plain git,
-  and the prebuilt engine downloads over HTTPS (still checked against its SHA-256), with the GitHub CLI only
-  as a fallback. Clones made before 2026-12-19 must be cloned again: history was rewritten once to remove
-  personal details.
+## 1.0.0 (2026-12-19)
+
+Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
+
+The first public release: anyone can install and play, no GitHub account needed.
+
+- The repo is public (docs/adr/0016). The installer clones with plain git, and the prebuilt engine downloads
+  over HTTPS (still checked against its SHA-256), with the GitHub CLI only as a fallback. Clones made before
+  2026-12-19 must be cloned again: history was rewritten once to remove personal details.
+- SECURITY.md says how to report a vulnerability privately; CODE_OF_CONDUCT.md, bug and idea forms for issues,
+  and a pull request checklist are in place for contributors.
+- Vite 8 (from 5) fixes GitHub's 10 Dependabot alerts (1 critical), all in the dev server and its esbuild; the
+  game server players run was never exposed. The next start reinstalls packages on its own. The dev server no
+  longer reloads when the live server rebuilds `.live/`.
 
 ## 0.10.0 (2026-12-18)
 
