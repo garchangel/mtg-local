@@ -19,9 +19,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       # Prebuilt engine from this repo's release engine-<engine.version>, so the engine tests run.
-      - run: bash scripts/fetch-engine.sh
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - run: node scripts/fetch-engine.mjs
       - run: npm test
         env:
           REQUIRE_ENGINE: "1"

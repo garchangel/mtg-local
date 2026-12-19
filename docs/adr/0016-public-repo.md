@@ -12,7 +12,7 @@ first thing a new player hits.
   which offers it).
 - `scripts/fetch-engine.sh` downloads the engine release over plain HTTPS and checks its SHA-256. The GitHub
   CLI is only a fallback (a private fork, or CI before the switch); `ENGINE_REPO=owner/name` points a fork at
-  its own releases.
+  its own releases. (Now `scripts/fetch-engine.mjs`, without the CLI fallback: see 0018.)
 - `scripts/install.sh` no longer installs the GitHub CLI or asks for a sign-in. The CLI stays a maintainer
   tool for `scripts/release.sh` and `scripts/package-engine.sh`.
 - Before going public, history was rewritten once to drop personal details (commit author addresses and a
