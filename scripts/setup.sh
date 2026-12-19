@@ -24,7 +24,7 @@ need node "Node.js 22.13 or newer: https://nodejs.org"
 need npm "ships with Node.js"
 need git "https://git-scm.com"
 need curl "usually preinstalled"
-# The engine normally comes prebuilt (GitHub CLI); Rust and jq are only needed to build it yourself.
+# The engine normally comes prebuilt from Releases (gh is a fallback); Rust and jq are only needed to build it yourself.
 for opt in gh rustup jq; do
   command -v "$opt" >/dev/null 2>&1 && printf '  ok       %s\n' "$opt" || printf '  optional %s\n' "$opt"
 done
@@ -83,7 +83,7 @@ elif [ "${BUILD_ENGINE:-0}" != 1 ] && bash scripts/fetch-engine.sh; then
   :
 else
   echo "  Building from source instead (20+ minutes, ~15 GB disk; needs rustup and jq)."
-  command -v rustup >/dev/null && command -v jq >/dev/null || { echo "  Install rustup (https://rustup.rs) and jq, or sign in with gh auth login, then rerun."; exit 1; }
+  command -v rustup >/dev/null && command -v jq >/dev/null || { echo "  Install rustup (https://rustup.rs) and jq, then rerun; or check https://github.com/garchangel/mtg-local/releases opens."; exit 1; }
   npm run build:engine
 fi
 

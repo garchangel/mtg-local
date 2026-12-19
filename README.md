@@ -19,13 +19,12 @@ your network, with your own decks. Free, local, and unofficial.
 | Tool | Why |
 |---|---|
 | Node.js 22.13 or newer | server, client, built-in `node:sqlite` |
-| git, curl | repository and card-data download |
-| [GitHub CLI](https://cli.github.com), signed in (`gh auth login`) | downloads the prebuilt rules engine (about 60 MB) from this invite-only repo |
+| git, curl | repository, card data and the prebuilt rules engine (about 60 MB) from this repo's Releases |
 | ~1 GB free disk | card database (~230 MB), engine (~400 MB), image cache |
 
 It runs on macOS and Linux. On Windows, use WSL.
 
-Without the GitHub CLI, setup builds the engine from source instead. That needs
+If the engine download fails, setup builds it from source instead. That needs
 [rustup](https://rustup.rs) and `jq`, 20 minutes or more, and ~15 GB of disk. `BUILD_ENGINE=1 npm run setup`
 forces it.
 
@@ -60,12 +59,10 @@ Optional, for model-assisted opponents (setup works without them; the menu disab
 
 ## Getting started
 
-You need access to the repository on GitHub first (it is invite-only).
-
 **On a new machine**, download `install.sh` from the latest
 [release](https://github.com/garchangel/mtg-local/releases) and run `bash install.sh`. It detects your system
 (macOS, or Linux with apt, dnf, pacman or zypper; Windows through WSL), installs what is missing (Homebrew on
-macOS, git, curl, Node.js 22, the GitHub CLI), signs you in to GitHub, clones the repository, runs
+macOS, git, curl, Node.js 22), clones the repository, runs
 `npm run setup`, offers to set up Ollama for the local AI brain, and offers a shortcut that starts the game
 (a Desktop icon on macOS, an applications menu entry on Linux). It asks before each install and says when it
 needs your password. `--dry-run` prints the plan without changing anything, `--yes` skips the questions,
@@ -75,8 +72,7 @@ does the same.
 Or by hand, with the [requirements](#requirements) installed:
 
 ```sh
-gh auth login                  # once, if you haven't
-gh repo clone garchangel/mtg-local mtg-commander-sim
+git clone https://github.com/garchangel/mtg-local.git mtg-commander-sim
 cd mtg-commander-sim
 ./commander                    # sets up on the first run, then starts the game and opens the browser
 ```
@@ -360,12 +356,12 @@ engine, engine state is the source of truth, physics is cosmetic only.
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md): setup for development, checks to run, ground rules and how to report
-a bug.
+a bug. Report security problems privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## Troubleshooting
 
-- **"Rules engine not installed"**: run `npm run setup`. If the download fails, check `gh auth status`
-  and that you can see the repository's Releases page.
+- **"Rules engine not installed"**: run `npm run setup`. If the download fails, check that
+  https://github.com/garchangel/mtg-local/releases opens; setup then builds the engine from source if it can.
 - **Precons list is empty or fails**: it comes from MTGJSON and is cached for a day. Offline, the last
   cached copy is used.
 - **Opponents never consult the LLM**: the **New game** menu says why a brain is off. For *Claude*, set

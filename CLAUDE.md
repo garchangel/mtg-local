@@ -1,7 +1,7 @@
 # MTG Commander Sim
 
 Local project: play Commander against AI opponents with my own decks, free, no microtransactions.
-Unofficial fan project; personal use. Card data/images from Scryfall.
+Unofficial fan project, free and open source. Card data/images from Scryfall.
 
 ## Goals
 1. Deck storage (SQLite, import from pasted text; Archidekt public API optional)
@@ -62,7 +62,7 @@ game-aware table talk (server/ai/table-context.ts), commander.localhost.
 0.3.0: live/dev servers, persona play-test fixes, hosted AI brains.
 0.2.0: undo, card picker, hotkeys, combat and target arrows, settings, rematch and history,
 deck editing, Archidekt links, bracket estimate, suggestions (server/suggest/: EDHREC + Commander Spellbook).
-Distribution, invite-only: docs/adr/0009 (no Docker). Contributor guide: CONTRIBUTING.md.
+Distribution: public repo, docs/adr/0016 (supersedes the invite-only part of 0009; no Docker). Contributor guide: CONTRIBUTING.md.
 Done: passing (docs/adr/0010), optional sound cues (src/ui/sound.ts).
 Engine contract for other rules engines: docs/engine-adapter.md. Decisions: docs/adr/ (add one when a decision changes).
 

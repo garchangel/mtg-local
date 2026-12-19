@@ -1,7 +1,6 @@
 # Contributing
 
-Thanks for helping. This is an invite-only, unofficial fan project; contributions come from invited
-collaborators through pull requests.
+Thanks for helping. This is an unofficial fan project; contributions come through pull requests.
 
 ## Getting set up
 

@@ -5,6 +5,11 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+- The repo is public (docs/adr/0016), with a SECURITY.md on how to report problems privately. Installing needs no GitHub account: the installer clones with plain git,
+  and the prebuilt engine downloads over HTTPS (still checked against its SHA-256), with the GitHub CLI only
+  as a fallback. Clones made before 2026-12-19 must be cloned again: history was rewritten once to remove
+  personal details.
+
 ## 0.10.0 (2026-12-18)
 
 Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).

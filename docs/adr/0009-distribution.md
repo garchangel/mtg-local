@@ -1,6 +1,6 @@
 # 0009: Invite-only distribution with a prebuilt engine
 
-Date: 2026-12-10, revised 2026-12-13 and 2026-12-18. Status: Accepted.
+Date: 2026-12-10, revised 2026-12-13 and 2026-12-18. Status: Accepted; the invite-only parts are superseded by [0016](0016-public-repo.md).
 
 ## Context
 Invited friends should be able to play with one setup step. Building the engine takes hours and about

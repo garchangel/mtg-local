@@ -13,13 +13,14 @@ gets the next number; a reversed one stays, marked `Superseded by NNNN`.
 | [0006](0006-suggestions.md) | Deck suggestions from EDHREC and Commander Spellbook, no model of our own | Accepted |
 | [0007](0007-ai-opponents.md) | The engine AI plays every seat; models only pick among legal options | Accepted |
 | [0008](0008-live-and-dev-servers.md) | Separate live and dev servers | Accepted |
-| [0009](0009-distribution.md) | Invite-only repo, prebuilt engine release, install script, no Docker | Accepted |
+| [0009](0009-distribution.md) | Invite-only repo, prebuilt engine release, install script, no Docker | Accepted; invite-only part superseded by 0016 |
 | [0010](0010-passing.md) | Passing uses the engine's auto-pass, behind one Skip control | Accepted |
 | [0011](0011-explainability.md) | Explain the game in the server's log lines and an optional client layer | Accepted |
 | [0012](0012-logging.md) | Server logs are OpenTelemetry log records, silent by default | Accepted |
 | [0013](0013-lan-multiplayer.md) | LAN multiplayer behind one shared host key | Accepted |
 | [0014](0014-play-styles.md) | Play styles reshape the engine's move, from its legal choices | Accepted |
 | [0015](0015-no-moxfield-link-import.md) | No Moxfield link import; Moxfield decks come in as pasted text | Accepted |
+| [0016](0016-public-repo.md) | Public repo: clone and engine download need no GitHub account | Accepted |
 
 Reference docs that stay current with the code: [engine adapter contract](../engine-adapter.md),
 [phase.rs integration notes](../engine-phase.md), [local model findings](../llm-local.md).

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Installer for a new machine: detects the OS, installs missing prerequisites (Node.js 22.13+, git, curl,
-# GitHub CLI), signs in to GitHub, clones the repo if needed, runs npm run setup, optionally sets up
+# Installer for a new machine: detects the OS, installs missing prerequisites (Node.js 22.13+, git, curl),
+# clones the repo if needed, runs npm run setup, optionally sets up
 # Ollama for the local AI brain, and offers a shortcut that starts the game. Asks before each install; safe to rerun.
 #
 #   bash install.sh             interactive
-#   bash install.sh --yes       answer yes to every install (gh sign-in is still interactive)
+#   bash install.sh --yes       answer yes to every install
 #   bash install.sh --dry-run   print the plan and the commands, change nothing
 #   bash install.sh --dir PATH  where to clone (default ./mtg-commander-sim)
 #   bash install.sh --no-ollama skip the optional Ollama step
@@ -61,7 +61,6 @@ say "System:   $OSNAME, package manager: ${PM:-none found}${NODEMGR:+, Node mana
 say "Node:     $(ver node)$(node_ok || echo ' (need 22.13 or newer)')"
 say "git:      $(ver git)"
 say "curl:     $(ver curl)"
-say "gh:       $(ver gh)"
 [ "$DRY" = 1 ] && say "Dry run: nothing will be changed."
 say
 
@@ -114,31 +113,6 @@ if ! node_ok; then
   [ "$DRY" = 1 ] || node_ok || { say "Node.js is still not 22.13 or newer in this shell. Open a new terminal and rerun."; exit 1; }
 fi
 
-# --- GitHub CLI and sign-in (the repo is invite-only) --------------------------------------------
-if ! have gh; then
-  ask "Install the GitHub CLI (gh)?" || { say "Install gh (https://cli.github.com), then rerun."; exit 1; }
-  case "$PM" in
-    pacman) pkg github-cli ;;
-    apt-get)
-      # Older Debian and Ubuntu releases lack gh; GitHub's own apt repository has it.
-      if ! { [ "$DRY" = 0 ] && ${SUDO}apt-get update -qq && ${SUDO}apt-get install -y gh >/dev/null 2>&1; }; then
-        run "${SUDO}mkdir -p -m 755 /etc/apt/keyrings"
-        run "curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | ${SUDO}tee /etc/apt/keyrings/githubcli-archive-keyring.gpg >/dev/null"
-        run "${SUDO}chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg"
-        run "echo \"deb [arch=\$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main\" | ${SUDO}tee /etc/apt/sources.list.d/github-cli.list >/dev/null"
-        pkg gh
-      fi ;;
-    *) pkg gh ;;
-  esac
-fi
-if [ "$DRY" = 1 ]; then
-  say "  + gh auth login   (if not signed in)"
-elif ! gh auth status >/dev/null 2>&1; then
-  say "Sign in to GitHub (the repository is invite-only):"
-  [ -r /dev/tty ] || { say "No terminal to sign in from. Run gh auth login, then rerun."; exit 1; }
-  gh auth login </dev/tty
-fi
-
 # --- Repository ----------------------------------------------------------------------------------
 here="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 if [ -n "$here" ] && [ -f "$here/scripts/setup.sh" ] && grep -q '"name": "mtg-commander-sim"' "$here/package.json" 2>/dev/null; then
@@ -146,12 +120,12 @@ if [ -n "$here" ] && [ -f "$here/scripts/setup.sh" ] && grep -q '"name": "mtg-co
 elif [ -f "$DIR/scripts/setup.sh" ]; then
   ROOT="$DIR"
 else
-  run "gh repo clone $REPO \"$DIR\""
+  run "git clone https://github.com/$REPO.git \"$DIR\""
   ROOT="$DIR"
 fi
 say
 say "Project: $ROOT"
-[ "$DRY" = 1 ] || cd "$ROOT"
+[ "$DRY" = 1 ] || { cd "$ROOT"; ROOT="$PWD"; }
 
 # --- App setup (packages, card data, engine) -----------------------------------------------------
 run "bash scripts/setup.sh"
