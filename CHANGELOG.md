@@ -5,6 +5,10 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+- Windows without WSL: paste one line into PowerShell (README, Getting started) to install Node.js and Git,
+  download the game and get an "MTG Commander" Desktop icon that updates and starts it. The launcher, setup and
+  engine download are now Node scripts (`scripts/launch.mjs`, `setup.mjs`, `fetch-engine.mjs`) shared by every
+  system; `./commander` and `Commander.command` work as before. Setup no longer needs curl or the GitHub CLI.
 - The play log says when an AI seat uses or skips a "may" effect ("AI 3 skips Foundation Breaker: destroy target
   artifact or enchantment"), so a targeted card that survives has a reason.
 - Ricardo Cavolo's hand-drawn Secret Lair printings (the *Odds and Ends* precon) are skipped like MSCHF's: the

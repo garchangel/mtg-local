@@ -25,7 +25,9 @@ Play on the live server (`npm start`) and change code on dev; a dev restart ends
    npm test
    ```
 
-   CI runs the same checks on Node 22 and 24, with the prebuilt engine, and builds the client.
+   CI runs the same checks on Node 22 and 24, with the prebuilt engine, and builds the client, and again on
+   Windows with a live-server smoke test and an installer dry run. Changes to the launcher, setup or
+   `install.ps1` also get a run through [docs/windows-test.md](docs/windows-test.md) on a Windows PC before release.
 4. Add a line under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md) for anything a player or maintainer
    would notice.
 5. Open a pull request that says what changed and how you checked it. Screenshots help for UI changes.

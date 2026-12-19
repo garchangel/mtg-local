@@ -18,9 +18,10 @@ Unofficial fan project, free and open source. Card data/images from Scryfall.
 - EDHREC has no official API: wrap in one module, cache hard, expect breakage.
 
 ## Commands (full list in README.md)
-- `bash scripts/install.sh [--dry-run]` new machine: installs prerequisites per OS, gh sign-in, clone, setup, optional Ollama (attached to releases)
-- `./commander` play (macOS: double-click Commander.command): offers git pull, runs setup (skips what is current), starts live, opens the browser
-- `npm run setup` first-time setup on a fresh clone (prereq check, packages, card data, prebuilt engine via gh, else source build)
+- `bash scripts/install.sh [--dry-run]` new macOS/Linux machine: installs prerequisites per OS, clone, setup, optional Ollama (attached to releases)
+- `scripts/install.ps1 [-DryRun]` new Windows machine (`irm .../install.ps1 | iex`): Node and Git via winget, clone, setup, optional Ollama, Desktop shortcut (attached to releases; docs/adr/0018)
+- `./commander` play (macOS: Commander.command, Windows: Commander.cmd; all run scripts/launch.mjs): offers git pull, runs setup (skips what is current), starts live, opens the browser
+- `npm run setup` (scripts/setup.mjs, Node built-ins only) first-time setup on a fresh clone (prereq check, packages, card data, prebuilt engine download, else source build; never on Windows)
 - `npm start` live server: frozen copy in .live/, built and served on http://commander.localhost:5174 (127.0.0.1 only unless LAN=1); edits never touch it
 - `npm run dev:all` dev API server (127.0.0.1:5176, restarts on edits) and Vite (localhost:5173)
 - `npm run dev` / `npm run dev:server` start either one

@@ -14,7 +14,7 @@ Invited friends should be able to play with one setup step. Building the engine 
 - `scripts/install.sh` sets up a new machine: it detects the OS and package manager, installs what is
   missing (asking first), signs in to GitHub, clones, runs setup and offers Ollama. It is attached to every
   app release.
-- Platforms: macOS and Linux. Windows through WSL only.
+- Platforms: macOS and Linux. Windows through WSL only. (Superseded by [0018](0018-native-windows.md): native Windows.)
 - App releases are tags `vX.Y.Z` made by `scripts/release.sh`; each names the engine build in
   `CHANGELOG.md`. CI downloads the released engine and runs the engine tests.
 - Players start the game with `./commander` (macOS: double-click `Commander.command`), not npm. It offers

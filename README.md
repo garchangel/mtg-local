@@ -19,12 +19,13 @@ your network, with your own decks. Free, local, and unofficial.
 | Tool | Why |
 |---|---|
 | Node.js 22.13 or newer | server, client, built-in `node:sqlite` |
-| git, curl | repository, card data and the prebuilt rules engine (about 60 MB) from this repo's Releases |
+| git | repository and updates (card data and the prebuilt rules engine, about 60 MB, download over HTTPS) |
 | ~1 GB free disk | card database (~230 MB), engine (~400 MB), image cache |
 
-It runs on macOS and Linux. On Windows, use WSL.
+It runs on macOS, Linux and Windows 10 or 11 (no WSL needed).
 
-If the engine download fails, setup builds it from source instead. That needs
+If the engine download fails, setup builds it from source instead (macOS and Linux; on Windows it asks you to
+retry the download). That needs
 [rustup](https://rustup.rs) and `jq`, 20 minutes or more, and ~15 GB of disk. `BUILD_ENGINE=1 npm run setup`
 forces it.
 
@@ -60,9 +61,26 @@ Optional, for model-assisted opponents. AI seats play with the engine alone by d
 
 ## Getting started
 
-**On a new machine**, download `install.sh` from the latest
+**On Windows:**
+
+1. Press Start, type **PowerShell** and open it.
+2. Paste this line and press Enter:
+
+   ```powershell
+   irm https://github.com/garchangel/mtg-local/releases/latest/download/install.ps1 | iex
+   ```
+
+3. It says what it is about to do and asks before each install. Windows asks for permission to install Node.js
+   and Git (the two tools the game needs): say **Yes**. The first setup downloads card data and takes a few
+   minutes.
+4. When it finishes, double-click **MTG Commander** on the Desktop to play. It checks for updates each time.
+
+The game goes in `mtg-commander-sim` in your user folder. Running the line again is safe: it skips what is
+already there.
+
+**On macOS or Linux**, download `install.sh` from the latest
 [release](https://github.com/garchangel/mtg-local/releases) and run `bash install.sh`. It detects your system
-(macOS, or Linux with apt, dnf, pacman or zypper; Windows through WSL), installs what is missing (Homebrew on
+(macOS, or Linux with apt, dnf, pacman or zypper), installs what is missing (Homebrew on
 macOS, git, curl, Node.js 22), clones the repository, runs
 `npm run setup`, offers to set up Ollama for the local AI brain, and offers a shortcut that starts the game
 (a Desktop icon on macOS, an applications menu entry on Linux). It asks before each install and says when it
@@ -81,7 +99,8 @@ cd mtg-commander-sim
 ## Playing and updating
 
 Start the game with `./commander` from the project folder; on macOS you can double-click `Commander.command`
-in Finder instead (it opens in Terminal). Each time, it:
+in Finder instead (it opens in Terminal), and on Windows the **MTG Commander** Desktop icon or `Commander.cmd`.
+Each time, it:
 
 1. checks GitHub for new changes, lists them and asks `Update now? [Y/n]` (a plain `git pull --ff-only`;
    local edits or another branch are left alone and the current version starts),
@@ -158,8 +177,8 @@ git-ignored and merged over the shipped files, so updates never conflict with th
 ### Local model setup (optional)
 
 1. Install Ollama for your system: [download](https://ollama.com/download), or the
-   [macOS](https://docs.ollama.com/macos) and [Linux](https://docs.ollama.com/linux) guides (on Windows, install
-   the Linux version inside WSL, next to this app). The [quickstart](https://docs.ollama.com/quickstart) covers
+   [macOS](https://docs.ollama.com/macos), [Linux](https://docs.ollama.com/linux) and
+   [Windows](https://docs.ollama.com/windows) guides (the Windows installer offers it). The [quickstart](https://docs.ollama.com/quickstart) covers
    the first run. On macOS with Homebrew: `brew install ollama && brew services start ollama`.
 2. Pull a chat model that fits your machine. Browse the [model library](https://ollama.com/search); each model's
    page lists its sizes, and a model needs roughly its download size in free memory to run well. Models with
@@ -257,9 +276,9 @@ browser on a computer on the same network. No internet play, no accounts.
 
    It prints one invite link per network address of your machine, such as
    `LAN invite: http://192.168.1.20:5174/?key=...`. On macOS, allow incoming connections for Node if the
-   firewall asks; on Linux, open port 5174 if a firewall is on. On Windows, WSL hides the server from the
-   network by default: turn on mirrored networking (`networkingMode=mirrored` under `[wsl2]` in
-   `%UserProfile%\.wslconfig`, then `wsl --shutdown`) and allow port 5174 in Windows Firewall.
+   firewall asks; on Linux, open port 5174 if a firewall is on. On Windows, Windows Firewall asks the first
+   time: allow Node.js on private networks. On Windows, start it from PowerShell in the game folder with
+   `$env:LAN=1; npm start`.
 2. Open http://commander.localhost:5174 on your own machine as usual. The **Join** tab shows the same invite
    links with a **Copy** button. Send one to each friend (chat, message, email). Pick the address on the
    network your friends use, usually the one starting `192.168.` or `10.`.
@@ -312,7 +331,7 @@ Decision record: [docs/adr/0013](docs/adr/0013-lan-multiplayer.md).
 
 | Command | What it does |
 |---|---|
-| `./commander` | play: offers updates, catches up setup, starts the live server and opens the browser (macOS: `Commander.command`) |
+| `./commander` | play: offers updates, catches up setup, starts the live server and opens the browser (macOS: `Commander.command`, Windows: `Commander.cmd`; all run `scripts/launch.mjs`) |
 | `npm run setup` | first-time setup and catch-up after a pull (see above) |
 | `npm start` | live server: copies the app to `.live/`, builds it and serves it on http://commander.localhost:5174 |
 | `npm run dev:all` | development: API server on :5176 (restarts on edits) and Vite with hot reload on :5173 |
@@ -324,7 +343,7 @@ Decision record: [docs/adr/0013](docs/adr/0013-lan-multiplayer.md).
 | `npm run build:engine` | clone and build phase.rs at the commit in `engine.version` (`PHASE_COMMIT` to override) |
 | `bash scripts/package-engine.sh` | package the local engine build for a GitHub Release (maintainers) |
 | `node --stack-size=60000 --import tsx scripts/spike-run.mts [seed] [difficulty]` | headless all-AI game, an engine smoke test |
-| `bash scripts/release.sh X.Y.Z` | tag and publish an app release with `install.sh` attached (maintainers; needs a `## X.Y.Z` section in `CHANGELOG.md` naming the engine build) |
+| `bash scripts/release.sh X.Y.Z` | tag and publish an app release with `install.sh` and `install.ps1` attached (maintainers; needs a `## X.Y.Z` section in `CHANGELOG.md` naming the engine build) |
 
 ## Project layout
 
