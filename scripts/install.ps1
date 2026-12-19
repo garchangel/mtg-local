@@ -1,0 +1,147 @@
+# Windows installer: installs what is missing (Node.js 22.13+, Git) with winget, clones the game, runs setup,
+# optionally sets up Ollama for the local AI brain, and puts an "MTG Commander" shortcut on the Desktop.
+# Asks before each install; safe to rerun. macOS and Linux: install.sh.
+#
+# Paste into PowerShell (Start, type PowerShell, Enter):
+#   irm https://github.com/garchangel/mtg-local/releases/latest/download/install.ps1 | iex
+#
+# Or with options, from a downloaded copy:
+#   powershell -ExecutionPolicy Bypass -File install.ps1 [-Yes] [-DryRun] [-Dir PATH] [-NoOllama]
+param(
+  [switch]$Yes,
+  [switch]$DryRun,
+  [string]$Dir = (Join-Path $env:USERPROFILE "mtg-commander-sim"),
+  [switch]$NoOllama
+)
+
+$Repo = "garchangel/mtg-local"
+
+# Everything lives in this function, and it ends with return, never exit: pasted through iex, exit would
+# close the player's PowerShell window before they could read what happened.
+function Install-Commander {
+  # Not "Stop": Windows PowerShell 5.1 would turn any native tool's stderr (a git warning) into an error.
+  # Each step checks its own exit code instead.
+
+  function Say([string]$Text) { Write-Host $Text }
+  function Have([string]$Cmd) { [bool](Get-Command $Cmd -ErrorAction SilentlyContinue) }
+  # Shows a command, then runs it unless -DryRun. Returns $true when it ran and succeeded (or was a dry run).
+  function Run([string]$Shown, [scriptblock]$Do) {
+    Say "  + $Shown"
+    if ($DryRun) { return $true }
+    # Out-Host: the command's output goes to the screen, not into this function's return value.
+    & $Do | Out-Host
+    return ($LASTEXITCODE -eq 0 -or $null -eq $LASTEXITCODE)
+  }
+  function Ask([string]$Question) {
+    if ($Yes) { return $true }
+    if ($DryRun) { Say "  ? $Question [would ask]"; return $true }
+    $a = Read-Host "  ? $Question [y/N]"
+    return $a -match '^(y|yes)$'
+  }
+  function NodeOk {
+    if (-not (Have node)) { return $false }
+    & node -e "const [a,b]=process.versions.node.split('.').map(Number);process.exit(a>22||(a===22&&b>=13)?0:1)" 2>$null
+    return $LASTEXITCODE -eq 0
+  }
+  # winget installs change PATH for new windows only; read it again so this one finds the new tools.
+  function RefreshPath {
+    $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
+  }
+  function Ver([string]$Cmd) { if (Have $Cmd) { (& $Cmd --version 2>$null | Select-Object -First 1) } else { "missing" } }
+
+  # --- Detect ----------------------------------------------------------------------------------------
+  $os = (Get-CimInstance Win32_OperatingSystem).Caption
+  Say "System:   $os ($env:PROCESSOR_ARCHITECTURE)"
+  Say "Node:     $(Ver node)$(if (-not (NodeOk)) { ' (need 22.13 or newer)' })"
+  Say "Git:      $(Ver git)"
+  if ($DryRun) { Say "Dry run: nothing will be changed." }
+  Say ""
+
+  if (-not (Have winget)) {
+    Say "winget is missing. Install 'App Installer' from the Microsoft Store, then run this again."
+    return
+  }
+  $wingetArgs = "--exact --silent --accept-source-agreements --accept-package-agreements"
+
+  # --- Node.js and Git -------------------------------------------------------------------------------
+  if (-not (NodeOk)) {
+    Say "Node.js runs the game. Windows will ask for permission to install it: say Yes."
+    if (-not (Ask "Install Node.js?")) { Say "Install Node.js 22.13 or newer (https://nodejs.org), then run this again."; return }
+    if (-not (Run "winget install --id OpenJS.NodeJS.LTS $wingetArgs" { winget install --id OpenJS.NodeJS.LTS --exact --silent --accept-source-agreements --accept-package-agreements })) {
+      Say "Node.js didn't install. Run this again, or install it from https://nodejs.org."; return
+    }
+    RefreshPath
+  }
+  if (-not (Have git)) {
+    Say "Git downloads the game and its updates. Windows will ask for permission to install it: say Yes."
+    if (-not (Ask "Install Git?")) { Say "Install Git (https://git-scm.com), then run this again."; return }
+    if (-not (Run "winget install --id Git.Git $wingetArgs" { winget install --id Git.Git --exact --silent --accept-source-agreements --accept-package-agreements })) {
+      Say "Git didn't install. Run this again, or install it from https://git-scm.com."; return
+    }
+    RefreshPath
+  }
+  if (-not $DryRun -and -not ((NodeOk) -and (Have git))) {
+    Say "Node.js or Git still isn't found. Close this window, open a new PowerShell, and run the install line again."
+    return
+  }
+
+  # --- The game --------------------------------------------------------------------------------------
+  $here = if (Have git) { (& git rev-parse --show-toplevel 2>$null) } else { $null }
+  if ($here -and (Test-Path (Join-Path $here "scripts\setup.mjs")) -and (Select-String -Quiet -SimpleMatch '"name": "mtg-commander-sim"' (Join-Path $here "package.json"))) {
+    $root = $here
+  } elseif (Test-Path (Join-Path $Dir "scripts\setup.mjs")) {
+    $root = $Dir
+  } else {
+    if (-not (Run "git clone https://github.com/$Repo.git `"$Dir`"" { git clone "https://github.com/$Repo.git" "$Dir" })) {
+      Say "Couldn't download the game. Check the internet connection and run this again."; return
+    }
+    $root = $Dir
+  }
+  Say ""
+  Say "Game folder: $root"
+  Say "Setting up (first time: downloads card data, a few minutes)."
+  Push-Location -LiteralPath $(if ($DryRun -and -not (Test-Path $root)) { "." } else { $root })
+  try {
+    if (-not (Run "node scripts\setup.mjs" { node scripts\setup.mjs })) { Say "Setup didn't finish; see above. Run this again to retry."; return }
+  } finally { Pop-Location }
+
+  # --- Optional: Ollama for the local AI brain and table talk -----------------------------------------
+  if (-not $NoOllama) {
+    Say ""
+    Say "Optional: Ollama runs a language model on this computer for the local AI brain and table talk."
+    Say "Without it, opponents use the engine's own AI. Free and offline either way."
+    if (-not (Have ollama) -and (Ask "Install Ollama?")) {
+      [void](Run "winget install --id Ollama.Ollama $wingetArgs" { winget install --id Ollama.Ollama --exact --silent --accept-source-agreements --accept-package-agreements })
+      RefreshPath
+    }
+    if ($DryRun -or ((Have ollama) -and -not ((& ollama list 2>$null | Select-Object -Skip 1) -match '\S'))) {
+      $mem = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
+      Say "  This computer has $mem GB of memory. A model needs roughly its download size free while it runs."
+      Say "  1) qwen3.5:9b  the model the prompts were tuned on (7.6 GB download)"
+      Say "  2) qwen3.5:4b  a smaller size of the same model, faster on modest hardware"
+      Say "  Enter: skip (any model you pull later works too)"
+      $pick = if ($DryRun -or $Yes) { "" } else { Read-Host "  ? Model to pull [1/2/Enter]" }
+      if ($pick -eq "1") { [void](Run "ollama pull qwen3.5:9b" { ollama pull qwen3.5:9b }) }
+      elseif ($pick -eq "2") { [void](Run "ollama pull qwen3.5:4b" { ollama pull qwen3.5:4b }) }
+    }
+  }
+
+  # --- Desktop shortcut ------------------------------------------------------------------------------
+  Say ""
+  $lnk = Join-Path ([Environment]::GetFolderPath("Desktop")) "MTG Commander.lnk"
+  Say "  + shortcut `"$lnk`" -> `"$(Join-Path $root 'Commander.cmd')`""
+  if (-not $DryRun) {
+    $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+    $s.TargetPath = Join-Path $root "Commander.cmd"
+    $s.WorkingDirectory = $root
+    $s.Description = "Play MTG Commander (checks for updates each time)"
+    $s.Save()
+  }
+
+  Say ""
+  if ($DryRun) { Say "Dry run done; nothing was changed."; return }
+  Say "Installed. Double-click 'MTG Commander' on the Desktop to play; it checks for updates each time."
+  if (Ask "Start the game now?") { Start-Process -FilePath (Join-Path $root "Commander.cmd") -WorkingDirectory $root }
+}
+
+try { Install-Commander } catch { Write-Host "Install stopped: $($_.Exception.Message)"; Write-Host "Run the install line again to retry." }
