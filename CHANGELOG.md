@@ -5,6 +5,10 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+## 1.1.1 (2026-12-19)
+
+Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
+
 - The Windows installer numbers its 4 steps and says to keep the window open until "Installed. All done.":
   winget's own "Successfully installed" after Git no longer reads like the end, and setup's "Setup done" line is
   left out while the installer still has steps to go (macOS and Linux too).
