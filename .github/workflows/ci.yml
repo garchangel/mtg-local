@@ -24,3 +24,29 @@ jobs:
         env:
           REQUIRE_ENGINE: "1"
       - run: npm run build
+      - run: node scripts/smoke-live.mjs
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        # A folder name with a space, like a Windows user name (C:\Users\Sam Lee).
+        working-directory: app dir
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: app dir
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app dir/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: node scripts/fetch-engine.mjs
+      - run: npm test
+        env:
+          REQUIRE_ENGINE: "1"
+      - run: node scripts/setup.mjs --check
+      - run: npm run build
+      - run: node scripts/smoke-live.mjs
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1 -DryRun -Yes -NoOllama

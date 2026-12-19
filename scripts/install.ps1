@@ -128,7 +128,9 @@ function Install-Commander {
 
   # --- Desktop shortcut ------------------------------------------------------------------------------
   Say ""
-  $lnk = Join-Path ([Environment]::GetFolderPath("Desktop")) "MTG Commander.lnk"
+  $desktop = [Environment]::GetFolderPath("Desktop")
+  if (-not $desktop) { $desktop = Join-Path $env:USERPROFILE "Desktop" }
+  $lnk = Join-Path $desktop "MTG Commander.lnk"
   Say "  + shortcut `"$lnk`" -> `"$(Join-Path $root 'Commander.cmd')`""
   if (-not $DryRun) {
     $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
