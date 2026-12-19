@@ -6,12 +6,14 @@
 #   irm https://github.com/garchangel/mtg-local/releases/latest/download/install.ps1 | iex
 #
 # Or with options, from a downloaded copy:
-#   powershell -ExecutionPolicy Bypass -File install.ps1 [-Yes] [-DryRun] [-Dir PATH] [-NoOllama]
+#   powershell -ExecutionPolicy Bypass -File install.ps1 [-Yes] [-DryRun] [-Dir PATH] [-NoOllama] [-Ref BRANCH]
+# -Ref (or $env:COMMANDER_REF with the pasted line) installs a branch instead of main, to test it before release.
 param(
   [switch]$Yes,
   [switch]$DryRun,
   [string]$Dir = (Join-Path $env:USERPROFILE "mtg-commander-sim"),
-  [switch]$NoOllama
+  [switch]$NoOllama,
+  [string]$Ref = $env:COMMANDER_REF
 )
 
 $Repo = "garchangel/mtg-local"
@@ -44,12 +46,15 @@ function Install-Commander {
     return $LASTEXITCODE -eq 0
   }
   # winget installs change PATH for new windows only; read it again so this one finds the new tools.
+  # The saved PATH goes first; what this window added after it opened is kept after it.
   function RefreshPath {
-    $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
+    $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User") + ";" + $env:Path
   }
   function Ver([string]$Cmd) { if (Have $Cmd) { (& $Cmd --version 2>$null | Select-Object -First 1) } else { "missing" } }
 
   # --- Detect ----------------------------------------------------------------------------------------
+  # Tools installed since this window opened (from nodejs.org, say) are found too.
+  RefreshPath
   $os = (Get-CimInstance Win32_OperatingSystem).Caption
   Say "System:   $os ($env:PROCESSOR_ARCHITECTURE)"
   Say "Node:     $(Ver node)$(if (-not (NodeOk)) { ' (need 22.13 or newer)' })"
@@ -67,21 +72,25 @@ function Install-Commander {
   if (-not (NodeOk)) {
     Say "Node.js runs the game. Windows will ask for permission to install it: say Yes."
     if (-not (Ask "Install Node.js?")) { Say "Install Node.js 22.13 or newer (https://nodejs.org), then run this again."; return }
-    if (-not (Run "winget install --id OpenJS.NodeJS.LTS $wingetArgs" { winget install --id OpenJS.NodeJS.LTS --exact --silent --accept-source-agreements --accept-package-agreements })) {
-      Say "Node.js didn't install. Run this again, or install it from https://nodejs.org."; return
-    }
+    $done = Run "winget install --id OpenJS.NodeJS.LTS $wingetArgs" { winget install --id OpenJS.NodeJS.LTS --exact --silent --accept-source-agreements --accept-package-agreements }
     RefreshPath
+    # winget also reports "already installed" or "restart needed" as errors: what counts is whether Node works now.
+    if (-not $done -and -not (NodeOk)) { Say "Node.js didn't install. Run this again, or install it from https://nodejs.org."; return }
   }
   if (-not (Have git)) {
     Say "Git downloads the game and its updates. Windows will ask for permission to install it: say Yes."
     if (-not (Ask "Install Git?")) { Say "Install Git (https://git-scm.com), then run this again."; return }
-    if (-not (Run "winget install --id Git.Git $wingetArgs" { winget install --id Git.Git --exact --silent --accept-source-agreements --accept-package-agreements })) {
-      Say "Git didn't install. Run this again, or install it from https://git-scm.com."; return
-    }
+    $done = Run "winget install --id Git.Git $wingetArgs" { winget install --id Git.Git --exact --silent --accept-source-agreements --accept-package-agreements }
     RefreshPath
+    if (-not $done -and -not (Have git)) { Say "Git didn't install. Run this again, or install it from https://git-scm.com."; return }
   }
-  if (-not $DryRun -and -not ((NodeOk) -and (Have git))) {
-    Say "Node.js or Git still isn't found. Close this window, open a new PowerShell, and run the install line again."
+  if (-not $DryRun -and -not (NodeOk)) {
+    if (Have node) { Say "An older Node.js ($(Ver node)) comes first on this computer. The game needs 22.13 or newer: update or remove the old one, then run this again." }
+    else { Say "Node.js still isn't found. Close this window, open a new PowerShell, and run the install line again." }
+    return
+  }
+  if (-not $DryRun -and -not (Have git)) {
+    Say "Git still isn't found. Close this window, open a new PowerShell, and run the install line again."
     return
   }
 
@@ -91,8 +100,13 @@ function Install-Commander {
     $root = $here
   } elseif (Test-Path (Join-Path $Dir "scripts\setup.mjs")) {
     $root = $Dir
+  } elseif ((Test-Path $Dir) -and (Get-ChildItem -Force $Dir | Select-Object -First 1)) {
+    Say "The folder $Dir already has files but isn't a finished copy of the game (an earlier download stopped?)."
+    Say "Delete that folder, then run this again."
+    return
   } else {
-    if (-not (Run "git clone https://github.com/$Repo.git `"$Dir`"" { git clone "https://github.com/$Repo.git" "$Dir" })) {
+    $branch = if ($Ref) { @("--branch", $Ref) } else { @() }
+    if (-not (Run "git clone $($branch -join ' ') https://github.com/$Repo.git `"$Dir`"" { git clone @branch "https://github.com/$Repo.git" "$Dir" })) {
       Say "Couldn't download the game. Check the internet connection and run this again."; return
     }
     $root = $Dir

@@ -1,11 +1,11 @@
 // Live server: runs a frozen copy of the app from .live/, so edits in the working tree (and the
 // dev server's restarts) never touch a game in progress. Run it again to pick up new changes.
-import { constants, cpSync, existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { constants, cpSync, existsSync, mkdirSync, symlinkSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { linkType } from "./lib/platform.mjs";
+import { clearLive, linkType } from "./lib/platform.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const live = join(root, ".live");
@@ -21,7 +21,7 @@ if (inUse) {
   process.exit(1);
 }
 
-rmSync(live, { recursive: true, force: true });
+clearLive(live);
 mkdirSync(live);
 for (const f of ["server", "src", "config", "db", "index.html", "vite.config.ts", "tsconfig.json", "tsconfig.server.json", "package.json"]) {
   cpSync(join(root, f), join(live, f), { recursive: true });

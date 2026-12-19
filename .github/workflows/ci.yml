@@ -49,4 +49,7 @@ jobs:
       - run: node scripts/setup.mjs --check
       - run: npm run build
       - run: node scripts/smoke-live.mjs
+      # Again: the second start deletes the first live copy, whose data link must not take data/ with it.
+      - run: node scripts/smoke-live.mjs
+      - run: node -e "require('fs').statSync('data/app.sqlite')"
       - run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1 -DryRun -Yes -NoOllama

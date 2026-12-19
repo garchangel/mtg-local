@@ -33,7 +33,7 @@ else if (flag === "-h" || flag === "--help") {
 function openUrl() {
   const c = openCommand(process.platform, url, has);
   if (!c) return console.log(`Open ${url} in your browser.`);
-  spawn(c.cmd, c.args, { stdio: "ignore", detached: true }).on("error", () => console.log(`Open ${url} in your browser.`)).unref();
+  spawn(c.cmd, c.args, { stdio: "ignore", detached: true, windowsHide: true }).on("error", () => console.log(`Open ${url} in your browser.`)).unref();
 }
 
 async function up() {
@@ -45,7 +45,8 @@ const git = (...args) => spawnSync("git", args, { encoding: "utf8", env: { ...pr
 async function update() {
   if (mode === "no" || git("rev-parse", "--abbrev-ref", "@{u}").status !== 0) return;
   console.log("Checking for updates");
-  if (git("fetch", "--quiet").status !== 0) return console.log("  Can't reach GitHub; starting the current version.");
+  // A timeout, so a captive portal or half-working network delays the game by seconds, not minutes.
+  if (spawnSync("git", ["fetch", "--quiet"], { timeout: 20000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } }).status !== 0) return console.log("  Can't reach GitHub; starting the current version.");
   const behind = Number(git("rev-list", "--count", "HEAD..@{u}").stdout.trim()) || 0;
   if (!behind) return console.log("  Up to date.");
   console.log(`  ${behind} new change(s):`);
@@ -58,7 +59,8 @@ async function update() {
     rl.close();
     if (/^n(o)?$/i.test(a)) return;
   }
-  if (git("pull", "--ff-only", "--quiet").status === 0) {
+  // Already fetched: the update itself is local (what git pull --ff-only does after its fetch).
+  if (git("merge", "--ff-only", "--quiet", "@{u}").status === 0) {
     // The new launcher may differ from this one: run it.
     process.exit(run(process.execPath, [self, "--no-update"]));
   }

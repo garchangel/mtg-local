@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { linkType, nodeOk, openCommand, sha256Ok } from "./platform.mjs";
+import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { clearLive, linkType, nodeOk, openCommand, sha256Ok } from "./platform.mjs";
 
 test("nodeOk needs 22.13 or newer", () => {
   assert.equal(nodeOk("22.13.0"), true);
@@ -10,7 +13,7 @@ test("nodeOk needs 22.13 or newer", () => {
 });
 
 test("openCommand per system", () => {
-  assert.deepEqual(openCommand("win32", "http://x", () => false), { cmd: "cmd", args: ["/c", "start", "\"\"", "http://x"] });
+  assert.deepEqual(openCommand("win32", "http://x", () => false), { cmd: "cmd", args: ["/c", "start", "", "http://x"] });
   assert.deepEqual(openCommand("darwin", "http://x", () => false), { cmd: "open", args: ["http://x"] });
   assert.equal(openCommand("linux", "http://x", () => false), null);
   assert.equal(openCommand("linux", "http://x", (c) => c === "xdg-open")?.cmd, "xdg-open");
@@ -27,4 +30,18 @@ test("sha256Ok compares against a shasum line", () => {
   assert.equal(sha256Ok(Buffer.from("abc"), sum), true);
   assert.equal(sha256Ok(Buffer.from("abc"), sum.replace("ba78", "ba79")), false);
   assert.equal(sha256Ok(Buffer.from("abc"), ""), false);
+});
+
+test("clearLive removes the live copy but never what its links point at", () => {
+  const dir = mkdtempSync(join(tmpdir(), "live-"));
+  const data = join(dir, "data");
+  mkdirSync(data);
+  writeFileSync(join(data, "app.sqlite"), "decks");
+  const live = join(dir, ".live");
+  mkdirSync(live);
+  symlinkSync(data, join(live, "data"), linkType(process.platform));
+  writeFileSync(join(live, "index.html"), "x");
+  clearLive(live);
+  assert.equal(existsSync(live), false);
+  assert.equal(existsSync(join(data, "app.sqlite")), true);
 });
