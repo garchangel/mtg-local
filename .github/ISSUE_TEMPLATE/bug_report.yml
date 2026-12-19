@@ -1,0 +1,72 @@
+name: Bug report
+description: Something in the app or a game went wrong.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Don't paste API keys, `.env` contents or other secrets.
+        A security problem goes to [a private report](https://github.com/garchangel/mtg-local/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. New game, 4 players, decks ...
+        2. On turn 5, cast ...
+        3. ...
+  - type: textarea
+    id: log
+    attributes:
+      label: Play log or server output
+      description: |
+        The play log lines around the problem, or the terminal output. For more detail, start with
+        `OTEL_LOGS_EXPORTER=console ./commander`.
+      render: text
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Game rules or a card behaving wrongly
+        - AI opponents (engine or model)
+        - Board, cards or menus
+        - Decks, import or suggestions
+        - LAN play
+        - Install, setup or updating
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: The release tag, or the output of `git rev-parse --short HEAD`.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: OS, Node version (`node -v`) and browser.
+      placeholder: macOS 26, Node 24.3, Chrome
+    validations:
+      required: true
+  - type: input
+    id: brain
+    attributes:
+      label: AI brain and model, if it matters
+      placeholder: Local (Ollama) qwen3.5:9b
+  - type: textarea
+    id: deck
+    attributes:
+      label: Deck list
+      description: For a card or rules problem, the deck (or just the cards involved).
+      render: text

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security problem
+    url: https://github.com/garchangel/mtg-local/security/advisories/new
+    about: Report a vulnerability privately, as SECURITY.md describes.
+  - name: Rules engine bug (phase.rs)
+    url: https://github.com/phase-rs/phase/issues
+    about: A card or rule that phase.rs itself gets wrong. Not sure? Open a bug report here first.

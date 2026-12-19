@@ -356,7 +356,8 @@ engine, engine state is the source of truth, physics is cosmetic only.
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md): setup for development, checks to run, ground rules and how to report
-a bug. Report security problems privately, as [SECURITY.md](SECURITY.md) describes.
+a bug. Report security problems privately, as [SECURITY.md](SECURITY.md) describes. Everyone follows the
+[code of conduct](CODE_OF_CONDUCT.md).
 
 ## Troubleshooting
 

@@ -1,6 +1,7 @@
 # Contributing
 
-Thanks for helping. This is an unofficial fan project; contributions come through pull requests.
+Thanks for helping. This is an unofficial fan project; contributions come through pull requests. Everyone
+taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Getting set up
 
@@ -58,7 +59,7 @@ old one superseded) in the same pull request.
 
 ## Reporting bugs
 
-Open an issue with what you did, what you expected and what happened. Include the app version (the
+Open an issue with the bug report form: what you did, what you expected and what happened. Include the app version (the
 release tag or `git rev-parse --short HEAD`), the engine build (`engine.version`), your OS, and the seed or
 deck list if a game misbehaved. Server logs can be captured with `OTEL_LOGS_EXPORTER=console npm start`.
 

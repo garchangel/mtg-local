@@ -1,0 +1,21 @@
+name: Idea or request
+description: Suggest a feature or a change.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: The situation and what gets in the way today. A screenshot or an example game helps.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: How you picture it working. Fine to leave rough.
+  - type: markdown
+    attributes:
+      value: |
+        The rules engine (phase.rs) decides what is legal; this project doesn't implement game rules itself.
+        Requests to change how a card's rules work usually belong [upstream](https://github.com/phase-rs/phase/issues).
