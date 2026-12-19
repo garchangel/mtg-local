@@ -17,7 +17,7 @@
     "fetch:scryfall": "node scripts/fetch-scryfall.mjs",
     "dev:server": "tsx watch server/index.ts",
     "dev:all": "node scripts/dev-all.mjs",
-    "test": "tsx --test \"server/**/*.test.ts\" \"src/**/*.test.ts\"",
+    "test": "tsx --test \"server/**/*.test.ts\" \"src/**/*.test.ts\" \"scripts/**/*.test.mjs\"",
     "import:cards": "tsx server/cards/import-bulk.ts",
     "build:engine": "bash scripts/build-engine.sh"
   },
