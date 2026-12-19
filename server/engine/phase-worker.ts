@@ -78,6 +78,12 @@ function seatName(i: number): string {
   return seats[i]?.name ?? `Player ${i + 1}`;
 }
 
+/** "You choose" / "AI 2 chooses": the human seat is named "You", which takes the plain verb. */
+function seatDoes(i: number, verb: string): string {
+  const n = seatName(i);
+  return n === "You" ? `You ${verb}` : `${n} ${verb}s`;
+}
+
 /** Names of face-up objects seen this game, so a trigger whose source has left the game still names it. */
 const seenNames = new Map<number, string>();
 
@@ -286,6 +292,14 @@ function promptFor(st: Any, wf: Any): string {
     const what = d.destination ? `choose ${n} ${noun}${d.count === 1 ? "" : "s"} to move from ${from} to ${zoneWord(d.destination)}`
       : from === "battlefield" ? `sacrifice ${n} ${noun}${d.count === 1 ? "" : "s"}` : `choose ${n} ${noun}${d.count === 1 ? "" : "s"} from ${from}`;
     return `${src(d.source_id)}: ${what}`;
+  }
+  if (wf.type === "ChooseFromZoneOpponentChooser") {
+    const what: Record<string, string> = {
+      PerPlayerChoiceOrder: "choose whose cards are chosen from next",
+      SubstituteChooser: "a player left the game; choose who makes their choice",
+      SubstituteArranger: "a player left the game; choose who arranges their cards",
+    };
+    return `${src(d.ability?.source_id)}: ${what[d.purpose] ?? "choose which opponent makes the choice"}`;
   }
   if (wf.type === "SeparatePilesChooseOpponent") return "Choose an opponent to separate the cards into two piles";
   if (wf.type === "SeparatePilesChoice") return `Choose a pile${typeof d.current?.subject === "number" && d.current.subject !== d.player ? ` (${seatName(d.current.subject)}'s cards)` : ""}`;
@@ -598,7 +612,7 @@ function genericLabel(st: Any, type: string, d: Any): string {
   const parts: string[] = [];
   for (const [k, v] of Object.entries(d ?? {})) {
     if (typeof v === "number" && /(^|_)(object|source|card|creature|spacecraft|target|permanent)(_id)?$|_id$/.test(k)) parts.push(objName(st, v));
-    else if (typeof v === "number" && /player/.test(k)) parts.push(seatName(v));
+    else if (typeof v === "number" && /player|opponent|recipient/.test(k)) parts.push(seatName(v));
     else if (Array.isArray(v) && v.every((x) => typeof x === "number") && /ids?$|cards$|objects$/.test(k)) parts.push(v.map((x) => objName(st, x)).join(", "));
     else if (typeof v === "boolean") parts.push(`${k.replace(/_/g, " ")}: ${v ? "yes" : "no"}`);
     else if (typeof v === "string" || typeof v === "number") parts.push(String(v));
@@ -671,7 +685,13 @@ function describe(st: Any, a: Any): { label: string; cardId?: number; cardIds?: 
       const pile = (ids: number[]) => (ids.length ? ids.map((id) => objName(st, id)).join(", ") : "no cards");
       return { label: `Pile 1: ${pile(a)}. Pile 2: ${pile(b)}`, cardIds: a };
     }
-    case "ChoosePileOpponent": return { label: `${seatName(d.opponent)} separates the cards into piles` };
+    case "ChoosePileOpponent": return { label: `${seatDoes(d.opponent, "separate")} the cards into piles` };
+    case "ChooseZoneOpponentChooser": {
+      const purpose = st.waiting_for?.data?.purpose;
+      if (purpose === "PerPlayerChoiceOrder") return { label: `${seatName(d.opponent) === "You" ? "Your" : `${seatName(d.opponent)}'s`} cards next` };
+      if (purpose === "SubstituteArranger") return { label: `${seatDoes(d.opponent, "arrange")} them` };
+      return { label: seatDoes(d.opponent, "choose") };
+    }
     case "ChooseRingBearer": return { label: `Make ${objName(st, d.target)} your Ring-bearer`, cardId: d.target };
     case "MulliganDecision": {
       const c = typeof d.choice === "string" ? d.choice : d.choice?.type;

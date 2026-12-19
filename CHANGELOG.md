@@ -7,6 +7,8 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 - The Precons tab lists every Commander precon released so far, not only the last 12 months. Use the filter to
   find one by name, set or set code.
+- Choices where you pick which player chooses ("an opponent chooses", or whose cards are chosen from next) say so
+  and name each player, instead of "Choose Zone Opponent Chooser: 0".
 - Deleting a deck no longer pushes the confirm button out of its tile: the second click is a red check mark.
 
 ## 1.0.0 (2026-12-19)
