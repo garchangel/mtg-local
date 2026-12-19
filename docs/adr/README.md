@@ -21,6 +21,7 @@ gets the next number; a reversed one stays, marked `Superseded by NNNN`.
 | [0014](0014-play-styles.md) | Play styles reshape the engine's move, from its legal choices | Accepted |
 | [0015](0015-no-moxfield-link-import.md) | No Moxfield link import; Moxfield decks come in as pasted text | Accepted |
 | [0016](0016-public-repo.md) | Public repo: clone and engine download need no GitHub account | Accepted |
+| [0017](0017-engine-default-brain.md) | Engine is the default brain; brains not set up are hidden | Accepted |
 
 Reference docs that stay current with the code: [engine adapter contract](../engine-adapter.md),
 [phase.rs integration notes](../engine-phase.md), [local model findings](../llm-local.md).

@@ -13,8 +13,11 @@ interface Row {
 
 const COLS =
   "scryfall_id, oracle_id, name, type_line, oracle_text, color_identity, legal_commander";
-/** MSCHF's hand-drawn Secret Lair printings: never shown when another printing exists. */
-export const HAND_DRAWN = "json_extract(raw, '$.artist') = 'MSCHF'";
+/**
+ * Secret Lair printings whose whole card, frame and text included, is hand-drawn art (MSCHF; Ricardo Cavolo's
+ * "Odds and Ends" deck): never shown when another printing exists. Add an artist here to drop their printings too.
+ */
+export const HAND_DRAWN = "json_extract(raw, '$.artist') IN ('MSCHF', 'Ricardo Cavolo')";
 
 /**
  * Which printing stands for a card named without a set: paper first, not hand-drawn, then a high-res scan (the newest

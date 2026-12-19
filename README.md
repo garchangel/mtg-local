@@ -28,10 +28,11 @@ If the engine download fails, setup builds it from source instead. That needs
 [rustup](https://rustup.rs) and `jq`, 20 minutes or more, and ~15 GB of disk. `BUILD_ENGINE=1 npm run setup`
 forces it.
 
-Optional, for model-assisted opponents (setup works without them; the menu disables what's missing):
-- [Ollama](https://ollama.com) with any chat model you have pulled: the *Local (Ollama)* brain (the default) and
-  table talk. Free and offline. See [Local model setup](#local-model-setup-optional) for picking a model. Without
-  Ollama, seats fall back to another local brain, else engine only; never to a paid service.
+Optional, for model-assisted opponents. AI seats play with the engine alone by default; a brain shows up in the
+**New game** menu once what it needs is set up:
+- [Ollama](https://ollama.com) with any chat model you have pulled: the *Local (Ollama)* brain and
+  table talk. Free and offline. See [Local model setup](#local-model-setup-optional) for picking a model. A seat
+  whose brain stops working falls back to engine only, never to a paid service.
 - Or any local server with the OpenAI chat API ([LM Studio](https://lmstudio.ai), llama.cpp `llama-server`): the *Local* brain,
   using whatever model the server has loaded. Set `OPENAI_BASE_URL` if it is not LM Studio's default port.
 - Claude, through the Anthropic API (the *Claude* brain): set `ANTHROPIC_API_KEY`, or sign in once with
@@ -365,7 +366,7 @@ a bug. Report security problems privately, as [SECURITY.md](SECURITY.md) describ
   https://github.com/garchangel/mtg-local/releases opens; setup then builds the engine from source if it can.
 - **Precons list is empty or fails**: it comes from MTGJSON and is cached for a day. Offline, the last
   cached copy is used.
-- **Opponents never consult the LLM**: the **New game** menu says why a brain is off. For *Claude*, set
+- **A brain is missing from the New game menu**: it isn't set up on this machine. For *Claude*, set
   `ANTHROPIC_API_KEY` or run `ant auth login`; for *Claude Code*, check `claude -p "hi"` works in a terminal. For
   *Local (Ollama)*, check `ollama list` shows a chat model and run the test in
   [Local model setup](#local-model-setup-optional). The Table talk tab shows "LLM unavailable" when a call fails.

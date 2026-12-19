@@ -5,6 +5,12 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+- The play log says when an AI seat uses or skips a "may" effect ("AI 3 skips Foundation Breaker: destroy target
+  artifact or enchantment"), so a targeted card that survives has a reason.
+- Ricardo Cavolo's hand-drawn Secret Lair printings (the *Odds and Ends* precon) are skipped like MSCHF's: the
+  card shows its regular art when another printing exists.
+- AI seats default to the *Engine* brain. The New game menu lists only brains this machine can run, instead of
+  greyed-out ones with a reason; the README says what each brain needs.
 - The play log names the monarch's end-step draw ("The Monarch's trigger resolves") instead of "a card's trigger".
 - Several lifelink creatures hitting at once each get their own "gains N life (lifelink, ...)" line, instead of
   "gains 6 life (x2)" with no source.

@@ -37,8 +37,8 @@ Unofficial fan project, free and open source. Card data/images from Scryfall.
 - src/: Pixi board (render/), DOM menus (ui/), API + socket (net/)
 
 ## AI opponents
-phase.rs heuristic AI plays every seat. Per seat: brain (any local Ollama model, the default | any OpenAI-compatible local server |
-Claude via the Anthropic API, falling back to Claude Code | Claude Code | hosted: Bedrock (global inference profile), OpenAI, Gemini, OpenRouter | engine only),
+phase.rs heuristic AI plays every seat. Per seat: brain (engine only, the default | any local Ollama model | any OpenAI-compatible local server |
+Claude via the Anthropic API, falling back to Claude Code | Claude Code | hosted: Bedrock (global inference profile), OpenAI, Gemini, OpenRouter),
 style (also changes play: server/engine/styles.ts, docs/adr/0014), skill, plus a table-wide Fair fight. Brains, prompts and inference settings live in config/ai/ (brains.json + prompts/*.md),
 never hardcoded in server/ai. Models only pick among the engine's legal options; failures fall back to the engine.
 Env: AI_DEFAULT_BRAIN, LLM_BACKEND=off, TABLE_TALK=off, OLLAMA_HOST, OLLAMA_MODEL, OPENAI_BASE_URL, LOCAL_API_KEY, provider keys

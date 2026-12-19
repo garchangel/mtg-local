@@ -13,9 +13,10 @@ some cost money. The game must never stall or play illegally because of a model.
   the engine's move. Each game caps calls per brain.
 - Brains, prompts, play styles and inference settings live in `config/ai/` (`brains.json`,
   `prompts/*.md`), never in code. Local overrides go in git-ignored `brains.local.json`.
-- Backends: Ollama (the default), any OpenAI-compatible local server, the Anthropic API with Claude Code as
-  fallback, Claude Code, Bedrock, OpenAI, Gemini, OpenRouter, or engine only. Missing ones are disabled in
-  the menu with a reason; seats never fall back to a paid service.
+- Backends: Ollama, any OpenAI-compatible local server, the Anthropic API with Claude Code as
+  fallback, Claude Code, Bedrock, OpenAI, Gemini, OpenRouter, or engine only (the default since
+  [0017](0017-engine-default-brain.md), which also hides brains that are not set up); seats never fall back to a
+  paid service.
 - Table talk runs in the background and never delays a move.
 
 ## Consequences

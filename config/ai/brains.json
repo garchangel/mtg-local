@@ -1,5 +1,5 @@
 {
-  "defaultBrain": "ollama",
+  "defaultBrain": "engine",
   "brains": {
     "ollama": {
       "label": "Local (Ollama)",

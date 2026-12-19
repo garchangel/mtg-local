@@ -7,12 +7,8 @@ const SEAT_COLORS = ["var(--seat-0)", "var(--seat-1)", "var(--seat-2)", "var(--s
 
 const SKILL_LABEL: Record<string, string> = { VeryEasy: "Very easy", VeryHard: "Very hard", CEDH: "cEDH" };
 
-function choice(label: string, items: { id: string; label: string; detail?: string; problem?: string | null }[], value: string): HTMLSelectElement {
-  const sel = h("select", { "aria-label": label }, ...items.map((o) => {
-    const opt = h("option", { value: o.id, title: o.detail ?? "" }, o.problem ? `${o.label} (${o.problem})` : o.label);
-    opt.disabled = !!o.problem;
-    return opt;
-  }));
+function choice(label: string, items: { id: string; label: string; detail?: string }[], value: string): HTMLSelectElement {
+  const sel = h("select", { "aria-label": label }, ...items.map((o) => h("option", { value: o.id, title: o.detail ?? "" }, o.label)));
   // The closed menu shows only the short label; the tooltip says which model or fallback it will use.
   const tip = () => (sel.title = items.find((o) => o.id === sel.value)?.detail ?? "");
   sel.addEventListener("change", tip);
@@ -48,7 +44,8 @@ export async function newGameScreen(root: HTMLElement, start: (gameId: string, s
       else if (sel.value === String(deckId)) sel.selectedIndex = 0;
     }
     // AI profile: brain, play style, engine skill. Hidden for the human seat.
-    const brain = choice(`Seat ${i + 1} brain`, ai.brains, ai.defaultBrain);
+    // Only brains this machine can run; the rest appear once set up (README, "AI brains").
+    const brain = choice(`Seat ${i + 1} brain`, ai.brains.filter((b) => !b.problem), ai.defaultBrain);
     const style = choice(`Seat ${i + 1} style`, ai.styles, ai.styles[i % ai.styles.length]?.id ?? "");
     const skill = choice(`Seat ${i + 1} skill`, skills, "Medium");
     const aiBox = h("div", { class: "ai-profile" },
@@ -155,7 +152,7 @@ export async function newGameScreen(root: HTMLElement, start: (gameId: string, s
 
   root.replaceChildren(h("div", { class: "page" },
     h("div", { class: "page-head" },
-      h("div", {}, h("h2", {}, "New game"), h("p", {}, "Pick a deck for each seat, and how each AI plays: its brain, style and skill. Brains and prompts are set in config/ai.")),
+      h("div", {}, h("h2", {}, "New game"), h("p", {}, "Pick a deck for each seat, and how each AI plays: its brain, style and skill. Brains not set up on this machine are hidden; the README says what each needs.")),
       h("div", { class: "head-controls" },
         h("div", { class: "segmented", role: "group", "aria-label": "Players" }, ...countBtns),
         h("div", { class: "segmented", role: "group", "aria-label": "Mode" }, playBtn, watchBtn))),
