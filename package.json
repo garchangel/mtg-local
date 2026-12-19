@@ -9,7 +9,7 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "setup": "bash scripts/setup.sh",
+    "setup": "node scripts/setup.mjs",
     "start": "node scripts/live.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

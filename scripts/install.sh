@@ -115,9 +115,9 @@ fi
 
 # --- Repository ----------------------------------------------------------------------------------
 here="$(git rev-parse --show-toplevel 2>/dev/null || true)"
-if [ -n "$here" ] && [ -f "$here/scripts/setup.sh" ] && grep -q '"name": "mtg-commander-sim"' "$here/package.json" 2>/dev/null; then
+if [ -n "$here" ] && [ -f "$here/scripts/setup.mjs" ] && grep -q '"name": "mtg-commander-sim"' "$here/package.json" 2>/dev/null; then
   ROOT="$here"
-elif [ -f "$DIR/scripts/setup.sh" ]; then
+elif [ -f "$DIR/scripts/setup.mjs" ]; then
   ROOT="$DIR"
 else
   run "git clone https://github.com/$REPO.git \"$DIR\""
@@ -128,7 +128,7 @@ say "Project: $ROOT"
 [ "$DRY" = 1 ] || { cd "$ROOT"; ROOT="$PWD"; }
 
 # --- App setup (packages, card data, engine) -----------------------------------------------------
-run "bash scripts/setup.sh"
+run "node scripts/setup.mjs"
 
 # --- Optional: Ollama for the local AI brain and table talk --------------------------------------
 if [ "$OLLAMA" = 1 ]; then
@@ -169,7 +169,7 @@ fi
 # --- Done ----------------------------------------------------------------------------------------
 say
 [ "$DRY" = 1 ] && { say "Dry run done; nothing was changed."; exit 0; }
-bash scripts/setup.sh --check
+node scripts/setup.mjs --check
 say "Installed. Start the game with: \"$ROOT/commander\" (it checks for updates each time)."
 [ "${FNM_NOTE:-0}" = 1 ] && say "Node came from fnm. Add this line to your shell profile so new terminals find it: eval \"\$(fnm env --use-on-cd)\""
 exit 0
