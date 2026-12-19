@@ -5,6 +5,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { linkType } from "./lib/platform.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const live = join(root, ".live");
@@ -32,12 +33,13 @@ for (const f of ["engine/build", "engine/phase/client/public/card-data.json"]) {
   if (existsSync(join(root, f))) cpSync(join(root, f), join(live, f), { recursive: true, mode: constants.COPYFILE_FICLONE });
 }
 // Shared, not copied: packages and data (card database, decks, image cache).
-for (const f of ["node_modules", "data"]) symlinkSync(join(root, f), join(live, f), "dir");
+for (const f of ["node_modules", "data"]) symlinkSync(join(root, f), join(live, f), linkType(process.platform));
 
-const npx = process.platform === "win32" ? "npx.cmd" : "npx";
-if (spawnSync(npx, ["vite", "build", "--logLevel", "warn"], { cwd: live, stdio: "inherit" }).status !== 0) process.exit(1);
+// Node runs the tools' own entry points: no npx, so no shell needed on Windows.
+const tool = (path) => join(live, "node_modules", path);
+if (spawnSync(process.execPath, [tool("vite/bin/vite.js"), "build", "--logLevel", "warn"], { cwd: live, stdio: "inherit" }).status !== 0) process.exit(1);
 console.log(`Live copy in .live/. Edits to the working tree don't affect it until the next start.`);
-const server = spawn(npx, ["tsx", "server/index.ts"], { cwd: live, stdio: "inherit", env: { ...process.env, PORT: String(port) } });
+const server = spawn(process.execPath, [tool("tsx/dist/cli.mjs"), "server/index.ts"], { cwd: live, stdio: "inherit", env: { ...process.env, PORT: String(port) } });
 const stop = () => server.kill();
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
