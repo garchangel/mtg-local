@@ -129,7 +129,8 @@ export function logLines(rawEntries: Any[], events: Any[], base: LogContext): Li
   // Cards a spell or ability targeted in this batch: their tapping is the result, so it is said (Dispatch).
   const targeted = new Set<number>(pub.filter((e) => / is targeted by /.test(text(e.segments ?? [])) && e.segments?.[0]?.type === "CardName").map((e) => e.segments[0].value.object_id));
   const out: LifeLine[] = [];
-  let lastDamage: { card: Any; n: number } | null = null;
+  // Damage in this batch not yet matched to a lifelink gain. Combat logs every hit first, then every gain.
+  const unclaimed: { card: Any; n: number }[] = [];
 
   for (let i = 0; i < pub.length; i++) {
     const segs: Seg[] = pub[i].segments ?? [];
@@ -196,7 +197,7 @@ export function logLines(rawEntries: Any[], events: Any[], base: LogContext): Li
     // CR 120.3: damage to a player costs life; remember the source for a later lifelink gain or knockout.
     const dmg = /^.+ deals (\d+) (combat )?damage to (.+)$/.exec(raw);
     if (dmg && first?.type === "CardName") {
-      lastDamage = { card: first.value, n: Number(dmg[1]) };
+      unclaimed.push({ card: first.value, n: Number(dmg[1]) });
       const to = segs.slice(1).find((s) => s.type === "PlayerName")?.value.player_id;
       if (typeof to === "number") {
         ctx.lastHit.set(to, `${dmg[1]} ${dmg[2] ?? ""}damage from ${owned(first.value)}`);
@@ -215,10 +216,13 @@ export function logLines(rawEntries: Any[], events: Any[], base: LogContext): Li
       if (next[0]?.type === "CardName" && /'s effect resolves$/.test(text(next))) {
         src = owned(next[0].value);
         srcSeat = ctx.controller(next[0].value.object_id);
-      } else if (gain && lastDamage && lastDamage.n === n && ctx.controller(lastDamage.card.object_id) === who) {
+      } else if (gain) {
         // CR 702.15b: lifelink gains as much life as the damage its source dealt.
-        src = `lifelink, ${owned(lastDamage.card)}`;
-        srcSeat = who;
+        const k = unclaimed.findIndex((d) => d.n === n && ctx.controller(d.card.object_id) === who);
+        if (k >= 0) {
+          src = `lifelink, ${owned(unclaimed.splice(k, 1)[0]!.card)}`;
+          srcSeat = who;
+        }
       }
       if (!gain && src) {
         ctx.lastHit.set(who, `${n} life lost to ${src}`);

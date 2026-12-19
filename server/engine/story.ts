@@ -15,7 +15,7 @@ export interface StoryContext {
 }
 
 /**
- * What the engine's own log leaves out or orders oddly: a spell's cast before the "is targeted by" lines,
+ * What the engine's own log leaves out or orders oddly: a cast or activation before its "is targeted by" lines,
  * the source of each token, Ring temptations, monarch changes, mills, responses and resolutions while the stack is deep.
  */
 export function storyLines(lines: Line[], events: Any[], action: Any, ctx: StoryContext): Line[] {
@@ -23,7 +23,7 @@ export function storyLines(lines: Line[], events: Any[], action: Any, ctx: Story
   const names = ctx.name;
   const out = [...lines];
   for (let i = 1; i < out.length; i++) {
-    const cast = /^.+? casts? (.+?)( targeting .*)?$/.exec(out[i]!.text);
+    const cast = /^.+? (?:casts?|activates? ability:) (.+?)( targeting .*)?$/.exec(out[i]!.text);
     if (!cast) continue;
     let j = i;
     while (j > 0 && new RegExp(`(is|are) targeted by ${cast[1]!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`).test(out[j - 1]!.text)) j--;

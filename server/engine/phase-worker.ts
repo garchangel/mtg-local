@@ -432,8 +432,11 @@ function view(viewer: number | null): GameView {
   // A spell mid-cast (choosing targets, paying) can still be hidden in an opponent's filtered view, though
   // casting makes it public (CR 601.2a). Name it from the full state unless it really is face down.
   let full: Any = null;
-  const stackName = (id: number): string => {
+  // `engineName`: the name the engine captured for a trigger; rule triggers with no card behind them
+  // (the monarch's draw, the initiative, speed) carry only that ("The Monarch").
+  const stackName = (id: number, engineName?: string): string => {
     const name = objName(st, id);
+    if (name === "a card" && engineName) return engineName;
     if (!/^a face-down/.test(name) && name !== "a card") return name;
     full ??= state(null).st;
     return full.objects?.[id]?.face_down ? name : objName(full, id);
@@ -450,7 +453,7 @@ function view(viewer: number | null): GameView {
       id: e.id,
       controller: e.controller,
       label: kind === "TriggeredAbility"
-        ? triggerText({ source_name: stackName(src), description: desc })
+        ? triggerText({ source_name: stackName(src, e.kind?.data?.source_name), description: desc })
         : kind === "Spell" ? stackName(src) : `${stackName(src)} (${keyword ? words(String(keyword)) : "ability"})`,
       ...(typeof desc === "string" && desc ? { text: effectText(desc, stackName(src), 600) } : {}),
       ...(typeof src === "number" ? { sourceId: src } : {}),
@@ -460,7 +463,7 @@ function view(viewer: number | null): GameView {
 
   // Abilities say so, or "X resolves" reads as the card being cast again.
   lastStack = (st.stack ?? []).map((e: Any) => {
-    const name = stackName(e.source_id ?? e.id);
+    const name = stackName(e.source_id ?? e.id, e.kind?.data?.source_name);
     const kind = e.kind?.type ?? "Spell";
     return { id: e.id, name: kind === "Spell" ? name : `${name}'s ${kind === "TriggeredAbility" ? "trigger" : "ability"}` };
   });

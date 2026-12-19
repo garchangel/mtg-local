@@ -37,6 +37,19 @@ test("lifelink gains name the creature; plain gains name their trigger", () => {
   ]);
 });
 
+test("several lifelink hits before their gains each name their own creature", () => {
+  const out = logLines([
+    E("Combat", "Essential", C(30, "Sunblast Angel"), T(" deals "), N(6), T(" combat damage to "), P(2)),
+    E("Combat", "Essential", C(47, "Righteous Valkyrie"), T(" deals "), N(6), T(" combat damage to "), P(2)),
+    E("Life", "Essential", P(0), T(" gains "), N(6), T(" life")),
+    E("Life", "Essential", P(0), T(" gains "), N(6), T(" life")),
+  ], [], ctx());
+  assert.deepEqual(texts(out).slice(2), [
+    "You gain 6 life (lifelink, your Sunblast Angel)",
+    "You gain 6 life (lifelink, your Righteous Valkyrie)",
+  ]);
+});
+
 test("a knockout says why and names the last hit, even from an earlier turn", () => {
   const c = ctx();
   logLines([E("Combat", "Essential", C(400, "Lathliss, Dragon Queen"), T(" deals "), N(6), T(" combat damage to "), P(1))], [], c);

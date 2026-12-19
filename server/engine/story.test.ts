@@ -14,6 +14,11 @@ test("a cast comes before the lines saying what it targets", () => {
   assert.deepEqual(out.map((l) => l.text), ["You cast Gollum's Bite", "Soldier is targeted by Gollum's Bite"]);
 });
 
+test("an activation comes before the lines saying what it targets", () => {
+  const out = storyLines(L("AI 3 is targeted by Loran of the Third Path", "AI 4 activates ability: Loran of the Third Path"), [], undefined, ctx());
+  assert.deepEqual(out.map((l) => l.text), ["AI 4 activates ability: Loran of the Third Path", "AI 3 is targeted by Loran of the Third Path"]);
+});
+
 test("tokens name their source, Ring temptations are logged", () => {
   const out = storyLines(L("Eldrazi Spawn token is created"), [
     { type: "TokenCreated", data: { object_id: 50, name: "Eldrazi Spawn", source_id: 7 } },

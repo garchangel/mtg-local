@@ -5,6 +5,10 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+- The play log names the monarch's end-step draw ("The Monarch's trigger resolves") instead of "a card's trigger".
+- Several lifelink creatures hitting at once each get their own "gains N life (lifelink, ...)" line, instead of
+  "gains 6 life (x2)" with no source.
+- An activated ability is logged before the lines saying what it targets, as spells already were.
 - The Precons tab lists every Commander precon released so far, not only the last 12 months. Use the filter to
   find one by name, set or set code.
 - Choices where you pick which player chooses ("an opponent chooses", or whose cards are chosen from next) say so
