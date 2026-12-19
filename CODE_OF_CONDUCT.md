@@ -17,8 +17,8 @@ This is a free fan project about a game. Keep it friendly.
 
 ## Reporting
 
-Use GitHub's **Report content** option on the comment, issue or pull request and choose to report it to the
-repository's maintainers. Reports are kept private.
+Use GitHub's **Report content** option (the `...` menu on the comment, issue or pull request). It reaches
+GitHub's staff privately, and they act on abuse across GitHub. Maintainers also act on what they see here.
 
 ## What happens
 
