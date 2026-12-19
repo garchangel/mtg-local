@@ -7,12 +7,12 @@ export async function preconsScreen(root: HTMLElement): Promise<void> {
   const body = h("div", { class: "empty" }, "Loading precons from MTGJSON...");
   root.replaceChildren(h("div", { class: "page" },
     h("div", { class: "page-head" },
-      h("div", {}, h("h2", {}, "Recent Commander precons"),
-        h("p", {}, "Official preconstructed decks released in the last 12 months. Import one to play it or face it."))),
+      h("div", {}, h("h2", {}, "Commander precons"),
+        h("p", {}, "Every official preconstructed Commander deck, newest first. Import one to play it or face it."))),
     body));
   try {
     const precons = await api.precons();
-    if (!precons.length) return void (body.textContent = "No Commander precons released in the last 12 months.");
+    if (!precons.length) return void (body.textContent = "No Commander precons found.");
     const cards = precons.map((p) => {
       const btn = h("button", { class: p.imported ? "" : "primary" }, icon(p.imported ? Check : Download), p.imported ? "Imported" : "Import");
       btn.disabled = p.imported;

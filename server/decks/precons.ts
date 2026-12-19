@@ -1,4 +1,4 @@
-// Recent Commander precons from MTGJSON. Moxfield blocks automated imports, so
+// Commander precons from MTGJSON. Moxfield blocks automated imports, so
 // MTGJSON's static deck files are the source: official lists, Scryfall ids included.
 import type { DatabaseSync } from "node:sqlite";
 import { DAY_MS } from "../config.ts";
@@ -39,19 +39,19 @@ export interface MtgjsonDeck {
   mainBoard?: MtgjsonCard[];
 }
 
-export function filterRecent(entries: DeckListEntry[], now: Date, days = 365): PreconSummary[] {
-  const cutoff = new Date(now.getTime() - days * DAY_MS).toISOString().slice(0, 10);
+/** Every released Commander deck, newest first. Announced decks not yet out are left off. */
+export function filterPrecons(entries: DeckListEntry[], now: Date): PreconSummary[] {
   const today = now.toISOString().slice(0, 10);
   return entries
-    .filter((e) => e.type === "Commander Deck" && e.releaseDate >= cutoff && e.releaseDate <= today)
+    .filter((e) => e.type === "Commander Deck" && e.releaseDate <= today)
     .sort((a, b) => b.releaseDate.localeCompare(a.releaseDate) || a.name.localeCompare(b.name))
     .map((e) => ({ fileName: e.fileName, name: e.name, setCode: e.code, releaseDate: e.releaseDate }));
 }
 
-export async function listRecentPrecons(db: DatabaseSync, now = new Date()): Promise<PreconSummary[]> {
+export async function listPrecons(db: DatabaseSync, now = new Date()): Promise<PreconSummary[]> {
   const body = await fetchJsonCached<{ data: DeckListEntry[] }>(db, `${BASE}/DeckList.json`, DAY_MS);
   const setName = db.prepare("SELECT json_extract(raw, '$.set_name') AS n FROM cards WHERE set_code = ? LIMIT 1");
-  return filterRecent(body.data, now).map((p) => {
+  return filterPrecons(body.data, now).map((p) => {
     const n = (setName.get(p.setCode.toLowerCase()) as { n: string | null } | undefined)?.n;
     return n ? { ...p, setName: n } : p;
   });

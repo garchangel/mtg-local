@@ -13,7 +13,7 @@ import { contentType, getImage, SIZES, type ImageSize } from "./cards/images.ts"
 import { parseDeckText, resolve } from "./decks/parse.ts";
 import { inferCommander, validateDeck, type DeckCard } from "./decks/validate.ts";
 import { deleteDeck, getDeck, listDecks, saveDeck, toDeckCards, type DeckRow } from "./decks/repo.ts";
-import { fetchPrecon, listRecentPrecons, mtgjsonToRows } from "./decks/precons.ts";
+import { fetchPrecon, listPrecons, mtgjsonToRows } from "./decks/precons.ts";
 import { aiChoices, attachGameSockets, closeLobby, createGame, deckProblem, listGames, liveGames, lobbyById, lobbyList, lobbyViewOf, openLobbyFor, rematch, startLobby } from "./games.ts";
 import { hold, leave, type GameSetup } from "./lobby.ts";
 import { fetchArchidekt } from "./decks/archidekt.ts";
@@ -148,7 +148,7 @@ const routes: [string, RegExp, Handler][] = [
   }],
 
   ["GET", /^\/api\/precons$/, async (_q, res) => {
-    const precons = await listRecentPrecons(db);
+    const precons = await listPrecons(db);
     const imported = new Set(listDecks(db).map((d) => d.notes).filter(Boolean));
     send(res, 200, precons.map((p) => ({ ...p, imported: imported.has(`precon:${p.fileName}`) })));
   }],

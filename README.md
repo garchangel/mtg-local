@@ -4,7 +4,7 @@ Play Magic: The Gathering Commander on your own machine, 2 to 4 players, against
 your network, with your own decks. Free, local, and unofficial.
 
 - Paste a decklist (Moxfield, Arena, MTGO or Archidekt text), fetch one by Archidekt link, or import a Commander
-  precon from the last 12 months. Edit decks later; a Maybeboard section is kept but not played.
+  precon (every Commander precon released so far). Edit decks later; a Maybeboard section is kept but not played.
 - Per deck: the engine's Commander bracket estimate, popular cards for the commander (EDHREC) and combos the deck
   has or is one card away from (Commander Spellbook). Both sources are unofficial and cached for a week.
 - The table is drawn with PixiJS in the spirit of MTG Arena's match screen. Drag cards to play them and hover to zoom.

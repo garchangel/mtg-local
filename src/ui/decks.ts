@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, Download, Lightbulb, Pencil, Plus, Swords, Trash2 } from "lucide";
+import { Check, CircleAlert, CircleCheck, Download, Lightbulb, Pencil, Plus, Swords, Trash2 } from "lucide";
 import { api, BRACKET_NAME, BRACKET_NUMBER, deckText, imageUrl, type Combo, type DeckSummary, type ParsePreview } from "../net/api";
 import { errorText, h, pips } from "./dom";
 import { icon } from "./icons";
@@ -118,15 +118,19 @@ export async function decksScreen(root: HTMLElement): Promise<void> {
   };
 
   const tile = (d: DeckSummary) => {
-    const del = h("button", { class: "ghost danger", "aria-label": `Delete ${d.name}` }, icon(Trash2));
+    const del = h("button", { class: "ghost danger", "aria-label": `Delete ${d.name}`, title: "Delete" }, icon(Trash2));
     del.addEventListener("click", async () => {
       // Two-step delete without browser dialogs: first click arms, second deletes.
       if (!del.classList.contains("armed")) {
         del.classList.add("armed");
-        del.replaceChildren(icon(Trash2), "Confirm");
+        // Icon only: the tile's four buttons share one row, so a text label would overflow it.
+        del.replaceChildren(icon(Check));
+        del.title = del.ariaLabel = `Click again to delete ${d.name}`;
         setTimeout(() => {
           del.classList.remove("armed");
           del.replaceChildren(icon(Trash2));
+          del.title = "Delete";
+          del.ariaLabel = `Delete ${d.name}`;
         }, 3000);
         return;
       }
@@ -156,7 +160,7 @@ export async function decksScreen(root: HTMLElement): Promise<void> {
     if (!decks.length) grid.replaceWith(emptyState);
     else if (!grid.isConnected) emptyState.replaceWith(grid);
   };
-  const emptyState = h("div", { class: "empty" }, "No decks yet. Paste a list, or import a recent precon from the Precons tab.");
+  const emptyState = h("div", { class: "empty" }, "No decks yet. Paste a list, or import a precon from the Precons tab.");
 
   save.addEventListener("click", async () => {
     save.disabled = true;

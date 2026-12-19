@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { filterRecent, mtgjsonToRows, type MtgjsonDeck } from "./precons.ts";
+import { filterPrecons, mtgjsonToRows, type MtgjsonDeck } from "./precons.ts";
 
 const fixture = JSON.parse(
   readFileSync(new URL("./fixtures/mtgjson-CallingAllAngels_FDC.json", import.meta.url), "utf8"),
@@ -16,7 +16,7 @@ test("MTGJSON precon maps to a 100-card deck with one commander", () => {
   assert.ok(rows.every((r) => r.oracleId && r.printing));
 });
 
-test("filterRecent keeps only Commander decks from the last year, newest first", () => {
+test("filterPrecons keeps every released Commander deck, newest first", () => {
   const entries = [
     { code: "A", fileName: "Old_A", name: "Old", releaseDate: "2025-01-01", type: "Commander Deck" },
     { code: "B", fileName: "New_B", name: "New", releaseDate: "2026-11-13", type: "Commander Deck" },
@@ -24,6 +24,6 @@ test("filterRecent keeps only Commander decks from the last year, newest first",
     { code: "D", fileName: "Theme_D", name: "Theme", releaseDate: "2026-06-01", type: "Theme Deck" },
     { code: "E", fileName: "Future_E", name: "Future", releaseDate: "2027-02-01", type: "Commander Deck" },
   ];
-  const r = filterRecent(entries, new Date("2026-12-09T00:00:00Z"));
-  assert.deepEqual(r.map((p) => p.fileName), ["New_B", "Mid_C"]);
+  const r = filterPrecons(entries, new Date("2026-12-09T00:00:00Z"));
+  assert.deepEqual(r.map((p) => p.fileName), ["New_B", "Mid_C", "Old_A"]);
 });

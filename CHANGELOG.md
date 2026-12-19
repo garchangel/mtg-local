@@ -5,6 +5,10 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+- The Precons tab lists every Commander precon released so far, not only the last 12 months. Use the filter to
+  find one by name, set or set code.
+- Deleting a deck no longer pushes the confirm button out of its tile: the second click is a red check mark.
+
 ## 1.0.0 (2026-12-19)
 
 Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
