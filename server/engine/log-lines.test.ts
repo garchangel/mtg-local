@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { collapse, logLines, ownedPhrase, type LogContext } from "./log-lines.ts";
+import { collapse, logLines, mayLine, ownedPhrase, type LogContext } from "./log-lines.ts";
 
 // Entry shapes as the engine writes them (recorded from real games).
 const P = (id: number) => ({ type: "PlayerName", value: { name: `Player ${id + 1}`, player_id: id } });
@@ -152,4 +152,9 @@ test("life lost is tallied by the seat that caused it", () => {
   logLines([E("Damage", "Essential", C(67, "Ogre"), T(" deals "), N(3), T(" combat damage to "), P(0))], [], { ...ctx(), hurtBySeat });
   logLines([E("Damage", "Essential", C(67, "Ogre"), T(" deals "), N(2), T(" damage to "), P(0))], [], { ...ctx(), hurtBySeat });
   assert.deepEqual([...hurtBySeat.get(0)!], [[1, 5]], "seat 1 controls the Ogre");
+});
+
+test("a declined may names the seat, card and effect", () => {
+  assert.equal(mayLine("AI 3", "Foundation Breaker", "You may destroy target artifact or enchantment.", false), "AI 3 skips Foundation Breaker: destroy target artifact or enchantment");
+  assert.equal(mayLine("AI 2", "Rhystic Study", "", true), "AI 2 uses Rhystic Study's optional effect");
 });

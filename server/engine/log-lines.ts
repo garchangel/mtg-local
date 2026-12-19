@@ -79,6 +79,12 @@ function list(names: string[]): string {
 
 type LifeLine = Line & { life?: { key: string; who: number[]; gain: boolean; n: number; src: string } };
 
+/** A yes/no "may" answer (CR 603.5), which the engine does not log: "AI 3 skips Foundation Breaker: destroy target artifact". */
+export function mayLine(who: string, source: string, description: string, accept: boolean): string {
+  const what = description.trim().replace(/\.$/, "").replace(/^(?:you|they) may /i, "");
+  return `${who} ${accept ? "uses" : "skips"} ${source}${what ? `: ${what}` : "'s optional effect"}`;
+}
+
 export function logLines(rawEntries: Any[], events: Any[], base: LogContext): Line[] {
   // A token that died is gone from the state by now; the engine's zone-change record still knows it.
   const rec = new Map<number, Any>();

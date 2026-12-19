@@ -16,7 +16,7 @@ import { creatureList } from "./board-text.ts";
 import { canonical, noteTry, retrying, type Tries } from "./retry-guard.ts";
 import { pickFate, pickPrompt } from "./pick-fate.ts";
 import { manaLabel, manaPrompt, withManaActions } from "./mana-labels.ts";
-import { collapse, logLines, ownedPhrase, whose, type Line } from "./log-lines.ts";
+import { collapse, logLines, mayLine, ownedPhrase, whose, type Line } from "./log-lines.ts";
 import type { ActionOption, AttackChoice, BlockChoice, CardView, GameView, PassingView, PlayerView, StackItem, Target, Zone, DieRoll } from "./adapter.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -930,6 +930,19 @@ function aiPreview(seat: number, difficulty: string): Any {
   };
 }
 
+/** An AI seat's answer to a "may" effect, read before it is submitted (the engine logs only what then happens). */
+function aiMay(seat: number, action: Any): Line | null {
+  if (action?.type !== "DecideOptionalEffect") return null;
+  const { st } = state(null);
+  if (st.waiting_for?.type !== "OptionalEffectChoice") return null;
+  const d = st.waiting_for.data ?? {};
+  return { seat, text: mayLine(seatName(seat), d.source_display_name ?? objName(st, d.source_id), String(d.description ?? ""), !!action.data?.accept) };
+}
+
+function withMay<T extends { logs: Line[] }>(may: Line | null, res: T): T {
+  return may ? { ...res, logs: [may, ...res.logs] } : res;
+}
+
 /** Act for an AI seat. With an option id, submit that legal action; otherwise use the engine AI. */
 function aiAct(seat: number, difficulty: string, optionId: string | null): Any {
   if (optionId) {
@@ -946,7 +959,8 @@ function aiAct(seat: number, difficulty: string, optionId: string | null): Any {
     }
     noteTry(tries, seat, state(seat).st, chosen);
     checkpoint = null;
-    return { ...submit(seat, optionId, false), acted: true, passed: chosen?.type === "PassPriority", play: aiPlay(seat, chosen) };
+    const may = aiMay(seat, chosen);
+    return { ...withMay(may, submit(seat, optionId, false)), acted: true, passed: chosen?.type === "PassPriority", play: aiPlay(seat, chosen) };
   }
   checkpoint = null;
   const reused = previewed?.seat === seat && previewed.difficulty === difficulty ? previewed.p : null;
@@ -960,14 +974,16 @@ function aiAct(seat: number, difficulty: string, optionId: string | null): Any {
   const mine = styled(seat, p.action);
   if (mine !== p.action) {
     noteTry(tries, seat, state(seat).st, mine);
+    const may = aiMay(seat, mine);
     const r = w.submit_action(seat, mine);
     if (!rejected(r)) {
       legalCache = null;
-      return { ...outcome(r, mine), acted: true, passed: mine?.type === "PassPriority", play: aiPlay(seat, mine) };
+      return { ...withMay(may, outcome(r, mine)), acted: true, passed: mine?.type === "PassPriority", play: aiPlay(seat, mine) };
     }
   }
   const before = tries.get(seat);
   noteTry(tries, seat, state(seat).st, p.action);
+  const may = aiMay(seat, p.action);
   const r = w.submit_ai_action_proposal(p.token, seat, p.action);
   // The engine voids a proposal on any change to the game; if one slipped past `previewed`, search again.
   if (reused && r?.status === "stale") {
@@ -978,7 +994,7 @@ function aiAct(seat: number, difficulty: string, optionId: string | null): Any {
   const err = rejected(r);
   if (err) throw new Error(`AI action rejected: ${err}`);
   legalCache = null;
-  return { ...outcome(r, p.action), acted: true, passed: p.action?.type === "PassPriority", play: aiPlay(seat, p.action) };
+  return { ...withMay(may, outcome(r, p.action)), acted: true, passed: p.action?.type === "PassPriority", play: aiPlay(seat, p.action) };
 }
 
 /** The table from `seat`'s side, for its style. */
