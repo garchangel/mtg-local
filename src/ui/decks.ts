@@ -1,6 +1,7 @@
 import { Check, CircleAlert, CircleCheck, Download, Lightbulb, Pencil, Plus, Swords, Trash2 } from "lucide";
 import { api, BRACKET_NAME, BRACKET_NUMBER, deckText, imageUrl, type Combo, type DeckSummary, type ParsePreview } from "../net/api";
 import { errorText, h, pips } from "./dom";
+import { DECK_SORTS, listDecks, type DeckSort } from "./deck-list";
 import { icon } from "./icons";
 
 export async function decksScreen(root: HTMLElement): Promise<void> {
@@ -154,10 +155,28 @@ export async function decksScreen(root: HTMLElement): Promise<void> {
             del))));
   };
 
+  // Search and sort, for players with many decks. The sort choice is kept between visits.
+  let all: DeckSummary[] = [];
+  const search = h("input", { type: "search", placeholder: "Search name or commander, or colors like ub", "aria-label": "Search decks" });
+  const sortBy = h("select", { "aria-label": "Sort decks" }, ...DECK_SORTS.map((o) => h("option", { value: o.id }, o.label)));
+  sortBy.value = DECK_SORTS.some((o) => o.id === localStorage.getItem("deckSort")) ? localStorage.getItem("deckSort")! : "recent";
+  const count = h("span", { class: "muted small" });
+  const toolbar = h("div", { class: "deck-toolbar" }, search, sortBy, count);
+  const noMatch = h("div", { class: "empty hidden" }, "No deck matches that search.");
+  const render = () => {
+    const shown = listDecks(all, search.value, sortBy.value as DeckSort);
+    grid.replaceChildren(...shown.map(tile));
+    count.textContent = shown.length === all.length ? `${all.length} deck${all.length === 1 ? "" : "s"}` : `${shown.length} of ${all.length} decks`;
+    noMatch.classList.toggle("hidden", shown.length > 0);
+  };
+  search.addEventListener("input", render);
+  sortBy.addEventListener("change", () => { localStorage.setItem("deckSort", sortBy.value); render(); });
+
   const refresh = async () => {
-    const decks = await api.decks();
-    grid.replaceChildren(...decks.map(tile));
-    if (!decks.length) grid.replaceWith(emptyState);
+    all = await api.decks();
+    render();
+    toolbar.classList.toggle("hidden", !all.length);
+    if (!all.length) grid.replaceWith(emptyState);
     else if (!grid.isConnected) emptyState.replaceWith(grid);
   };
   const emptyState = h("div", { class: "empty" }, "No decks yet. Paste a list, or import a precon from the Precons tab.");
@@ -189,6 +208,6 @@ export async function decksScreen(root: HTMLElement): Promise<void> {
         h("label", { class: "field", for: "deck-text" }, "Decklist", text,
           h("div", { class: "help" }, "Moxfield, Arena, MTGO or Archidekt text. Moxfield's plain export works as is (its first card is the commander); otherwise mark the commander with *CMDR* or a Commander section. A Maybeboard section is kept but not played.")),
         h("div", { class: "row" }, save, cancelEdit), preview),
-      h("section", {}, details, grid))));
+      h("section", {}, details, toolbar, noMatch, grid))));
   await refresh();
 }

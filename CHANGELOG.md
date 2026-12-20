@@ -5,6 +5,8 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+- Decks page: a search box (deck name, commander, "precon", or colors like `ub`) and a sort menu (recently
+  changed, name, commander, most colors, remembered), with a count such as "12 of 40 decks".
 - Choices that showed the engine's own names now say what they do:
   - A creature that enters attacking (Rootha's Elemental tokens and the like): "Elemental enters the battlefield
     attacking. Choose who it attacks." with buttons "Attack AI 2", "Attack Jace (AI 3's planeswalker)".
