@@ -3,7 +3,9 @@
 Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it was tested with
 (`engine.version`, prebuilt as GitHub release `engine-<commit>`). Make one with `bash scripts/release.sh X.Y.Z`.
 
-## Unreleased
+## 1.2.0 (2026-12-20)
+
+Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
 
 - Graveyard effects that reach each opponent or each player (Kefka, Dancing Mad; Espers to Magicite) say whose
   graveyards were empty, so a player with nothing to take doesn't look skipped. Free-cast windows list the cards on
