@@ -127,6 +127,15 @@ export interface WaitingView {
   block?: BlockChoice;
   /** Card choices, viewer only: what picking a card does and where the others go, for tile labels. */
   pickFate?: PickFate;
+  /** A card choice the engine lists no combinations for (escape: exile five of 13): pick any `min` to `max` of `cards`. */
+  choose?: CardsChoice;
+}
+
+export interface CardsChoice {
+  revision: number;
+  cards: number[];
+  min: number;
+  max: number;
 }
 
 /** Tile labels: `chosen` on picked cards, `rest` on the others. */
@@ -253,6 +262,8 @@ export interface EngineAdapter {
   declareAttacks(seat: number, revision: number, attacks: [number, number][]): Promise<void>;
   /** Declare blockers as [blocker card id, attacker card id] pairs. */
   declareBlocks(seat: number, revision: number, blocks: [number, number][]): Promise<void>;
+  /** Answer a `choose` card choice with the picked card ids. */
+  chooseCards(seat: number, revision: number, cards: number[]): Promise<void>;
   /** Set a priority-passing preference or start/stop an auto-pass session for this seat. */
   setPassing(seat: number, req: PassingRequest): Promise<void>;
   /** Take back the seat's last action, if the engine admits it (no other player acted since). */

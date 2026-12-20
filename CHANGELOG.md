@@ -8,6 +8,9 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 - A refused attack says why: "Psychosis Crawler, 2 Wizards and Trance Kuja must attack this combat if able (AI 3's
   Kardur, Doomscourge).", a required attack at the wrong player names the allowed ones, and can't-attack creatures
   name their cause. While building the attack, the bar lists the creatures that still must attack.
+- Escape and other costs that exile several cards from a graveyard (Kroxa, Titan of Death's Hunger) open the card
+  picker; before, the engine listed no choices and the cost could not be paid.
+- Cards show English, bordered printings: borderless and non-English printings are skipped while another exists.
 
 ## 1.2.0 (2026-12-20)
 

@@ -32,6 +32,7 @@ export type ClientMessage =
   | { type: "action"; actionId: string }
   | { type: "attack"; revision: number; attacks: [number, number][] }
   | { type: "block"; revision: number; blocks: [number, number][] }
+  | { type: "pick"; revision: number; cards: number[] }
   | { type: "passing"; req: PassingRequest }
   | { type: "undo" }
   | { type: "pace"; ms: number };

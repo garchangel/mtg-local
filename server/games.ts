@@ -613,6 +613,7 @@ export function attachGameSockets(wss: WebSocketServer): void {
           | { type: "action"; actionId: string }
           | { type: "attack"; revision: number; attacks: [number, number][] }
           | { type: "block"; revision: number; blocks: [number, number][] }
+          | { type: "pick"; revision: number; cards: number[] }
           | { type: "passing"; req: PassingRequest }
           | { type: "undo" }
           | { type: "pace"; ms: number };
@@ -644,6 +645,11 @@ export function attachGameSockets(wss: WebSocketServer): void {
           }
           if (msg.type === "attack") await s.adapter.declareAttacks(seat, msg.revision, pairs);
           else await s.adapter.declareBlocks(seat, msg.revision, pairs);
+          void drive(s, true);
+        } else if (msg.type === "pick") {
+          const s = joined();
+          if (!Number.isInteger(msg.revision) || !Array.isArray(msg.cards) || !msg.cards.every(Number.isInteger)) throw new Error("malformed pick");
+          await s.adapter.chooseCards(seatOf(s), msg.revision, msg.cards);
           void drive(s, true);
         } else if (msg.type === "passing") {
           const s = joined();

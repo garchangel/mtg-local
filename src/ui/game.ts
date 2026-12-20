@@ -304,9 +304,13 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   function openPicker(choices: ActionOption[]): void {
     const cards = view?.pick ?? [];
     const fate = view?.waiting.pickFate;
-    const sizes = [...new Set(choices.map((a) => a.cardIds!.length))].sort((a, b) => a - b);
+    // A free choice (escape's "exile five") has no listed combinations: any min..max of the cards goes.
+    const free = view?.waiting.choose;
+    const sizes = free ? Array.from({ length: free.max - free.min + 1 }, (_, i) => free.min + i)
+      : [...new Set(choices.map((a) => a.cardIds!.length))].sort((a, b) => a - b);
     const need = sizes.length === 1 ? `${sizes[0]}` : `${sizes[0]} to ${sizes[sizes.length - 1]}`;
-    const match = () => choices.find((a) => a.cardIds!.length === pickSel.size && a.cardIds!.every((id) => pickSel.has(id)));
+    const match = () => (free ? (sizes.includes(pickSel.size) ? true : undefined)
+      : choices.find((a) => a.cardIds!.length === pickSel.size && a.cardIds!.every((id) => pickSel.has(id))));
     const confirm = h("button", { class: "primary" }, "Confirm");
     const count = h("span", { class: "muted" });
     const refresh = () => {
@@ -346,7 +350,8 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       const m = match();
       if (!m) return;
       closePick?.();
-      socket.act(m.id);
+      if (free) socket.pick(free.revision, [...pickSel]);
+      else if (m !== true) socket.act(m.id);
     });
     closePick = openPanel(view?.waiting.prompt ?? "Choose cards", h("div", { class: "picker" }, grid, h("div", { class: "picker-foot" }, count, confirm)));
     refresh();
@@ -572,13 +577,14 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     const cardPlays = actions.filter((a) => a.cardId !== undefined).length;
     passAction = actions.find((a) => a.kind === "PassPriority");
     const choices = cardChoices(actions);
-    const key = choices.map((a) => a.id).join();
+    const free = view?.waiting.choose;
+    const key = free ? `free:${free.revision}` : choices.map((a) => a.id).join();
     if (key !== pickKey) {
       pickKey = key;
       pickSel = new Set();
       closePick?.();
       closePick = null;
-      if (choices.length) openPicker(choices);
+      if (choices.length || free) openPicker(choices);
     }
     // Named choices (a card type, a creature type, a card name) open a window; long lists get a search box.
     const named = actions.filter((a) => a.kind === "ChooseOption");
@@ -592,7 +598,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       if (nameChoices.length) openNamePicker(nameChoices);
     }
     const rest = actions.filter((a) => a.cardId === undefined && a !== passAction && !choices.includes(a) && !nameChoices.includes(a));
-    if (choices.length) rest.unshift({ id: "pick", kind: "Pick", label: "Choose cards..." });
+    if (choices.length || free) rest.unshift({ id: "pick", kind: "Pick", label: "Choose cards..." });
     if (nameChoices.length) rest.unshift({ id: "name", kind: "Pick", label: "Choose..." });
     const run = (a: ActionOption) => (a.id === "pick" ? openPicker(choices) : a.id === "name" ? openNamePicker(nameChoices) : socket.act(a.id));
     // With no pass available the first real choice is the expected one; give it the primary style.

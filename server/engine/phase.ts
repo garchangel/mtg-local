@@ -250,6 +250,11 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
       emit(await rpc.call<Logs>("declareBlocks", seat, revision, blocks));
     },
 
+    async chooseCards(seat, revision, cards) {
+      chose(seat);
+      emit(await rpc.call<Logs>("chooseCards", seat, revision, cards));
+    },
+
     async setPassing(seat, req) {
       if (req.type === "pass-turn" || req.type === "pass-to-my-turn") {
         const v = await rpc.call<GameView>("view", seat);

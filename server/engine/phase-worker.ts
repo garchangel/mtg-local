@@ -20,7 +20,7 @@ import { canonical, giveUp, noteTry, retrying, type Tries } from "./retry-guard.
 import { pickFate, pickPrompt } from "./pick-fate.ts";
 import { manaLabel, manaPrompt, withManaActions } from "./mana-labels.ts";
 import { collapse, logLines, mayLine, ownedPhrase, whose, type Line } from "./log-lines.ts";
-import type { ActionOption, AttackChoice, BlockChoice, CardView, GameView, PassingView, PlayerView, StackItem, Target, Zone, DieRoll } from "./adapter.ts";
+import type { ActionOption, AttackChoice, BlockChoice, CardsChoice, CardView, GameView, PassingView, PlayerView, StackItem, Target, Zone, DieRoll } from "./adapter.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
@@ -500,12 +500,13 @@ function view(viewer: number | null): GameView {
     stack,
     waiting: { seat, kind: wf.type, prompt: promptFor(st, wf), sourceId: decisionSource(wf), attack: viewer !== null && seat === viewer ? attackChoice(st, wf, derived) : undefined,
       block: viewer !== null && seat === viewer ? blockChoice(wf, derived) : undefined,
-      pickFate: viewer !== null && seat === viewer ? pickFate(wf) ?? undefined : undefined },
+      pickFate: viewer !== null && seat === viewer ? pickFate(wf) ?? undefined : undefined,
+      choose: viewer !== null && seat === viewer ? cardsChoice(wf, derived, viewer) : undefined },
     ...(viewer !== null ? { passing: passingView(st, viewer) } : {}),
     over: wf.type === "GameOver",
     winner: wf.type === "GameOver" ? (wf.data?.winner ?? null) : null,
     ...(viewer !== null && checkpoint?.seat === viewer && wf.type !== "GameOver" ? { canUndo: true } : {}),
-    ...(viewer !== null && seat === viewer && wf.type !== "Priority" ? pickCards(st, viewer) : {}),
+    ...(viewer !== null && seat === viewer && wf.type !== "Priority" ? pickCards(st, viewer, wf, derived) : {}),
     ...(st.day_night === "Day" || st.day_night === "Night" ? { dayNight: st.day_night === "Day" ? "day" as const : "night" as const } : {}),
   };
 }
@@ -579,6 +580,34 @@ function blockChoice(wf: Any, derived: Any): BlockChoice | undefined {
     revision: derived.state_revision ?? -1,
     blockers: (d.valid_blocker_ids ?? []).map((id: number) => ({ id, attackers: targets[String(id)] ?? [] })),
   };
+}
+
+/**
+ * A cost paid by choosing cards (escape's "exile five other cards") where the engine lists no SelectCards
+ * combinations, so the player picks freely. The engine wants exactly `count` unless it states a smaller minimum.
+ */
+function cardsChoice(wf: Any, derived: Any, seat: number): CardsChoice | undefined {
+  const d = wf?.data ?? {};
+  if (wf?.type !== "PayCost" || !Array.isArray(d.choices) || !d.choices.length) return undefined;
+  if (legal(seat).options.some((o) => o.cardIds)) return undefined;
+  const max = Number(d.count ?? 1);
+  return { revision: derived.state_revision ?? -1, cards: d.choices, min: Number(d.min_count) || max, max };
+}
+
+function chooseCards(seat: number, revision: number, cards: number[]) {
+  const { st, derived } = state(seat);
+  const c = cardsChoice(st.waiting_for, derived, seat);
+  if (!c || actorOf(st, derived) !== seat) throw new Error("no card choice to answer");
+  if (c.revision !== revision) throw new Error("stale action: the game moved on, choose again");
+  if (cards.length < c.min || cards.length > c.max || !cards.every((id) => c.cards.includes(id))) {
+    throw new Error(`Choose ${c.min === c.max ? c.max : `${c.min} to ${c.max}`} of the offered cards.`);
+  }
+  legalCache = null;
+  capture_(seat);
+  const r = w.submit_action(seat, { type: "SelectCards", data: { cards } });
+  const err = rejected(r);
+  if (err) throw new Error(`Not allowed: ${err}`);
+  return { ...outcome(r) };
 }
 
 /** Submits a client-built combat declaration; the engine validates the whole declaration. */
@@ -840,8 +869,8 @@ function decisionText(st: Any): string {
 }
 
 /** Cards offered by a choose-cards prompt (they may be in a library or hand), for the picker. */
-function pickCards(st: Any, seat: number): { pick?: CardView[] } {
-  const ids = new Set(legal(seat).options.flatMap((o) => o.cardIds ?? []));
+function pickCards(st: Any, seat: number, wf: Any, derived: Any): { pick?: CardView[] } {
+  const ids = new Set([...legal(seat).options.flatMap((o) => o.cardIds ?? []), ...(cardsChoice(wf, derived, seat)?.cards ?? [])]);
   const cards = [...ids].map((id) => st.objects[id]).filter(Boolean).map(cardView);
   return cards.length ? { pick: cards } : {};
 }
@@ -1247,7 +1276,7 @@ function bracket(commander: string[], mainDeck: string[]): Any {
   return w.estimate_bracket_for_deck({ deck: { commander, main_deck: mainDeck } }) ?? null;
 }
 
-const methods: Record<string, (...args: Any[]) => unknown> = { newGame, view, legal, submit, declareAttacks, declareBlocks, setPassing, aiPreview, aiAct, startWith, undo, bracket };
+const methods: Record<string, (...args: Any[]) => unknown> = { newGame, view, legal, submit, declareAttacks, declareBlocks, chooseCards, setPassing, aiPreview, aiAct, startWith, undo, bracket };
 
 parentPort!.on("message", (msg: { id: number; method: string; args: Any[] }) => {
   try {

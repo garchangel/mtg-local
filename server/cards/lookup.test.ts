@@ -18,7 +18,7 @@ test("a card named without a set gets its newest high-res paper printing, not a 
   assert.equal(look.byName("Sol Ring", "new", "1")?.scryfallId, "preview");
 });
 
-test("hand-drawn and poster printings are never the default while another exists", () => {
+test("hand-drawn, poster, borderless and non-English printings are never the default while another exists", () => {
   const db = openDb(":memory:");
   const add = db.prepare("INSERT INTO cards (scryfall_id, oracle_id, name, type_line, released_at, is_paper, raw) VALUES (?, ?, ?, 'Sorcery', ?, 1, ?)");
   const art = (artist: string) => JSON.stringify({ image_status: "highres_scan", artist });
@@ -30,7 +30,13 @@ test("hand-drawn and poster printings are never the default while another exists
   // Poster printings (Secret Lair, LTR): title and rules text are drawn into the art.
   add.run("clb", "o4", "Displacer Kitten", "2022-06-10", art("Campbell White"));
   add.run("poster", "o4", "Displacer Kitten", "2026-02-09", JSON.stringify({ image_status: "highres_scan", artist: "Josh Freydkis", promo_types: ["poster"] }));
+  add.run("black", "o5", "Saw in Half", "2022-04-29", art("Mathias Kollros"));
+  add.run("borderless", "o5", "Saw in Half", "2025-09-26", JSON.stringify({ image_status: "highres_scan", artist: "John Romita Jr.", border_color: "borderless" }));
+  add.run("m11", "o6", "Megrim", "2010-07-16", art("Nick Percival"));
+  add.run("spanish", "o6", "Megrim", "2011-01-01", JSON.stringify({ image_status: "highres_scan", artist: "Nick Percival", lang: "es" }));
   const look = createLookup(db);
+  assert.equal(look.byName("Megrim")?.scryfallId, "m11");
+  assert.equal(look.byName("Saw in Half")?.scryfallId, "black");
   assert.equal(look.byName("Displacer Kitten")?.scryfallId, "clb");
   assert.equal(look.byName("Feed the Swarm")?.scryfallId, "regular");
   assert.equal(look.byName("Sol Ring")?.scryfallId, "plain");

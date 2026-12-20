@@ -67,6 +67,10 @@ export class GameSocket {
     this.send({ type: "block", revision, blocks });
   }
 
+  pick(revision: number, cards: number[]): void {
+    this.send({ type: "pick", revision, cards });
+  }
+
   passing(req: PassingRequest): void {
     this.send({ type: "passing", req });
   }
