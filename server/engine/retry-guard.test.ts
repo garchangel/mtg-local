@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { noteTry, retrying, type Tries } from "./retry-guard.ts";
+import { giveUp, noteTry, retrying, type Tries } from "./retry-guard.ts";
 
 const cast = { type: "CastSpell", data: { object_id: 7 } };
 const board = (pool: number, tapped = false) => ({
@@ -31,4 +31,25 @@ test("any progress starts the count again, including spending floating mana", ()
   noteTry(tries, 0, board(1), pump);
   assert.equal(retrying(tries, 0, board(1), pump), true);
   assert.equal(retrying(tries, 0, board(1, true), pump), false, "a tapped permanent is a new spot");
+});
+
+test("an attack that keeps coming back (a tax it cannot pay, declined) is caught like a spell", () => {
+  const tries: Tries = new Map();
+  const st = board(0);
+  const attack = { type: "DeclareAttackers", data: { attacks: [[5, { type: "Player", data: 0 }]], bands: [] } };
+  for (let i = 0; i < 2; i++) {
+    assert.equal(retrying(tries, 1, st, attack), false);
+    noteTry(tries, 1, st, attack);
+  }
+  assert.equal(retrying(tries, 1, st, attack), true);
+});
+
+test("giving up: pass for a spell, no attack or no blocks for a declaration", () => {
+  const pass = { type: "PassPriority" };
+  const noAttack = { type: "DeclareAttackers", data: { attacks: [], bands: [] } };
+  assert.equal(giveUp(cast, [cast, pass]), pass);
+  assert.equal(giveUp({ type: "DeclareAttackers", data: { attacks: [[5, {}]], bands: [] } }, [noAttack]), noAttack);
+  assert.deepEqual(giveUp({ type: "DeclareAttackers", data: { attacks: [[5, {}]] } }, []), noAttack);
+  assert.deepEqual(giveUp({ type: "DeclareBlockers", data: { assignments: [[6, 5]] } }, []), { type: "DeclareBlockers", data: { assignments: [] } });
+  assert.equal(giveUp(cast, []), undefined);
 });

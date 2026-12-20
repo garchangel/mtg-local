@@ -1,5 +1,7 @@
 // Loop guard for AI seats. The engine AI can start a spell it cannot pay for, back out, and propose it again
-// forever; after two tries of the same spell or ability from the same spot, the seat passes instead.
+// forever; after two tries of the same spell or ability from the same spot, the seat passes instead. Attack and
+// block declarations loop the same way: a combat tax (Ghostly Prison, Propaganda) that cannot be paid is declined,
+// and the engine asks for the same declaration again. Those give up by declaring no attack or no blocks.
 // Pure: the worker passes in the game state and its per-seat map.
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -8,7 +10,7 @@ type Any = any;
 /** Per seat: the spot where it last started a spell or ability, which one, and how often. */
 export type Tries = Map<number, { spot: string; action: string; n: number }>;
 
-const STARTS = new Set(["CastSpell", "ActivateAbility"]);
+const STARTS = new Set(["CastSpell", "ActivateAbility", "DeclareAttackers", "DeclareBlockers"]);
 
 /** Key order differs between the engine's legal list and its AI proposal, so compare canonically. */
 export function canonical(v: Any): string {
@@ -42,4 +44,15 @@ export function noteTry(tries: Tries, seat: number, st: Any, action: Any): void 
   const key = canonical(action);
   const t = tries.get(seat);
   tries.set(seat, t && t.spot === here && t.action === key ? { ...t, n: t.n + 1 } : { spot: here, action: key, n: 1 });
+}
+
+/** What a seat that is going round in circles does instead of `action`: pass, or declare no attack or no blocks. */
+export function giveUp(action: Any, legal: Any[]): Any | undefined {
+  if (action?.type === "DeclareAttackers") {
+    return legal.find((a) => a.type === "DeclareAttackers" && !a.data?.attacks?.length) ?? { type: "DeclareAttackers", data: { attacks: [], bands: [] } };
+  }
+  if (action?.type === "DeclareBlockers") {
+    return legal.find((a) => a.type === "DeclareBlockers" && !a.data?.assignments?.length) ?? { type: "DeclareBlockers", data: { assignments: [] } };
+  }
+  return legal.find((a) => a.type === "PassPriority");
 }
