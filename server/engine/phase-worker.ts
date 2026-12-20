@@ -14,6 +14,7 @@ import { choiceLabel, choicePrompt, freeCastPrompt, modalFaceLabel, namedChoiceP
 import { allowsWipe, isStyle, onlyUntapsItself, styleAttacks, styleBlocks, styleTarget, type Table } from "./styles.ts";
 import { storyLines } from "./story.ts";
 import { creatureList } from "./board-text.ts";
+import { eachGraveyardScope, emptyGraveyardLine, type GraveyardScope } from "./graveyard-notes.ts";
 import { canonical, giveUp, noteTry, retrying, type Tries } from "./retry-guard.ts";
 import { pickFate, pickPrompt } from "./pick-fate.ts";
 import { manaLabel, manaPrompt, withManaActions } from "./mana-labels.ts";
@@ -46,7 +47,7 @@ let seats: SeatMeta[] = [];
 let printings: Record<string, string> = {}; // oracle id -> Scryfall printing id
 let gameId = "";
 /** The stack and active player as of the last view, to describe what an action responds to. */
-let lastStack: { id: number; name: string }[] = [];
+let lastStack: { id: number; name: string; controller?: number; graveyards?: GraveyardScope | null }[] = [];
 let lastActive = -1;
 /** Per seat, the last thing that cost them life, for the knockout line. */
 const lastHit = new Map<number, string>();
@@ -309,7 +310,15 @@ function promptFor(st: Any, wf: Any): string {
   if (wf.type === "ChooseXValue") return `${src(d.pending_cast?.object_id)}: choose a value for X (${d.min ?? 0} to ${d.max})`;
   if (wf.type === "CastOffer") {
     const k = variantName(d.kind);
-    if (k === "FreeCastWindow") return freeCastPrompt(d.kind?.data ?? d.kind);
+    if (k === "FreeCastWindow") {
+      // Whose card each is: with Kefka, Dancing Mad its owner loses life equal to its mana value.
+      const body = d.kind?.data ?? d.kind;
+      const names = (body?.candidates ?? []).map((id: number) => {
+        const owner = st.objects?.[id]?.owner;
+        return `${owner === d.player ? "your" : typeof owner === "number" ? `${seatName(owner)}'s` : ""} ${objName(st, id)}`.trim();
+      });
+      return freeCastPrompt(body, names);
+    }
     // The kind is adjacently tagged ({type, data}) for some offers and internally tagged for others.
     const body = d.kind?.data ?? d.kind ?? {};
     const id = body.object_id ?? body.hit_card;
@@ -472,7 +481,8 @@ function view(viewer: number | null): GameView {
   lastStack = (st.stack ?? []).map((e: Any) => {
     const name = stackName(e.source_id ?? e.id, e.kind?.data?.source_name);
     const kind = e.kind?.type ?? "Spell";
-    return { id: e.id, name: kind === "Spell" ? name : `${name}'s ${kind === "TriggeredAbility" ? "trigger" : "ability"}` };
+    return { id: e.id, name: kind === "Spell" ? name : `${name}'s ${kind === "TriggeredAbility" ? "trigger" : "ability"}`,
+      controller: e.controller, graveyards: eachGraveyardScope(e.kind?.data?.ability) };
   });
   lastActive = st.active_player;
   const seat = actorOf(st, derived);
@@ -853,6 +863,14 @@ function outcome(r: Any, action?: Any): { logs: Line[]; rolls: DieRoll[] } {
     const who = seatName(item.controller);
     const spell = objName(st, item.source_id ?? item.id);
     for (const l of logs) if (l.text.startsWith(`${who} `) && /^.+ loses? \d+ life$/.test(l.text)) l.text = `${l.text} (paid to cast ${spell})`;
+  }
+  // "From each opponent's graveyard" passes over empty graveyards in silence; say whose were empty.
+  const moved = new Set<number>(events.filter((e) => e?.type === "ZoneChanged" && variantName(e.data?.from) === "Graveyard")
+    .map((e) => st.objects?.[e.data.object_id]?.owner).filter((o): o is number => typeof o === "number"));
+  for (const item of lastStack) {
+    if (!item.graveyards || item.controller === undefined || (st.stack ?? []).some((x: Any) => x.id === item.id)) continue;
+    const text = emptyGraveyardLine(item.name, item.graveyards, item.controller, st.players ?? [], moved, seatName);
+    if (text) logs.push({ seat: item.controller, text });
   }
   return { logs, rolls };
 }

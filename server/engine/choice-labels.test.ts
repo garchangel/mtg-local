@@ -22,6 +22,8 @@ test("free cast window names each card and the way out", () => {
   assert.equal(choiceLabel("FreeCastWindowChoice", {}, {}, ctx), "Done: cast nothing more");
   assert.equal(freeCastPrompt({ remaining_casts: 2, remaining_mv_budget: 6 }), "Cast up to 2 more of these spells for free, total mana value 6 or less, one at a time. Choose Done when finished.");
   assert.equal(freeCastPrompt({}), "Cast any number of these spells for free, one at a time. Choose Done when finished.");
+  assert.equal(freeCastPrompt({ candidates: [9] }, ["AI 2's Ambition's Cost"]),
+    "Cast any number of these spells for free, one at a time: AI 2's Ambition's Cost. Choose Done when finished.");
 });
 
 test("yes/no actions say what each answer does", () => {

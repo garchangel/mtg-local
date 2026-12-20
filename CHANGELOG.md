@@ -5,6 +5,9 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+- Graveyard effects that reach each opponent or each player (Kefka, Dancing Mad; Espers to Magicite) say whose
+  graveyards were empty, so a player with nothing to take doesn't look skipped. Free-cast windows list the cards on
+  offer and whose they are.
 - AI loop guard covers attacks and blocks: an AI seat whose attack keeps coming back (an attack tax such as Ghostly
   Prison or Propaganda it cannot pay, often after its play style redirected the attack) now declares no attack after
   two tries, and blocks likewise, instead of deciding forever.

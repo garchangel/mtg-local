@@ -181,10 +181,10 @@ export function choicePrompt(type: string, d: Any, ctx: ChoiceContext): string |
 }
 
 /** The CastOffer prompt for Invoke Calamity style free casting from hand or graveyard. */
-export function freeCastPrompt(body: Any): string {
+export function freeCastPrompt(body: Any, names: string[] = []): string {
   const left = typeof body?.remaining_casts === "number" ? `up to ${body.remaining_casts} more of these spells` : "any number of these spells";
   const mv = typeof body?.remaining_mv_budget === "number" ? `, total mana value ${body.remaining_mv_budget} or less` : "";
-  return `Cast ${left} for free${mv}, one at a time. Choose Done when finished.`;
+  return `Cast ${left} for free${mv}, one at a time${names.length ? `: ${names.join(", ")}` : ""}. Choose Done when finished.`;
 }
 
 /** The NamedChoice prompt: "Kindred Discovery: choose a creature type", "Choose a number from 1 to 3". */
