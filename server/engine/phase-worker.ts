@@ -9,7 +9,7 @@ import { blockProblem } from "./blocks.ts";
 import { mapGet, playerEffects, RING_LEVELS } from "./effects.ts";
 import { effectText, thirdPerson, triggerOrderLabel, triggerText } from "./triggers.ts";
 import { numberRepeats, withAllPartitions } from "./repeats.ts";
-import { alternativeCastLabel } from "./cast-labels.ts";
+import { alternativeCastLabel, handAbilityLabel } from "./cast-labels.ts";
 import { choiceLabel, choicePrompt, freeCastPrompt, modalFaceLabel, namedChoicePrompt, variantName, type ChoiceContext } from "./choice-labels.ts";
 import { allowsWipe, isStyle, onlyUntapsItself, styleAttacks, styleBlocks, styleTarget, type Table } from "./styles.ts";
 import { storyLines } from "./story.ts";
@@ -192,7 +192,8 @@ function costText(c: Any): string {
   if (!c) return "";
   if (c.type === "Mana") return manaText(c.data?.cost ?? c.cost);
   if (c.type === "Tap") return "{T}";
-  if (c.type === "Composite" && Array.isArray(c.data?.costs)) return c.data.costs.map(costText).join(", ");
+  const parts = c.data?.costs ?? c.costs;
+  if (c.type === "Composite" && Array.isArray(parts)) return parts.map(costText).join(", ");
   return c.type.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
 }
 
@@ -277,7 +278,9 @@ function promptFor(st: Any, wf: Any): string {
   if (wf.type === "AbilityModeChoice" || wf.type === "ModeChoice") {
     const m = d.modal ?? {};
     const n = m.min_choices === m.max_choices ? `${m.min_choices}` : `${m.min_choices} to ${m.max_choices}`;
-    return `${src(d.source_id ?? d.pending_cast?.object_id)}: choose ${n} mode${m.max_choices === 1 ? "" : "s"}`;
+    // Targets are chosen after the mode, so nothing glows yet; say so (Destroy Evil looked like it refused a target).
+    const next = /\btarget\b/i.test(JSON.stringify(m)) ? ". You pick the target next" : "";
+    return `${src(d.source_id ?? d.pending_cast?.object_id)}: choose ${n} mode${m.max_choices === 1 ? "" : "s"}${next}`;
   }
   if (wf.type === "CommanderZoneChoice") {
     return `${objName(st, d.commander_id)} went to the ${zoneWord(d.current_zone)}. Move it to the command zone? From there you can cast it again (2 more mana each time).`;
@@ -705,7 +708,10 @@ function describe(st: Any, a: Any): Omit<ActionOption, "id" | "kind"> {
     }
     case "ActivateAbility": {
       const o = st.objects?.[d.source_id];
-      const desc = o?.abilities?.[d.ability_index]?.description;
+      const ab = o?.abilities?.[d.ability_index];
+      const desc = ab?.description;
+      // Cycling, channel and the like are used from hand or graveyard instead of casting: name them.
+      if (ab?.ability_tag && o?.zone !== "Battlefield") return { label: handAbilityLabel(objName(st, d.source_id), ab, costText(ab.cost)), cardId: d.source_id };
       return { label: `Activate ${objName(st, d.source_id)}${desc ? `: ${desc}` : ""}`, cardId: d.source_id };
     }
     case "DeclareAttackers": {
@@ -1004,7 +1010,7 @@ function aiPreview(seat: number, difficulty: string): Any {
     options: opts.options,
     heuristicId: idx >= 0 && legalCache ? actionId(legalCache.revision, idx) : null,
     // The move the seat will make, after its style (talk describes this one).
-    heuristicLabel: describe(st, styled(seat, p.action)).label,
+    heuristicLabel: describe(st, styled(seat, p.action, difficulty)).label,
     situation: situation(st, seat),
     context: { ownTurn: st.active_player === seat, stack: st.stack?.length ?? 0, phase: String(st.phase), turn: st.turn_number },
   };
@@ -1051,7 +1057,7 @@ function aiAct(seat: number, difficulty: string, optionId: string | null): Any {
     return id ? aiAct(seat, difficulty, id) : { logs: [], acted: false };
   }
   // The seat's style may reshape the engine's plan; if the engine refuses the reshaped move, play its own.
-  const mine = styled(seat, p.action);
+  const mine = styled(seat, p.action, difficulty);
   if (mine !== p.action) {
     noteTry(tries, seat, state(seat).st, mine);
     const may = aiMay(seat, mine);
@@ -1078,7 +1084,7 @@ function aiAct(seat: number, difficulty: string, optionId: string | null): Any {
 }
 
 /** The table from `seat`'s side, for its style. */
-function tableFor(st: Any, seat: number): Table {
+function tableFor(st: Any, seat: number, skill?: string): Table {
   const onField = (st.battlefield ?? []).map((id: number) => st.objects?.[id]).filter(Boolean);
   const creatures = onField.filter((o: Any) => o.card_types?.core_types?.includes("Creature"))
     .map((o: Any) => ({ id: o.id, controller: o.controller, power: Number(o.power ?? 0), toughness: Number(o.toughness ?? 0), tapped: !!o.tapped }));
@@ -1094,6 +1100,8 @@ function tableFor(st: Any, seat: number): Table {
     })),
     creatures,
     hurtBy: Object.fromEntries(hurtBySeat.get(seat) ?? []),
+    dealt: Object.fromEntries([...hurtBySeat].map(([victim, by]) => [victim, by.get(seat) ?? 0])),
+    ...(skill ? { skill } : {}),
     fair: fairFight,
   };
 }
@@ -1101,7 +1109,7 @@ function tableFor(st: Any, seat: number): Table {
 const WIPE = /\b(destroy|exile) all\b|\ball (other )?creatures get -|\beach (other )?creature\b.*\b(destroy|sacrifice|-\d)/i;
 
 /** The engine's proposed move for an AI seat, reshaped by the seat's play style (or unchanged). */
-function styled(seat: number, action: Any): Any {
+function styled(seat: number, action: Any, skill?: string): Any {
   if (!action) return action;
   const st = state(seat).st;
   // Every AI seat: don't spend a Monolith's own mana untapping it (the engine AI does, up to 4 times a turn).
@@ -1111,8 +1119,9 @@ function styled(seat: number, action: Any): Any {
   }
   if (retrying(tries, seat, st, action)) return giveUp(action, (legal(seat) && legalCache?.actions) || []) ?? action;
   const style = seats[seat]?.style;
-  if (!isStyle(style) && !fairFight) return action;
-  const t = tableFor(st, seat);
+  // Every AI seat spreads its attacks and plays to its skill; a human's "Let the AI decide" keeps the engine's move.
+  if (seats[seat]?.human) return action;
+  const t = tableFor(st, seat, skill);
   const s = isStyle(style) ? style : undefined;
   const wf = st.waiting_for ?? {};
   const d = action.data ?? {};

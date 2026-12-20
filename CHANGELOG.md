@@ -5,6 +5,14 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+- AIs no longer pile on you: ties between opponents go around the table instead of to seat 0, and each AI moves
+  its attacks to the opponent it has hurt least once one is 8 damage ahead (lethal swings and payback still go).
+- Very Easy and Easy attack less: Very Easy sends at most half its attackers and only ones that survive the
+  defender's biggest blocker; Easy keeps one creature home.
+- Clicking a hand card casts or plays it; cycling, channel and other abilities used from hand ask first and name
+  the keyword, cost and effect ("Cycle Gempalm Incinerator ({1}{R}, discard): draw a card"). Hovering a playable
+  card says what a click does.
+- Modal spells say the target comes after the mode.
 - A refused attack says why: "Psychosis Crawler, 2 Wizards and Trance Kuja must attack this combat if able (AI 3's
   Kardur, Doomscourge).", a required attack at the wrong player names the allowed ones, and can't-attack creatures
   name their cause. While building the attack, the bar lists the creatures that still must attack.

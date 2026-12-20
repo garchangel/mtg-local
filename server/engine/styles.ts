@@ -12,6 +12,10 @@ export interface Table {
   creatures: { id: number; controller: number; power: number; toughness: number; tapped: boolean }[];
   /** Damage and life loss dealt to `me` by each other seat this game. */
   hurtBy: Record<number, number>;
+  /** Damage and life loss `me` dealt to each other seat this game. */
+  dealt?: Record<number, number>;
+  /** The seat's engine skill (VeryEasy ... CEDH): the easy ones attack less. */
+  skill?: string;
   /** Table option: nobody piles on a player who is already far behind. */
   fair: boolean;
 }
@@ -34,7 +38,10 @@ export function candidates(t: Table): number[] {
 
 /** The opponent this style wants to hit, or null to leave the engine's choice. */
 export function favorite(style: StyleId | undefined, t: Table): number | null {
-  const pool = t.seats.filter((s) => candidates(t).includes(s.seat));
+  // Ties go to the next seat clockwise from `me`, not to seat 0: in seat order every tie (all at 40 life at the
+  // start) landed on the human, and once behind they stayed the weakest.
+  const n = t.seats.length;
+  const pool = t.seats.filter((s) => candidates(t).includes(s.seat)).sort((a, b) => (a.seat - t.me + n) % n - (b.seat - t.me + n) % n);
   if (!pool.length) return null;
   const best = (score: (s: Table["seats"][number]) => number) => pool.reduce((a, b) => (score(b) > score(a) ? b : a)).seat;
   switch (style) {
@@ -63,7 +70,7 @@ export function seatOf(target: unknown): number | null {
 export function styleAttacks(style: StyleId | undefined, t: Table, attacks: [number, unknown][], targetsOf: (id: number) => unknown[]): [number, unknown][] {
   // Battlecruiser: the first two rounds are for building a board.
   if (style === "battlecruiser" && t.round < 3) return [];
-  let out = attacks;
+  let out = holdBack(t, attacks);
   if (style === "defender") {
     // Keep at least half the untapped creatures home, the sturdiest first, as blockers.
     const mine = t.creatures.filter((c) => c.controller === t.me && !c.tapped).sort((a, b) => b.toughness - a.toughness);
@@ -72,7 +79,7 @@ export function styleAttacks(style: StyleId | undefined, t: Table, attacks: [num
   }
   const fav = favorite(style, t);
   const allowed = candidates(t);
-  return out.map(([id, target]) => {
+  return out.map(([id, target]): [number, unknown] => {
     const at = seatOf(target);
     if (at === null) return [id, target];
     const legal = targetsOf(id);
@@ -80,7 +87,57 @@ export function styleAttacks(style: StyleId | undefined, t: Table, attacks: [num
     // The style's favorite, else (fair fight) anyone but the player being piled on, else the engine's choice.
     const next = pick(fav) ?? (allowed.includes(at) ? undefined : allowed.map(pick).find((x) => x !== undefined));
     return [id, next ?? target];
-  });
+  }).map(spread(t, targetsOf));
+}
+
+/** Damage `me` may deal one opponent beyond the least-hit one before attacks move on. */
+export const SPREAD_LEAD = 8;
+
+/**
+ * Every AI used to swing at the same player (the engine's threat ranking ties to seat 0, the human), so attacks
+ * move to the least-hit opponent once one is SPREAD_LEAD ahead. A lethal swing at them, or payback for
+ * hurting `me` at least as much, still goes through.
+ */
+function spread(t: Table, targetsOf: (id: number) => unknown[]): (a: [number, unknown], _: number, all: [number, unknown][]) => [number, unknown] {
+  const dealt = (seat: number) => t.dealt?.[seat] ?? 0;
+  const power = (id: number) => Math.max(0, t.creatures.find((c) => c.id === id)?.power ?? 0);
+  return ([id, target], _, all) => {
+    const at = seatOf(target);
+    if (at === null) return [id, target];
+    const life = t.seats.find((s) => s.seat === at)?.life ?? 0;
+    const swing = all.filter(([, x]) => seatOf(x) === at).reduce((n, [a]) => n + power(a), 0);
+    if (swing >= life || (t.hurtBy[at] ?? 0) >= dealt(at)) return [id, target];
+    const others = candidates(t).filter((s) => s !== at);
+    if (!others.length) return [id, target];
+    const least = Math.min(...others.map(dealt));
+    if (dealt(at) - least < SPREAD_LEAD) return [id, target];
+    const n = t.seats.length;
+    const pick = others.filter((s) => dealt(s) === least).sort((a, b) => (a - t.me + n) % n - (b - t.me + n) % n)
+      .map((s) => targetsOf(id).find((x) => seatOf(x) === s)).find((x) => x !== undefined);
+    return [id, pick ?? target];
+  };
+}
+
+/**
+ * Very Easy and Easy attack less (skill otherwise only changes how well the engine chooses). Very Easy sends only
+ * attackers that survive the defender's biggest untapped creature, and at most half of them; Easy keeps one
+ * untapped creature home.
+ */
+export function holdBack(t: Table, attacks: [number, unknown][]): [number, unknown][] {
+  const by = new Map(t.creatures.map((c) => [c.id, c]));
+  if (t.skill === "VeryEasy") {
+    const biggest = (seat: number | null) => Math.max(0, ...t.creatures.filter((c) => c.controller === seat && !c.tapped).map((c) => c.power));
+    const safe = attacks.filter(([id, target]) => seatOf(target) === null || (by.get(id)?.toughness ?? 0) > biggest(seatOf(target)));
+    return safe.slice(0, Math.ceil(attacks.length / 2));
+  }
+  if (t.skill === "Easy") {
+    const sending = new Set(attacks.map(([id]) => id));
+    const home = t.creatures.filter((c) => c.controller === t.me && !c.tapped && !sending.has(c.id));
+    if (home.length || !attacks.length) return attacks;
+    const sturdiest = attacks.reduce((a, b) => ((by.get(b[0])?.toughness ?? 0) > (by.get(a[0])?.toughness ?? 0) ? b : a));
+    return attacks.filter((a) => a !== sturdiest);
+  }
+  return attacks;
 }
 
 /** Defender adds blocks the engine skipped: ones that survive or trade up, and chumps when the attack is lethal.

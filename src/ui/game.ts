@@ -840,6 +840,9 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     if (card.faceDown && !art && !reminderLines(card).length) return void zoom.classList.add("hidden");
     const pt = card.power !== undefined && card.toughness !== undefined ? `${card.power}/${card.toughness}` : "";
     const facts = view ? cardFacts(card, view) : [];
+    const acts = lastActions.filter((a) => a.cardId === card.id);
+    if (acts.length === 1 && !confirmFirst(card, acts[0]!)) facts.unshift(`Click: ${acts[0]!.label}`);
+    else if (acts.length) facts.unshift(`Click to choose: ${acts.map((a) => a.label).join(" | ")}`);
     zoom.replaceChildren(art
       ? h("img", { src: imageUrl(art, "large", !card.faceDown && !!card.backFace), alt: card.hiddenName ?? card.name })
       : h("div", { class: "text-card" },
@@ -880,10 +883,10 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     zoom.classList.remove("hidden");
   }
 
-  function showCardMenu(card: Pick<CardView, "name">, actions: ActionOption[], x: number, y: number): void {
+  function showCardMenu(card: Pick<CardView, "name"> & Partial<Pick<CardView, "zone">>, actions: ActionOption[], x: number, y: number): void {
     zoom.classList.add("hidden");
     if (actions.length === 0) return;
-    if (actions.length === 1) return socket.act(actions[0]!.id);
+    if (actions.length === 1 && !confirmFirst(card, actions[0]!)) return socket.act(actions[0]!.id);
     menu.replaceChildren(
       h("div", { class: "title" }, card.name),
       ...actions.map((a) => h("button", { role: "menuitem", onclick: () => { hideMenu(); socket.act(a.id); } }, a.label)),
@@ -893,6 +896,10 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     menu.style.top = `${Math.min(y, window.innerHeight - 60 - actions.length * 44)}px`;
     menu.classList.remove("hidden");
     (menu.querySelector("button") as HTMLButtonElement | null)?.focus();
+  }
+  /** Off the battlefield, a click plays a land or casts; anything else (cycling, channel, ninjutsu) asks first. */
+  function confirmFirst(card: Partial<Pick<CardView, "zone">>, a: ActionOption): boolean {
+    return card.zone !== undefined && card.zone !== "battlefield" && !PLAY_KINDS.has(a.kind);
   }
   function hideMenu(): void {
     menu.classList.add("hidden");

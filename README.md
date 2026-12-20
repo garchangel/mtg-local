@@ -129,9 +129,9 @@ Optional, for model-assisted opponents. AI seats play with the engine alone by d
 
 ## Playing and updating
 
-Start the game with `./commander` from the project folder; on macOS you can double-click `Commander.command`
-in Finder instead (it opens in Terminal), and on Windows the **MTG Commander** Desktop icon or `Commander.cmd`.
-Each time, it:
+Double-click **MTG Commander** on the Desktop (the installer's shortcut; on Linux, the applications menu entry).
+Without the shortcut, open the game folder and double-click `Commander.command` (macOS) or `Commander.cmd`
+(Windows), or run `./commander` in a terminal there. Each time, it:
 
 1. checks GitHub for new changes, lists them and asks `Update now? [Y/n]` (a plain `git pull --ff-only`;
    local edits or another branch are left alone and the current version starts),

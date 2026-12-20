@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { allowsWipe, candidates, favorite, onlyUntapsItself, styleAttacks, styleBlocks, styleTarget, type Table } from "./styles.ts";
+import { allowsWipe, candidates, favorite, holdBack, onlyUntapsItself, styleAttacks, styleBlocks, styleTarget, type Table } from "./styles.ts";
 
 // Seat 1 is the AI deciding. Seat 0 is weak, seat 2 is the leader, seat 3 hit seat 1 the most.
 const table = (over: Partial<Table> = {}): Table => ({
@@ -37,6 +37,12 @@ test("each style has its own favorite opponent", () => {
   assert.equal(favorite(undefined, table()), null);
 });
 
+test("ties go to the next seat clockwise, not always to seat 0", () => {
+  const even = (me: number) => table({ me, seats: [0, 1, 2, 3].map((seat) => ({ seat, life: 40, alive: true, power: 0, openMana: 0 })) });
+  assert.deepEqual([1, 2, 3].map((me) => favorite("aggressive", even(me))), [2, 3, 0]);
+  assert.deepEqual([1, 2, 3].map((me) => favorite("battlecruiser", even(me))), [2, 3, 0]);
+});
+
 test("fair fight stops piling on a player far behind", () => {
   assert.deepEqual(candidates(table({ fair: true })), [2, 3], "12 life is under 60% of 40");
   assert.equal(favorite("aggressive", table({ fair: true })), 3, "the weakest of the rest");
@@ -51,6 +57,25 @@ test("attacks go to the favorite when that target is legal for the attacker", ()
   assert.deepEqual(fair, [[10, P(2)]]);
   // Planeswalker attacks are left alone.
   assert.deepEqual(styleAttacks("aggressive", table(), [[10, { type: "Planeswalker", data: 99 }]], everyone), [[10, { type: "Planeswalker", data: 99 }]]);
+});
+
+test("attacks spread to the least-hit opponent once one is far ahead", () => {
+  const t = (over: Partial<Table> = {}) => table({ hurtBy: {}, dealt: { 0: 20, 2: 5, 3: 5 }, ...over });
+  assert.deepEqual(styleAttacks(undefined, t(), [[10, P(0)]], everyone), [[10, P(2)]], "20 dealt to seat 0, 5 to the others: tie goes clockwise");
+  assert.deepEqual(styleAttacks(undefined, t({ dealt: { 0: 10, 2: 5, 3: 5 } }), [[10, P(0)]], everyone), [[10, P(0)]], "5 ahead is under the lead");
+  const low = t({ seats: table().seats.map((x) => (x.seat === 0 ? { ...x, life: 3 } : x)) });
+  assert.deepEqual(styleAttacks(undefined, low, [[10, P(0)]], everyone), [[10, P(0)]], "a lethal swing still goes through");
+  assert.deepEqual(styleAttacks(undefined, t({ hurtBy: { 0: 25 } }), [[10, P(0)]], everyone), [[10, P(0)]], "payback for being hurt more");
+});
+
+test("very easy and easy hold attackers back", () => {
+  const veryEasy = table({ skill: "VeryEasy" });
+  assert.deepEqual(holdBack(veryEasy, [[10, P(2)], [11, P(2)], [12, P(3)]]), [], "none survive seat 2's 9/9 or seat 3's 4/4");
+  assert.deepEqual(holdBack(veryEasy, [[11, P(0)], [10, P(0)], [12, P(0)]]), [[11, P(0)], [10, P(0)]], "seat 0 has no blockers: at most half (rounded up)");
+  const easy = table({ skill: "Easy" });
+  assert.deepEqual(holdBack(easy, [[10, P(0)], [11, P(0)], [12, P(0)]]), [[10, P(0)], [12, P(0)]], "the sturdiest stays home");
+  assert.deepEqual(holdBack(easy, [[10, P(0)], [12, P(0)]]), [[10, P(0)], [12, P(0)]], "one is already home");
+  assert.deepEqual(holdBack(table({ skill: "Medium" }), [[10, P(0)]]), [[10, P(0)]]);
 });
 
 test("battlecruiser builds for two rounds; defender keeps its sturdiest creatures home", () => {
