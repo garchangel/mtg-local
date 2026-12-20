@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { choiceLabel, choicePrompt, freeCastPrompt, namedChoicePrompt, type ChoiceContext } from "./choice-labels.ts";
+import { choiceLabel, choicePrompt, freeCastPrompt, modalFaceLabel, namedChoicePrompt, type ChoiceContext } from "./choice-labels.ts";
 
 const names: Record<number, string> = { 16: "Chain Reaction", 34: "Twinflame", 72: "Creative Technique", 5: "Elemental", 9: "Jace", 11: "Hero's Heirloom", 12: "Cloud" };
 const ctx: ChoiceContext = {
@@ -58,4 +58,13 @@ test("named choices read the engine's choice type in either form, never [object 
   assert.equal(namedChoicePrompt({ choice_type: { Opponent: { distinctness: "Any" } } }), "Choose an opponent");
   assert.equal(namedChoicePrompt({ choice_type: { CardName: { options: [] } } }), "Name a card");
   assert.equal(choicePrompt("CostTypeChoice", { choice_type: { Color: { excluded: [] } } }, ctx), "Choose a color for the cost");
+});
+
+test("modal double-faced cards name each face and its cost", () => {
+  const tergrid = { name: "Tergrid, God of Fright", mana_cost: "3BB", back_face: { name: "Tergrid's Lantern", mana_cost: "4B" } };
+  const mana = (c: unknown) => (c ? `{${String(c)}}` : "");
+  assert.equal(modalFaceLabel(tergrid, false, mana), "Cast Tergrid, God of Fright ({3BB})");
+  assert.equal(modalFaceLabel(tergrid, true, mana), "Cast Tergrid's Lantern ({4B}), the back face");
+  assert.equal(modalFaceLabel({ name: "Valakut Awakening", back_face: { name: "Valakut Stoneforge" } }, true, mana), "Cast Valakut Stoneforge, the back face");
+  assert.equal(modalFaceLabel(undefined, true, mana), "Cast the back face");
 });

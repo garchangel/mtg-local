@@ -10,11 +10,11 @@ import { mapGet, playerEffects, RING_LEVELS } from "./effects.ts";
 import { effectText, thirdPerson, triggerOrderLabel, triggerText } from "./triggers.ts";
 import { numberRepeats, withAllPartitions } from "./repeats.ts";
 import { alternativeCastLabel } from "./cast-labels.ts";
-import { choiceLabel, choicePrompt, freeCastPrompt, namedChoicePrompt, variantName, type ChoiceContext } from "./choice-labels.ts";
+import { choiceLabel, choicePrompt, freeCastPrompt, modalFaceLabel, namedChoicePrompt, variantName, type ChoiceContext } from "./choice-labels.ts";
 import { allowsWipe, isStyle, onlyUntapsItself, styleAttacks, styleBlocks, styleTarget, type Table } from "./styles.ts";
 import { storyLines } from "./story.ts";
 import { creatureList } from "./board-text.ts";
-import { canonical, noteTry, retrying, type Tries } from "./retry-guard.ts";
+import { canonical, giveUp, noteTry, retrying, type Tries } from "./retry-guard.ts";
 import { pickFate, pickPrompt } from "./pick-fate.ts";
 import { manaLabel, manaPrompt, withManaActions } from "./mana-labels.ts";
 import { collapse, logLines, mayLine, ownedPhrase, whose, type Line } from "./log-lines.ts";
@@ -633,7 +633,7 @@ function genericLabel(st: Any, type: string, d: Any): string {
   return parts.length ? `${words}: ${parts.join(", ")}` : words;
 }
 
-function describe(st: Any, a: Any): { label: string; cardId?: number; cardIds?: number[] } {
+function describe(st: Any, a: Any): Omit<ActionOption, "id" | "kind"> {
   const d = a.data ?? {};
   const mana = manaLabel(a, st.waiting_for?.type ?? "", (id) => objName(st, id));
   if (mana) return mana;
@@ -729,6 +729,12 @@ function describe(st: Any, a: Any): { label: string; cardId?: number; cardIds?: 
       return { label: c ? `${c.source_name}: ${effectText(c.description, c.source_name, 80)}` : `Option ${(d.index ?? 0) + 1}` };
     }
     case "CancelCast": return { label: "Cancel casting" };
+    case "ChooseModalFace": {
+      const id = st.waiting_for?.data?.object_id;
+      const back = !!d.back_face;
+      const label = modalFaceLabel(st.objects?.[id], back, manaText);
+      return typeof id === "number" ? { label, preview: { cardId: id, ...(back ? { backFace: true } : {}) } } : { label };
+    }
     case "ChooseAdventureFace": return { label: d.creature ? "Cast the creature" : "Cast the Adventure" };
     case "DecideOptionalCost": return { label: optionalCostLabel(st, d.index ?? 0) };
     case "OrderTriggers": return { label: triggerOrderLabel(st.waiting_for?.data?.triggers ?? [], d.order ?? []) };
@@ -966,10 +972,10 @@ function aiAct(seat: number, difficulty: string, optionId: string | null): Any {
     let chosen = m ? legal(seat) && legalCache?.actions[Number(m[1])] : undefined;
     // The model can repeat a spell the seat cannot finish, as the engine does (see `tries`).
     if (chosen && legalCache && retrying(tries, seat, state(seat).st, chosen)) {
-      const pass = legalCache.actions.findIndex((a) => a.type === "PassPriority");
-      if (pass >= 0) {
-        optionId = actionId(legalCache.revision, pass);
-        chosen = legalCache.actions[pass];
+      const out = legalCache.actions.indexOf(giveUp(chosen, legalCache.actions));
+      if (out >= 0) {
+        optionId = actionId(legalCache.revision, out);
+        chosen = legalCache.actions[out];
       }
     }
     noteTry(tries, seat, state(seat).st, chosen);
@@ -1044,7 +1050,7 @@ function styled(seat: number, action: Any): Any {
   if (action.type === "ActivateAbility" && onlyUntapsItself(st.objects?.[action.data?.source_id]?.abilities?.[action.data?.ability_index]?.description)) {
     return (legal(seat) && legalCache?.actions.find((a) => a.type === "PassPriority")) ?? action;
   }
-  if (retrying(tries, seat, st, action)) return (legal(seat) && legalCache?.actions.find((a) => a.type === "PassPriority")) ?? action;
+  if (retrying(tries, seat, st, action)) return giveUp(action, (legal(seat) && legalCache?.actions) || []) ?? action;
   const style = seats[seat]?.style;
   if (!isStyle(style) && !fairFight) return action;
   const t = tableFor(st, seat);
@@ -1055,12 +1061,17 @@ function styled(seat: number, action: Any): Any {
     const by: Record<string, Any[]> | undefined = wf.data?.valid_attack_targets_by_attacker ?? undefined;
     const all: Any[] = wf.data?.valid_attack_targets ?? [];
     const attacks = styleAttacks(s, t, d.attacks ?? [], (id) => by?.[String(id)] ?? all);
-    return canonical(attacks) === canonical(d.attacks ?? []) ? action : { ...action, data: { ...d, attacks } };
+    if (canonical(attacks) === canonical(d.attacks ?? [])) return action;
+    const mine = { ...action, data: { ...d, attacks } };
+    // The engine planned its attack around combat taxes; a redirected one it cannot pay comes straight back.
+    return retrying(tries, seat, st, mine) ? giveUp(mine, (legal(seat) && legalCache?.actions) || []) : mine;
   }
   if (action.type === "DeclareBlockers" && wf.type === "DeclareBlockers") {
     const incoming = (st.combat?.attackers ?? []).filter((a: Any) => { const x = toTarget(a.attack_target); return !!x && "seat" in x && x.seat === seat; }).map((a: Any) => a.object_id);
     const blocks = styleBlocks(s, t, d.assignments ?? [], incoming, wf.data?.valid_block_targets ?? {});
-    return blocks.length === (d.assignments ?? []).length ? action : { ...action, data: { ...d, assignments: blocks } };
+    if (blocks.length === (d.assignments ?? []).length) return action;
+    const mine = { ...action, data: { ...d, assignments: blocks } };
+    return retrying(tries, seat, st, mine) ? giveUp(mine, (legal(seat) && legalCache?.actions) || []) : mine;
   }
   if (action.type === "CastSpell" && !allowsWipe(s, t)) {
     const text = (st.objects?.[d.object_id]?.abilities ?? []).map((a: Any) => a?.description ?? "").join(" ");

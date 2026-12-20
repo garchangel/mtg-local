@@ -597,8 +597,13 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     const lead = passAction ? undefined : rest.find((a) => a.id !== "ai" && a.kind !== "CancelCast");
     const space = passAction ?? lead;
     spaceAction = space && (() => run(space));
+    // A button can name a card face (which face of a modal double-faced card to cast): hovering it shows that face.
+    const face = (a: ActionOption) => {
+      const c = a.preview && view?.cards.find((x) => x.id === a.preview!.cardId);
+      return c ? { ...c, backFace: !!a.preview!.backFace } : undefined;
+    };
     options.replaceChildren(...rest.map((a) =>
-      h("button", { class: a.id === "ai" ? "ghost" : a === lead ? "primary" : "", onclick: () => run(a) },
+      h("button", { class: a.id === "ai" ? "ghost" : a === lead ? "primary" : "", onclick: () => run(a), ...previewOn(face(a)) },
         a.label, a === lead ? h("kbd", {}, "Space") : null)));
     numberKeys();
     passBtn.classList.toggle("hidden", !passAction);

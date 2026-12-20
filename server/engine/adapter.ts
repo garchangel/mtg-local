@@ -202,6 +202,8 @@ export interface ActionOption {
   cardId?: number;
   /** Every card in a card choice (SelectCards), so the client can offer one picker. */
   cardIds?: number[];
+  /** A card to show while the button is hovered, without making it a board action: which face to cast. */
+  preview?: { cardId: number; backFace?: boolean };
 }
 
 export interface LogEntry {

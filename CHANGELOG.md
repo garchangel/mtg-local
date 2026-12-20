@@ -5,6 +5,13 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+- AI loop guard covers attacks and blocks: an AI seat whose attack keeps coming back (an attack tax such as Ghostly
+  Prison or Propaganda it cannot pay, often after its play style redirected the attack) now declares no attack after
+  two tries, and blocks likewise, instead of deciding forever.
+- Modal double-faced cards: the cast buttons name each face and its cost ("Cast Tergrid's Lantern ({4}{B}), the back
+  face"), and hovering a button shows that face of the card.
+- Card art: "poster" printings (Secret Lair and The Lord of the Rings cards whose title and rules text are drawn
+  into the art, such as Displacer Kitten SLD 2506) are skipped like hand-drawn ones, also in decks already saved.
 - Attacking: creatures picked before the target now follow it. Before, they stayed on the first opponent (AI 2)
   even after you chose another. To split an attack, pick creatures, then a target, then more creatures and another.
 - Number and other named choices no longer read "Choose a [object Object]": Expert-Level Safe asks "Expert-Level

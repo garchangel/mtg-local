@@ -90,7 +90,6 @@ export function choiceLabel(type: string, d: Any, wd: Any, ctx: ChoiceContext): 
       if (d.controller_damage) parts.push(`${d.controller_damage} to the planeswalker's controller`);
       return parts.length ? `Deal ${parts.join(", ")}` : "Deal no damage";
     }
-    case "ChooseModalFace": return d.back_face ? "Cast the back face" : "Cast the front face";
     case "ChooseCastingVariant": {
       const o = wd?.options?.[d.index];
       return o ? `Cast ${words(o.variant) || "it"}${o.face ? ` (${words(o.face)} face)` : ""} for ${ctx.mana(o.mana_cost)}` : `Option ${d.index + 1}`;
@@ -206,4 +205,12 @@ export function namedChoicePrompt(d: Any): string {
   const text = what[kind] ?? `choose ${/^[aeiou]/.test(w) ? "an" : "a"} ${w}`;
   const name = d.source?.prompt?.display_name;
   return name ? `${name}: ${text}` : `${text[0]!.toUpperCase()}${text.slice(1)}`;
+}
+
+/** "Cast Tergrid's Lantern ({4}{B}), the back face": `o` is the engine object of a modal double-faced card. */
+export function modalFaceLabel(o: Any, back: boolean, mana: (cost: unknown) => string): string {
+  const face = back ? o?.back_face : o;
+  if (!face?.name) return back ? "Cast the back face" : "Cast the front face";
+  const cost = face.mana_cost ? mana(face.mana_cost) : "";
+  return `Cast ${face.name}${cost ? ` (${cost})` : ""}${back ? ", the back face" : ""}`;
 }
