@@ -18,7 +18,7 @@ test("a card named without a set gets its newest high-res paper printing, not a 
   assert.equal(look.byName("Sol Ring", "new", "1")?.scryfallId, "preview");
 });
 
-test("hand-drawn printings are never the default while another exists", () => {
+test("hand-drawn and poster printings are never the default while another exists", () => {
   const db = openDb(":memory:");
   const add = db.prepare("INSERT INTO cards (scryfall_id, oracle_id, name, type_line, released_at, is_paper, raw) VALUES (?, ?, ?, 'Sorcery', ?, 1, ?)");
   const art = (artist: string) => JSON.stringify({ image_status: "highres_scan", artist });
@@ -27,7 +27,11 @@ test("hand-drawn printings are never the default while another exists", () => {
   add.run("only", "o2", "Lone Card", "2026-09-02", art("MSCHF"));
   add.run("plain", "o3", "Sol Ring", "2020-01-01", art("Mike Bierek"));
   add.run("cavolo", "o3", "Sol Ring", "2025-10-01", art("Ricardo Cavolo"));
+  // Poster printings (Secret Lair, LTR): title and rules text are drawn into the art.
+  add.run("clb", "o4", "Displacer Kitten", "2022-06-10", art("Campbell White"));
+  add.run("poster", "o4", "Displacer Kitten", "2026-02-09", JSON.stringify({ image_status: "highres_scan", artist: "Josh Freydkis", promo_types: ["poster"] }));
   const look = createLookup(db);
+  assert.equal(look.byName("Displacer Kitten")?.scryfallId, "clb");
   assert.equal(look.byName("Feed the Swarm")?.scryfallId, "regular");
   assert.equal(look.byName("Sol Ring")?.scryfallId, "plain");
   assert.equal(look.byName("Lone Card")?.scryfallId, "only");
