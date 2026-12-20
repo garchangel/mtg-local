@@ -5,6 +5,9 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+- Number and other named choices no longer read "Choose a [object Object]": Expert-Level Safe asks "Expert-Level
+  Safe: choose a number from 1 to 3". Choice kinds sent in the engine's other JSON form are read the same way
+  everywhere (stack keywords, cast offers, extra costs, zones).
 - Decks page: a search box (deck name, commander, "precon", or colors like `ub`) and a sort menu (recently
   changed, name, commander, most colors, remembered), with a count such as "12 of 40 decks".
 - Choices that showed the engine's own names now say what they do:

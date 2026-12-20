@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { choiceLabel, choicePrompt, freeCastPrompt, type ChoiceContext } from "./choice-labels.ts";
+import { choiceLabel, choicePrompt, freeCastPrompt, namedChoicePrompt, type ChoiceContext } from "./choice-labels.ts";
 
 const names: Record<number, string> = { 16: "Chain Reaction", 34: "Twinflame", 72: "Creative Technique", 5: "Elemental", 9: "Jace", 11: "Hero's Heirloom", 12: "Cloud" };
 const ctx: ChoiceContext = {
@@ -48,4 +48,14 @@ test("copies, damage splits and free casts say what happens", () => {
   assert.equal(choicePrompt("DistributeAmong", { total: 3, unit: "Damage" }, ctx), "Divide 3 damage among the targets");
   assert.equal(choicePrompt("OpponentMayChoice", { source_id: 11, description: "An opponent may pay {2}." }, ctx), "Hero's Heirloom: pay {2}?");
   assert.equal(choicePrompt("MultiTargetSelection", { min_targets: 0, max_targets: 2 }, ctx), "Choose 0 to 2 targets");
+});
+
+test("named choices read the engine's choice type in either form, never [object Object]", () => {
+  assert.equal(namedChoicePrompt({ choice_type: { NumberRange: { min: 1, max: 3 } }, options: ["1", "2", "3"] }), "Choose a number from 1 to 3");
+  assert.equal(namedChoicePrompt({ choice_type: "CreatureType", source: { prompt: { display_name: "Kindred Discovery" } } }), "Kindred Discovery: choose a creature type");
+  assert.equal(namedChoicePrompt({ choice_type: { CardType: { options: ["Creature"] } } }), "Choose a card type");
+  assert.equal(namedChoicePrompt({ choice_type: "OddOrEven" }), "Choose odd or even");
+  assert.equal(namedChoicePrompt({ choice_type: { Opponent: { distinctness: "Any" } } }), "Choose an opponent");
+  assert.equal(namedChoicePrompt({ choice_type: { CardName: { options: [] } } }), "Name a card");
+  assert.equal(choicePrompt("CostTypeChoice", { choice_type: { Color: { excluded: [] } } }, ctx), "Choose a color for the cost");
 });

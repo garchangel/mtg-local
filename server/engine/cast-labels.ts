@@ -1,4 +1,5 @@
 // Labels for the engine's AlternativeCastChoice prompt: cast normally, or for a keyword's alternative cost.
+import { variantName } from "./choice-labels.ts";
 
 /** What paying each keyword's cost does, in a few words. */
 const RIDER: Record<string, string> = {
@@ -24,7 +25,7 @@ const RIDER: Record<string, string> = {
 /** "Cast normally for {2}{B}" or "Cast face down as a 2/2 ... for {3}". `cost` formats a ManaCost. */
 export function alternativeCastLabel(choice: string, wf: { keyword?: unknown; normal_cost?: unknown; alternative_cost?: unknown }, cost: (c: unknown) => string): string {
   if (choice === "Normal") return `Cast normally for ${cost(wf.normal_cost)}`;
-  const k = typeof wf.keyword === "string" ? wf.keyword : String((wf.keyword as { type?: string } | undefined)?.type ?? "");
+  const k = variantName(wf.keyword);
   const how = RIDER[k] ?? `with ${k.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase() || "its alternative cost"}`;
   return `Cast ${how}${wf.alternative_cost ? ` for ${cost(wf.alternative_cost)}` : ""}`;
 }

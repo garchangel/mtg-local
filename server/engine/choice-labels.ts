@@ -14,9 +14,19 @@ export interface ChoiceContext {
   mana: (cost: unknown) => string;
 }
 
-/** "CreatureType" or {type: "CreatureType"} -> "creature type". */
-const words = (t: unknown): string =>
-  String((t as { type?: unknown } | null)?.type ?? t ?? "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+/**
+ * An engine enum's variant name in any of its JSON forms: "Color", {type: "Color", data}, or externally tagged
+ * {Color: {...}}. String() on the last one gives "[object Object]".
+ */
+export function variantName(v: unknown): string {
+  if (typeof v === "string") return v;
+  if (!v || typeof v !== "object") return "";
+  const o = v as Record<string, unknown>;
+  return typeof o.type === "string" ? o.type : Object.keys(o)[0] ?? "";
+}
+
+/** "CreatureType" or {CreatureType: {...}} -> "creature type". */
+const words = (t: unknown): string => variantName(t).replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
 
 /** A TargetRef ({Player: 1}, {Object: 7}) as a name. */
 function ref(t: Any, ctx: ChoiceContext): string {
@@ -176,4 +186,24 @@ export function freeCastPrompt(body: Any): string {
   const left = typeof body?.remaining_casts === "number" ? `up to ${body.remaining_casts} more of these spells` : "any number of these spells";
   const mv = typeof body?.remaining_mv_budget === "number" ? `, total mana value ${body.remaining_mv_budget} or less` : "";
   return `Cast ${left} for free${mv}, one at a time. Choose Done when finished.`;
+}
+
+/** The NamedChoice prompt: "Kindred Discovery: choose a creature type", "Choose a number from 1 to 3". */
+export function namedChoicePrompt(d: Any): string {
+  const kind = variantName(d.choice_type);
+  const nums = (d.options ?? []).map(Number).filter((n: number) => Number.isFinite(n));
+  const what: Record<string, string> = {
+    NumberRange: nums.length ? `choose a number from ${Math.min(...nums)} to ${Math.max(...nums)}` : "choose a number",
+    OddOrEven: "choose odd or even",
+    Opponent: "choose an opponent",
+    Player: "choose a player",
+    TwoColors: "choose two colors",
+    CardName: "name a card",
+    Labeled: "choose one",
+    Word: "choose a word",
+  };
+  const w = words(kind) || "option";
+  const text = what[kind] ?? `choose ${/^[aeiou]/.test(w) ? "an" : "a"} ${w}`;
+  const name = d.source?.prompt?.display_name;
+  return name ? `${name}: ${text}` : `${text[0]!.toUpperCase()}${text.slice(1)}`;
 }

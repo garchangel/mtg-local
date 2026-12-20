@@ -10,7 +10,7 @@ import { mapGet, playerEffects, RING_LEVELS } from "./effects.ts";
 import { effectText, thirdPerson, triggerOrderLabel, triggerText } from "./triggers.ts";
 import { numberRepeats, withAllPartitions } from "./repeats.ts";
 import { alternativeCastLabel } from "./cast-labels.ts";
-import { choiceLabel, choicePrompt, freeCastPrompt, type ChoiceContext } from "./choice-labels.ts";
+import { choiceLabel, choicePrompt, freeCastPrompt, namedChoicePrompt, variantName, type ChoiceContext } from "./choice-labels.ts";
 import { allowsWipe, isStyle, onlyUntapsItself, styleAttacks, styleBlocks, styleTarget, type Table } from "./styles.ts";
 import { storyLines } from "./story.ts";
 import { creatureList } from "./board-text.ts";
@@ -198,7 +198,7 @@ function costText(c: Any): string {
 function optionalCost(wf: Any): { name: string; costs: string[]; repeatable: boolean; paid: number; choice: boolean } {
   const d = wf.data ?? {};
   const add = d.cost ?? {};
-  const origin = d.origin && d.origin !== "Other" ? String(d.origin).toLowerCase() : add.type === "Kicker" ? (add.data?.repeatable ? "multikicker" : "kicker") : "additional cost";
+  const origin = d.origin && variantName(d.origin) !== "Other" ? words(variantName(d.origin)) : add.type === "Kicker" ? (add.data?.repeatable ? "multikicker" : "kicker") : "additional cost";
   const ctx = d.pending_cast?.ability?.context ?? {};
   const paid = Number(d.times_kicked || ctx.additional_cost_payment_count || 0);
   if (add.type === "Choice") return { name: origin, costs: (add.data ?? []).map(costText), repeatable: false, paid, choice: true };
@@ -261,7 +261,7 @@ function promptFor(st: Any, wf: Any): string {
     return id !== undefined ? `${objName(st, id)}: choose a target` : "Choose a target";
   }
   if (wf.type === "PayCost") {
-    const kind = String(d.kind?.type ?? d.kind ?? "");
+    const kind = variantName(d.kind);
     const spell = d.resume?.Spell?.object_id ?? d.resume?.ManaAbility?.source_id;
     const n = d.count ?? 1;
     const verb: Record<string, string> = { Discard: "discard", Sacrifice: "sacrifice", Reveal: "reveal", ReturnToHand: "return to your hand", ExileFromZone: "exile" };
@@ -271,7 +271,7 @@ function promptFor(st: Any, wf: Any): string {
   // A prompt title has room for the whole effect ("where X is the number of Dragons you control").
   if (wf.type === "TriggerTargetSelection") return `Choose a target for ${triggerText({ source_name: src(d.source_id), description: d.description }, 160)}`;
   if (wf.type === "DiscardToHandSize") return `Discard ${d.count} card${d.count === 1 ? "" : "s"} down to your hand size`;
-  if (wf.type === "ReplacementChoice") return (d.kind?.type ?? d.kind) === "OptionalBranch" ? "Apply this replacement effect?" : "Choose which replacement effect applies";
+  if (wf.type === "ReplacementChoice") return variantName(d.kind) === "OptionalBranch" ? "Apply this replacement effect?" : "Choose which replacement effect applies";
   if (wf.type === "AbilityModeChoice" || wf.type === "ModeChoice") {
     const m = d.modal ?? {};
     const n = m.min_choices === m.max_choices ? `${m.min_choices}` : `${m.min_choices} to ${m.max_choices}`;
@@ -282,9 +282,10 @@ function promptFor(st: Any, wf: Any): string {
   }
   if (wf.type === "TributeChoice") return `Tribute: put ${d.count} +1/+1 counter${d.count === 1 ? "" : "s"} on ${objName(st, d.source_id)}?`;
   if (wf.type === "NamedChoice") {
-    const what = words(String(d.choice_type?.type ?? d.choice_type ?? "option"));
-    const name = d.source?.prompt?.display_name;
-    return `${name ? `${name}: ` : ""}choose ${/^[aeiou]/.test(what) ? "an" : "a"} ${what}`;
+    // Without a named source (Expert-Level Safe's "secretly choose 1, 2, or 3"), name the ability resolving now.
+    const top = (st.stack ?? []).at(-1);
+    const shown = d.source?.prompt?.display_name ?? (top?.source_id !== undefined ? objName(st, top.source_id) : undefined);
+    return namedChoicePrompt(shown ? { ...d, source: { prompt: { display_name: shown } } } : d);
   }
   if (wf.type === "DiscardChoice") return `${src(d.source_id)}: discard ${d.up_to ? "up to " : ""}${d.count} card${d.count === 1 ? "" : "s"}`;
   if (wf.type === "EffectZoneChoice") {
@@ -307,12 +308,12 @@ function promptFor(st: Any, wf: Any): string {
   if (wf.type === "SeparatePilesChoice") return `Choose a pile${typeof d.current?.subject === "number" && d.current.subject !== d.player ? ` (${seatName(d.current.subject)}'s cards)` : ""}`;
   if (wf.type === "ChooseXValue") return `${src(d.pending_cast?.object_id)}: choose a value for X (${d.min ?? 0} to ${d.max})`;
   if (wf.type === "CastOffer") {
-    const k = d.kind?.type ?? d.kind;
+    const k = variantName(d.kind);
     if (k === "FreeCastWindow") return freeCastPrompt(d.kind?.data ?? d.kind);
     // The kind is adjacently tagged ({type, data}) for some offers and internally tagged for others.
     const body = d.kind?.data ?? d.kind ?? {};
     const id = body.object_id ?? body.hit_card;
-    const kind = words(String(k ?? "Offer"));
+    const kind = words(k || "Offer");
     return `${kind[0]!.toUpperCase()}${kind.slice(1)}: cast ${id !== undefined ? objName(st, id) : "the offered card"} now?`;
   }
   if (wf.type === "AlternativeCastChoice") return `${src(d.object_id)}: choose how to cast it`;
@@ -330,7 +331,7 @@ function words(t: string): string {
 }
 
 function zoneWord(z: Any): string {
-  return String(typeof z === "string" ? z : z?.type ?? "graveyard").toLowerCase();
+  return (variantName(z) || "graveyard").toLowerCase();
 }
 
 /**
@@ -460,7 +461,7 @@ function view(viewer: number | null): GameView {
       controller: e.controller,
       label: kind === "TriggeredAbility"
         ? triggerText({ source_name: stackName(src, e.kind?.data?.source_name), description: desc })
-        : kind === "Spell" ? stackName(src) : `${stackName(src)} (${keyword ? words(String(keyword)) : "ability"})`,
+        : kind === "Spell" ? stackName(src) : `${stackName(src)} (${keyword ? words(variantName(keyword)) : "ability"})`,
       ...(typeof desc === "string" && desc ? { text: effectText(desc, stackName(src), 600) } : {}),
       ...(typeof src === "number" ? { sourceId: src } : {}),
       targets: abilityTargets(e.kind?.data?.ability),
@@ -683,11 +684,11 @@ function describe(st: Any, a: Any): { label: string; cardId?: number; cardIds?: 
     }
     case "DecideOptionalEffect": return { label: optionalLabel(st, !!d.accept) };
     case "DecideOptionalEffectAndRemember":
-      return { label: `${(d.choice?.type ?? d.choice) === "Decline" ? "Always no" : "Always yes"} ${(d.scope?.type ?? d.scope) === "SameCard" ? "for every copy of this card" : "for this trigger"}` };
+      return { label: `${variantName(d.choice) === "Decline" ? "Always no" : "Always yes"} ${variantName(d.scope) === "SameCard" ? "for every copy of this card" : "for this trigger"}` };
     case "ChoosePile": {
       // CR 700.3: name the cards in each pile; two "Choose pile" buttons say nothing.
       const cur = st.waiting_for?.data?.current ?? {};
-      const side = (d.pile?.type ?? d.pile) === "B" ? "B" : "A";
+      const side = variantName(d.pile) === "B" ? "B" : "A";
       const ids: number[] = (side === "A" ? cur.pile_a : cur.pile_b) ?? [];
       return { label: `Pile ${side === "A" ? 1 : 2}: ${ids.length ? ids.map((id) => objName(st, id)).join(", ") : "no cards"}` };
     }
@@ -724,7 +725,7 @@ function describe(st: Any, a: Any): { label: string; cardId?: number; cardIds?: 
     case "ChooseReplacement": {
       const wd = st.waiting_for?.data ?? {};
       const c = wd.candidates?.[d.index ?? 0];
-      if ((wd.kind?.type ?? wd.kind) === "OptionalBranch") return { label: d.index ? "Don't apply it" : `Apply: ${effectText(c?.description, c?.source_name, 80)}` };
+      if (variantName(wd.kind) === "OptionalBranch") return { label: d.index ? "Don't apply it" : `Apply: ${effectText(c?.description, c?.source_name, 80)}` };
       return { label: c ? `${c.source_name}: ${effectText(c.description, c.source_name, 80)}` : `Option ${(d.index ?? 0) + 1}` };
     }
     case "CancelCast": return { label: "Cancel casting" };
