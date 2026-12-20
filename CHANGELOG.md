@@ -5,6 +5,10 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+## 1.1.2 (2026-12-20)
+
+Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
+
 - Windows installer: installing Node.js or Git no longer fails with "call depth overflow" (1.1.1 named a helper
   after winget, so it called itself).
 
