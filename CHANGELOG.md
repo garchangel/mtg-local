@@ -5,6 +5,8 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+- Attacking: creatures picked before the target now follow it. Before, they stayed on the first opponent (AI 2)
+  even after you chose another. To split an attack, pick creatures, then a target, then more creatures and another.
 - Number and other named choices no longer read "Choose a [object Object]": Expert-Level Safe asks "Expert-Level
   Safe: choose a number from 1 to 3". Choice kinds sent in the engine's other JSON form are read the same way
   everywhere (stack keywords, cast offers, extra costs, zones).

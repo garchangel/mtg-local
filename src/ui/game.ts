@@ -16,6 +16,7 @@ import { saveTablePrefs, tablePrefs, tableSettings, type TablePrefs } from "./se
 import { commanderNote, explainNow } from "./explain";
 import { api } from "../net/api";
 import { reminderLines } from "../render/reminders";
+import { AttackPicks } from "./attack-picks";
 
 /** Engine log lines that only name a step; the phase tracker already shows these. */
 const STEP_ONLY = /^(untap|upkeep|draw|first main|second main|beginning of combat|declare (attackers|blockers)|combat damage|end of combat|end|cleanup)( step| phase)?$/i;
@@ -141,11 +142,11 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   let rollShownAt = 0;
   let lastActions: ActionOption[] = [];
   // Declare attackers is built here, not picked from the engine's sample declarations:
-  // click creatures to toggle them toward the chosen target, then confirm.
+  // click creatures and a target in either order (src/ui/attack-picks.ts), then confirm.
   let attack: AttackChoice | undefined;
   let attackers = new Map<number, number[]>();
-  const picked = new Map<number, number>();
-  let attackTarget = 0;
+  const picks = new AttackPicks((id) => attackers.get(id) ?? []);
+  const picked = picks.picked;
   // Declare blockers, same idea: click your creature, then the attacker it blocks.
   let block: BlockChoice | undefined;
   let blockers = new Map<number, number[]>();
@@ -183,8 +184,8 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     play(stopped ? ["interrupt", ...cues.filter((c) => c !== "decision")] : cues);
     const next = seat !== null && m.view.waiting.seat === seat ? m.view.waiting.attack : undefined;
     if (next?.revision !== attack?.revision) {
-      picked.clear();
-      if (!next?.targets[attackTarget]) attackTarget = 0;
+      picks.clear();
+      if (!next?.targets[picks.target]) picks.target = 0;
     }
     attack = next;
     const nextBlock = seat !== null && m.view.waiting.seat === seat ? m.view.waiting.block : undefined;
@@ -472,9 +473,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   }
 
   function toggleAttacker(id: number): void {
-    const allowed = attackers.get(id) ?? [];
-    if (picked.get(id) === attackTarget || !allowed.length) picked.delete(id);
-    else picked.set(id, allowed.includes(attackTarget) ? attackTarget : allowed[0]!);
+    picks.toggle(id);
     renderBoard();
     renderActions(lastActions);
   }
@@ -526,7 +525,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     const name = (id: number) => view?.cards.find((c) => c.id === id)?.name ?? "?";
     const confirm = () => socket.attack(a.revision, [...picked]);
     const all = () => {
-      for (const [id, allowed] of attackers) if (allowed.includes(attackTarget)) picked.set(id, attackTarget);
+      picks.all(attackers.keys());
       renderBoard();
       renderActions(lastActions);
     };
@@ -534,10 +533,10 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     const targets = a.targets.length > 1
       ? h("div", { class: "segmented", role: "group", "aria-label": "Attack target" },
           ...a.targets.map((t, i) => h("button", {
-            class: i === attackTarget ? "on" : "",
-            "aria-pressed": String(i === attackTarget),
+            class: i === picks.target ? "on" : "",
+            "aria-pressed": String(i === picks.target),
             style: t.seat !== null ? `color:var(--seat-${t.seat})` : "",
-            onclick: () => { attackTarget = i; renderActions(lastActions); },
+            onclick: () => { picks.setTarget(i); renderBoard(); renderActions(lastActions); },
           }, t.label)))
       : null;
     const summary = picked.size
@@ -546,7 +545,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     return [
       ...(targets ? [targets] : []),
       h("button", { onclick: all }, "All attack"),
-      picked.size ? h("button", { class: "ghost", onclick: () => { picked.clear(); renderBoard(); renderActions(lastActions); } }, "Clear") : null,
+      picked.size ? h("button", { class: "ghost", onclick: () => { picks.clear(); renderBoard(); renderActions(lastActions); } }, "Clear") : null,
       h("span", { class: "attack-summary", title: summary }, summary),
       picked.size
         ? h("button", { class: "primary", onclick: confirm }, `Attack with ${picked.size}`, h("kbd", {}, "Space"))
@@ -924,7 +923,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     if (e.key === "Escape") {
       if (!menu.classList.contains("hidden")) return hideMenu();
       // Esc backs out of a half-built attack or block.
-      if (attack && picked.size) { picked.clear(); renderBoard(); renderActions(lastActions); }
+      if (attack && picked.size) { picks.clear(); renderBoard(); renderActions(lastActions); }
       if (block && (blocks.size || pendingBlocker !== null)) { blocks.clear(); pendingBlocker = null; renderBoard(); renderActions(lastActions); }
     }
     // An open card menu keeps normal keyboard behavior (Space clicks its focused button).
