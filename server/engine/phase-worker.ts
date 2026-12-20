@@ -14,6 +14,7 @@ import { choiceLabel, choicePrompt, freeCastPrompt, modalFaceLabel, namedChoiceP
 import { allowsWipe, isStyle, onlyUntapsItself, styleAttacks, styleBlocks, styleTarget, type Table } from "./styles.ts";
 import { storyLines } from "./story.ts";
 import { creatureList } from "./board-text.ts";
+import { attackProblem, mustAttackNote } from "./attack-rules.ts";
 import { eachGraveyardScope, emptyGraveyardLine, type GraveyardScope } from "./graveyard-notes.ts";
 import { canonical, giveUp, noteTry, retrying, type Tries } from "./retry-guard.ts";
 import { pickFate, pickPrompt } from "./pick-fate.ts";
@@ -553,12 +554,21 @@ function attackChoice(st: Any, wf: Any, derived: Any): AttackChoice | undefined 
   return {
     revision: derived.state_revision ?? -1,
     targets: all.map((t) => ({ label: targetName(st, t), seat: seatOf(t) })),
+    ...must(st, d),
     attackers: (d.valid_attacker_ids ?? []).map((id: number) => ({
       id,
       // No per-attacker map (older states): every target is allowed.
       targets: byAttacker ? (byAttacker[String(id)] ?? []).map((t) => keys.indexOf(canonical(t))).filter((i) => i >= 0) : all.map((_, i) => i),
     })),
   };
+}
+
+/** Creatures that must attack if able, and the cards that say so, for the attack bar. */
+function must(st: Any, d: Any): { must?: { ids: number[]; note: string } } {
+  const me = d.player;
+  const note = mustAttackNote(d, (id) => (st.objects?.[id]?.controller === me ? objName(st, id) : ownedName(st, id, me)));
+  const ids = Object.entries(d.attacker_constraints ?? {}).filter(([, c]: [string, Any]) => c?.kind === "MustAttack").map(([id]) => Number(id));
+  return note ? { must: { ids, note } } : {};
 }
 
 function blockChoice(wf: Any, derived: Any): BlockChoice | undefined {
@@ -584,7 +594,9 @@ function declareCombat(seat: number, revision: number, kind: "DeclareAttackers" 
   const err = rejected(r);
   if (err) {
     // The engine's refusal is generic; name the broken block rule when the prompt data shows it.
-    const why = kind === "DeclareBlockers" ? blockProblem(wf.data, action.data.assignments, (id) => objName(st, id)) : null;
+    const named = (id: number) => (st.objects?.[id]?.controller === seat ? objName(st, id) : ownedName(st, id, seat));
+    const why = kind === "DeclareBlockers" ? blockProblem(wf.data, action.data.assignments, (id) => objName(st, id))
+      : attackProblem(wf.data, action.data.attacks, named, (t) => targetName(st, t));
     throw new Error(`Not allowed: ${why ?? err.replace(/ObjectId\((\d+)\)/g, (_m: string, id: string) => objName(st, Number(id)))}`);
   }
   return { ...outcome(r) };

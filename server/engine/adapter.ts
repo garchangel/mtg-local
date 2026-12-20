@@ -145,6 +145,8 @@ export interface AttackChoice {
   revision: number;
   targets: { label: string; seat: number | null }[];
   attackers: { id: number; targets: number[] }[];
+  /** Creatures that must attack if able (Kardur, Doomscourge; goad), and why. */
+  must?: { ids: number[]; note: string };
 }
 
 /** CR 117.4 priority-passing preferences, in the engine's own phase and mode names. */

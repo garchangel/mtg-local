@@ -539,9 +539,12 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
             onclick: () => { picks.setTarget(i); renderBoard(); renderActions(lastActions); },
           }, t.label)))
       : null;
-    const summary = picked.size
+    // Kardur, Doomscourge or goad: name the creatures still left out, so the engine's refusal is no surprise.
+    const left = (a.must?.ids ?? []).filter((id) => attackers.has(id) && !picked.has(id));
+    const must = left.length ? `${a.must!.note}: ${left.map(name).join(", ")}` : "";
+    const summary = [picked.size
       ? [...picked].map(([id, t]) => `${name(id)} -> ${a.targets[t]?.label}`).join(", ")
-      : "Click creatures to attack";
+      : "Click creatures to attack", must].filter(Boolean).join(". ");
     return [
       ...(targets ? [targets] : []),
       h("button", { onclick: all }, "All attack"),

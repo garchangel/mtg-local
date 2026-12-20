@@ -3,6 +3,12 @@
 Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it was tested with
 (`engine.version`, prebuilt as GitHub release `engine-<commit>`). Make one with `bash scripts/release.sh X.Y.Z`.
 
+## Unreleased
+
+- A refused attack says why: "Psychosis Crawler, 2 Wizards and Trance Kuja must attack this combat if able (AI 3's
+  Kardur, Doomscourge).", a required attack at the wrong player names the allowed ones, and can't-attack creatures
+  name their cause. While building the attack, the bar lists the creatures that still must attack.
+
 ## 1.2.0 (2026-12-20)
 
 Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
