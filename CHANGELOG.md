@@ -5,6 +5,20 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 
 ## Unreleased
 
+- Choices that showed the engine's own names now say what they do:
+  - A creature that enters attacking (Rootha's Elemental tokens and the like): "Elemental enters the battlefield
+    attacking. Choose who it attacks." with buttons "Attack AI 2", "Attack Jace (AI 3's planeswalker)".
+  - Free casting from a list (Abstract Performance, Invoke Calamity): "Cast Twinflame for free" per card and
+    "Done: cast nothing more", instead of "Free Cast Window Choice: 34".
+  - Unless costs, attack taxes (Ghostly Prison), top or bottom, the legend rule, exert, untap choices, equip,
+    crew, saddle, enlist, gift, votes, proliferate, populate, explore and pay-an-amount prompts.
+  - Copies that may get new targets ("New targets: AI 3" or "Keep the same targets"), dividing damage or counters
+    ("2 to Elemental, 1 to AI 2"), combat damage among blockers and trample, cascade and discover ("Don't cast it
+    (it goes to the bottom of your library)"), modal double-faced cards and other casting variants, "choose one"
+    effects (the branch's own text), ward costs, "an opponent may" offers, mulligan bottoms, reveal, library
+    ordering, copy targets, counter removal and moving, coin flips and die rolls.
+  - Any other unnamed choice names the player or card it points at instead of an id number.
+
 ## 1.1.2 (2026-12-20)
 
 Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).

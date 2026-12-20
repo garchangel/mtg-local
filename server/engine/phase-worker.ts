@@ -10,6 +10,7 @@ import { mapGet, playerEffects, RING_LEVELS } from "./effects.ts";
 import { effectText, thirdPerson, triggerOrderLabel, triggerText } from "./triggers.ts";
 import { numberRepeats, withAllPartitions } from "./repeats.ts";
 import { alternativeCastLabel } from "./cast-labels.ts";
+import { choiceLabel, choicePrompt, freeCastPrompt, type ChoiceContext } from "./choice-labels.ts";
 import { allowsWipe, isStyle, onlyUntapsItself, styleAttacks, styleBlocks, styleTarget, type Table } from "./styles.ts";
 import { storyLines } from "./story.ts";
 import { creatureList } from "./board-text.ts";
@@ -307,6 +308,7 @@ function promptFor(st: Any, wf: Any): string {
   if (wf.type === "ChooseXValue") return `${src(d.pending_cast?.object_id)}: choose a value for X (${d.min ?? 0} to ${d.max})`;
   if (wf.type === "CastOffer") {
     const k = d.kind?.type ?? d.kind;
+    if (k === "FreeCastWindow") return freeCastPrompt(d.kind?.data ?? d.kind);
     // The kind is adjacently tagged ({type, data}) for some offers and internally tagged for others.
     const body = d.kind?.data ?? d.kind ?? {};
     const id = body.object_id ?? body.hit_card;
@@ -315,7 +317,11 @@ function promptFor(st: Any, wf: Any): string {
   }
   if (wf.type === "AlternativeCastChoice") return `${src(d.object_id)}: choose how to cast it`;
   if (wf.type === "MiracleReveal") return `Miracle: cast ${objName(st, d.object_id)} for its miracle cost?`;
-  return map[wf.type] ?? wf.type.replace(/([a-z])([A-Z])/g, "$1 $2");
+  return map[wf.type] ?? choicePrompt(wf.type, d, choiceCtx(st)) ?? wf.type.replace(/([a-z])([A-Z])/g, "$1 $2");
+}
+
+function choiceCtx(st: Any): ChoiceContext {
+  return { name: (id) => objName(st, id), seat: seatName, controller: (id) => st.objects?.[id]?.controller, mana: manaText };
 }
 
 /** "CreatureType" -> "creature type". */
@@ -615,7 +621,9 @@ function genericLabel(st: Any, type: string, d: Any): string {
   const words = type.replace(/([a-z])([A-Z])/g, "$1 $2");
   const parts: string[] = [];
   for (const [k, v] of Object.entries(d ?? {})) {
-    if (typeof v === "number" && /(^|_)(object|source|card|creature|spacecraft|target|permanent)(_id)?$|_id$/.test(k)) parts.push(objName(st, v));
+    if (typeof v === "number" && /(^|_)(object|source|card|creature|spacecraft|target|permanent|selection|keep|attacker|candidate)(_id)?$|_id$/.test(k)) parts.push(objName(st, v));
+    // A player or card wrapped as a target ({type: "Player", data: 1}, {Object: 7}).
+    else if (v && typeof v === "object" && !Array.isArray(v) && toTarget(v)) parts.push(targetName(st, v));
     else if (typeof v === "number" && /player|opponent|recipient/.test(k)) parts.push(seatName(v));
     else if (Array.isArray(v) && v.every((x) => typeof x === "number") && /ids?$|cards$|objects$/.test(k)) parts.push(v.map((x) => objName(st, x)).join(", "));
     else if (typeof v === "boolean") parts.push(`${k.replace(/_/g, " ")}: ${v ? "yes" : "no"}`);
@@ -727,7 +735,13 @@ function describe(st: Any, a: Any): { label: string; cardId?: number; cardIds?: 
       return d.creature_id !== undefined
         ? { label: `Station ${objName(st, d.spacecraft_id)}: tap ${objName(st, d.creature_id)}`, cardId: d.spacecraft_id }
         : { label: `Station ${objName(st, d.spacecraft_id)}`, cardId: d.spacecraft_id };
-    default: return { label: genericLabel(st, a.type, d) };
+    default: {
+      const label = choiceLabel(a.type, d, st.waiting_for?.data, choiceCtx(st));
+      if (!label) return { label: genericLabel(st, a.type, d) };
+      // A card the button names, so hovering it shows the card.
+      const id = [d.selection, d.object_id, d.keep, d.source, d.equipment_id, d.vehicle_id, d.target?.data].find((x) => typeof x === "number" && st.objects?.[x]);
+      return { label, ...(id !== undefined && d.target?.type !== "Player" ? { cardId: id } : {}) };
+    }
   }
 }
 
