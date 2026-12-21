@@ -402,7 +402,9 @@ kbd { font: 600 11px var(--font-body); padding: 1px 6px; border-radius: 4px; bac
 .history table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .history td, .history th { padding: 6px 8px; text-align: left; border-bottom: 1px solid rgba(255,255,255,.06); }
 .zoom .zoom-facts { margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: rgba(5, 8, 18, .92); font-size: 12px; line-height: 1.5; display: grid; gap: 2px; }
-.picker { display: grid; gap: 12px; }
+/* The picker shrinks to the panel so its card grid scrolls and Confirm stays on screen. */
+.picker { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.picker > .pile-grid { flex: 1 1 auto; min-height: 0; }
 .picker-foot { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
 .pile-card.pick { cursor: pointer; outline: 2px solid transparent; outline-offset: 2px; transition: outline-color 120ms, transform 120ms; }
 .pile-card.pick.on { outline-color: var(--gold, #f59e0b); transform: translateY(-3px); }

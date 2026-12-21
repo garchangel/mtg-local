@@ -47,6 +47,9 @@ Env: AI_DEFAULT_BRAIN, LLM_BACKEND=off, TABLE_TALK=off, OLLAMA_HOST, OLLAMA_MODE
 AI_STEP_MS (250), GAME_IDLE_MS (600000), OTEL_LOGS_EXPORTER (server logs, silent by default: console | otlp, via server/log.ts), ALLOWED_ORIGINS (also sets the accepted Host names), LAN=1 + HOST_KEY (LAN play, server/lan.ts), PORT, DB_PATH. Findings: docs/llm-local.md.
 
 ## Current step
+1.3.0 released: AIs spread attacks instead of piling on one player, Very Easy and Easy attack less, hand abilities
+(cycling, channel) ask first and say what they do, refused attacks say why, escape costs pay from a picker,
+English bordered printings only, scrolling card picker.
 1.2.0 released: choices say what they do (about 60 engine prompts), deck search and sort, attack target follows
 picked creatures, AI attack/block loop guard, poster printings skipped, modal faces named, empty-graveyard log notes.
 1.1.2 released: Windows installer no longer overflows installing Node.js or Git.

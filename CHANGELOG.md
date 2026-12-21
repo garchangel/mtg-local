@@ -3,7 +3,9 @@
 Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it was tested with
 (`engine.version`, prebuilt as GitHub release `engine-<commit>`). Make one with `bash scripts/release.sh X.Y.Z`.
 
-## Unreleased
+## 1.3.0 (2026-12-21)
+
+Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
 
 - AIs no longer pile on you: ties between opponents go around the table instead of to seat 0, and each AI moves
   its attacks to the opponent it has hurt least once one is 8 damage ahead (lethal swings and payback still go).
@@ -19,6 +21,7 @@ Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it 
 - Escape and other costs that exile several cards from a graveyard (Kroxa, Titan of Death's Hunger) open the card
   picker; before, the engine listed no choices and the cost could not be paid.
 - Cards show English, bordered printings: borderless and non-English printings are skipped while another exists.
+- Card pickers with many cards (a library search) scroll inside the window, so Confirm stays on screen.
 
 ## 1.2.0 (2026-12-20)
 
