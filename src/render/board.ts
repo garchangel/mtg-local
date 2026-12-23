@@ -223,7 +223,7 @@ export class Board {
   // ---- interaction ----
 
   private cardActions(card: CardView): ActionOption[] {
-    return this.actions.filter((a) => a.cardId === card.id);
+    return this.actions.filter((a) => a.cardId === card.id || a.viaId === card.id);
   }
 
   private onDown(s: CardSprite, e: FederatedPointerEvent): void {
@@ -338,7 +338,7 @@ export class Board {
     const view = this.view;
     if (!view) return;
     const seen = new Set<number>();
-    const playable = new Set(this.actions.filter((a) => a.cardId !== undefined).map((a) => a.cardId!));
+    const playable = new Set(this.actions.flatMap((a) => [a.cardId, a.viaId]).filter((id) => id !== undefined));
     const groups = new Map<string, CardView[]>();
     const out = new Set(view.players.filter((p) => p.lost).map((p) => p.seat));
     // Auras and Equipment are tucked behind their host, not laid out in a row.

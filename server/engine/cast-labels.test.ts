@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { alternativeCastLabel, handAbilityLabel } from "./cast-labels.ts";
+import { alternativeCastLabel, graveyardCastSources, handAbilityLabel } from "./cast-labels.ts";
 
 const cost = (c: unknown) => String(c);
 
@@ -21,4 +21,21 @@ test("abilities used from hand name the keyword, cost and effect", () => {
   const island = { ability_tag: { type: "Cycling" }, effect: { type: "SearchLibrary", filter: { type: "Typed", type_filters: ["Card", { Subtype: "Island" }], properties: [] } } };
   assert.equal(handAbilityLabel("Lórien Revealed", island, "{1}, discard"), "Cycle Lórien Revealed ({1}, discard): search your library for an Island card");
   assert.equal(handAbilityLabel("Boseiju, Who Endures", { ability_tag: { type: "Channel" }, effect: { type: "Destroy" } }, "{1}{G}, discard"), "Channel Boseiju, Who Endures ({1}{G}, discard)");
+});
+
+test("a graveyard cast names the permanent that allows it", () => {
+  const permission = (types: string[]) => ({ mode: { GraveyardCastPermission: { play_mode: "Cast" } }, affected: { type: "Typed", type_filters: types } });
+  const st = {
+    battlefield: [1, 2, 3],
+    objects: {
+      1: { id: 1, name: "Exploration Broodship", controller: 0, static_definitions: [permission(["Permanent"])] },
+      2: { id: 2, name: "Llanowar Elves", controller: 0, static_definitions: [] },
+      3: { id: 3, name: "Opposing Broodship", controller: 1, static_definitions: [permission(["Permanent"])] },
+      10: { id: 10, owner: 0, zone: "Graveyard", card_types: { core_types: ["Creature"] } },
+      11: { id: 11, owner: 0, zone: "Graveyard", card_types: { core_types: ["Sorcery"] } },
+    },
+  };
+  assert.deepEqual(graveyardCastSources(st, st.objects[10]).map((o) => o.id), [1]);
+  // A flashback sorcery is not a permanent spell: Broodship does not allow it.
+  assert.deepEqual(graveyardCastSources(st, st.objects[11]), []);
 });

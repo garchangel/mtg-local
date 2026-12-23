@@ -438,3 +438,9 @@ kbd.num { margin-right: 6px; opacity: 0.75; }
 .join-list td, .join-list th { padding: 8px; text-align: left; border-bottom: 1px solid rgba(255,255,255,.06); }
 .join-list td button { margin-right: 8px; }
 .join-list tr.mine td { color: var(--gold-soft); }
+
+/* ---- Deck art picker (src/ui/art-picker.ts) ---- */
+.art-body { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.art-choice { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.art-choice .small { overflow-wrap: anywhere; }
+.art-tools { align-items: center; gap: 12px; }

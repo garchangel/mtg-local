@@ -34,7 +34,10 @@ test("hand-drawn, poster, borderless and non-English printings are never the def
   add.run("borderless", "o5", "Saw in Half", "2025-09-26", JSON.stringify({ image_status: "highres_scan", artist: "John Romita Jr.", border_color: "borderless" }));
   add.run("m11", "o6", "Megrim", "2010-07-16", art("Nick Percival"));
   add.run("spanish", "o6", "Megrim", "2011-01-01", JSON.stringify({ image_status: "highres_scan", artist: "Nick Percival", lang: "es" }));
+  add.run("c19", "o7", "Farseek", "2019-08-23", art("Martina Pilcerova"));
+  add.run("pf27", "o7", "Farseek", "2027-01-01", JSON.stringify({ image_status: "highres_scan", artist: "Flavio Greco Paglia", textless: true }));
   const look = createLookup(db);
+  assert.equal(look.byName("Farseek")?.scryfallId, "c19");
   assert.equal(look.byName("Megrim")?.scryfallId, "m11");
   assert.equal(look.byName("Saw in Half")?.scryfallId, "black");
   assert.equal(look.byName("Displacer Kitten")?.scryfallId, "clb");

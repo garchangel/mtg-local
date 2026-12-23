@@ -60,3 +60,19 @@ CREATE TABLE IF NOT EXISTS games (
   winner     TEXT,                -- player name; null for a draw or an unfinished game
   turns      INTEGER
 );
+
+-- Printings fetched from Scryfall for the art picker (docs/adr/0019). Kept out of `cards` so browsing
+-- never changes another card's default printing.
+CREATE TABLE IF NOT EXISTS card_prints (
+  scryfall_id TEXT PRIMARY KEY,
+  oracle_id   TEXT NOT NULL,
+  raw         TEXT NOT NULL
+);
+
+-- The art a player chose for a card in a deck. Beats the skip rules; survives deck list edits.
+CREATE TABLE IF NOT EXISTS card_art (
+  deck_id   INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
+  oracle_id TEXT NOT NULL,
+  printing  TEXT NOT NULL,
+  PRIMARY KEY (deck_id, oracle_id)
+);

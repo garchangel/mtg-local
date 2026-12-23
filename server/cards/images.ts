@@ -27,7 +27,8 @@ async function slot<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 function imageUrl(db: DatabaseSync, id: string, size: ImageSize, face: number): string | undefined {
-  const row = db.prepare("SELECT raw FROM cards WHERE scryfall_id = ?").get(id) as { raw: string } | undefined;
+  // card_prints: printings the art picker fetched that the card data lacks (docs/adr/0019).
+  const row = db.prepare("SELECT raw FROM cards WHERE scryfall_id = ? UNION ALL SELECT raw FROM card_prints WHERE scryfall_id = ? LIMIT 1").get(id, id) as { raw: string } | undefined;
   if (!row) return undefined;
   const c = JSON.parse(row.raw) as {
     image_uris?: Record<string, string>;

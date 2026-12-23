@@ -17,11 +17,17 @@ const COLS =
  * Printings whose title and rules text are drawn into the art, so they are hard to read at play size: never shown
  * when another printing exists. Hand-drawn whole cards (MSCHF; Ricardo Cavolo's "Odds and Ends" deck) by artist,
  * Scryfall's "poster" promo type (Secret Lair and The Lord of the Rings poster cards), borderless printings (rules
- * text over busy full-card art), and non-English printings. Add an artist to drop theirs too.
+ * text over busy full-card art), textless promos (no rules text at all), and non-English printings. Add an artist to drop theirs too.
  */
 export const HARD_TO_READ = "(json_extract(raw, '$.artist') IN ('MSCHF', 'Ricardo Cavolo')" +
   " OR EXISTS (SELECT 1 FROM json_each(raw, '$.promo_types') WHERE value = 'poster')" +
-  " OR json_extract(raw, '$.border_color') = 'borderless' OR COALESCE(json_extract(raw, '$.lang'), 'en') <> 'en')";
+  " OR json_extract(raw, '$.border_color') = 'borderless' OR json_extract(raw, '$.textless') = 1 OR COALESCE(json_extract(raw, '$.lang'), 'en') <> 'en')";
+
+/** HARD_TO_READ for a raw Scryfall card fetched from the API (the art picker); keep the two in step. */
+export function hardToRead(raw: { artist?: string; promo_types?: string[]; border_color?: string; textless?: boolean; lang?: string }): boolean {
+  return raw.artist === "MSCHF" || raw.artist === "Ricardo Cavolo" || !!raw.promo_types?.includes("poster")
+    || raw.border_color === "borderless" || raw.textless === true || (raw.lang ?? "en") !== "en";
+}
 
 /**
  * Which printing stands for a card named without a set: paper first, not hard to read, then a high-res scan (the newest

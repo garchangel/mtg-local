@@ -14,7 +14,15 @@ export interface DeckRow {
 }
 
 export interface Deck extends DeckSummary {
-  cards: DeckRow[];
+  /** `printing`: the player's pick, else the list's printing unless hard to read, else null (the default).
+   *  `image`: what shows, default included. `chosen`: the player picked this art (docs/adr/0019). */
+  cards: (DeckRow & { image: string | null; chosen: boolean })[];
+}
+
+/** Store the player's art pick for a card in a deck, or with null go back to the default. */
+export function setArt(db: DatabaseSync, deckId: number, oracleId: string, printing: string | null): void {
+  if (printing === null) db.prepare("DELETE FROM card_art WHERE deck_id = ? AND oracle_id = ?").run(deckId, oracleId);
+  else db.prepare("INSERT INTO card_art (deck_id, oracle_id, printing) VALUES (?, ?, ?) ON CONFLICT(deck_id, oracle_id) DO UPDATE SET printing = excluded.printing").run(deckId, oracleId, printing);
 }
 
 /** Inserts a deck, or with `id` replaces that deck's name and card list (notes are kept). */
@@ -57,7 +65,8 @@ export function listDecks(db: DatabaseSync, id?: number): DeckSummary[] {
   const art = new Map<number, { images: string[]; colors: Set<string> }>();
   const cmdRows = db.prepare(
     `SELECT dc.deck_id AS deckId,
-       COALESCE((SELECT scryfall_id FROM cards WHERE scryfall_id = dc.printing AND NOT ${HARD_TO_READ}), (SELECT scryfall_id FROM cards WHERE oracle_id = dc.oracle_id
+       COALESCE((SELECT printing FROM card_art WHERE deck_id = dc.deck_id AND oracle_id = dc.oracle_id),
+         (SELECT scryfall_id FROM cards WHERE scryfall_id = dc.printing AND NOT ${HARD_TO_READ}), (SELECT scryfall_id FROM cards WHERE oracle_id = dc.oracle_id
          ${PRINTING_ORDER})) AS img,
        (SELECT color_identity FROM cards WHERE oracle_id = dc.oracle_id LIMIT 1) AS ci
      FROM deck_cards dc WHERE dc.board = 'commander' ${id === undefined ? "" : "AND dc.deck_id = ?"}`,
@@ -85,11 +94,15 @@ export function getDeck(db: DatabaseSync, id: number): Deck | undefined {
   const cards = (db.prepare(
     // A stored printing missing from the card data (oracle_cards keeps one per card) reads as null,
     // so callers fall back to the card's default printing. So does a hard-to-read one (hand-drawn or poster), even if the list named it.
-    `SELECT oracle_id, name, board, quantity,
-       (SELECT scryfall_id FROM cards WHERE scryfall_id = deck_cards.printing AND NOT ${HARD_TO_READ}) AS printing
-     FROM deck_cards WHERE deck_id = ? ORDER BY board, name`,
-  ).all(id) as { oracle_id: string; name: string; printing: string | null; board: DeckRow["board"]; quantity: number }[])
-    .map((r) => ({ oracleId: r.oracle_id, name: r.name, printing: r.printing, board: r.board, qty: r.quantity }));
+    // A player's pick (card_art) beats the skip rules.
+    `SELECT oracle_id, name, board, quantity, chosen,
+       COALESCE(chosen, (SELECT scryfall_id FROM cards WHERE scryfall_id = d.printing AND NOT ${HARD_TO_READ})) AS printing,
+       COALESCE(chosen, (SELECT scryfall_id FROM cards WHERE scryfall_id = d.printing AND NOT ${HARD_TO_READ}),
+         (SELECT scryfall_id FROM cards WHERE oracle_id = d.oracle_id ${PRINTING_ORDER})) AS image
+     FROM (SELECT deck_cards.*, (SELECT printing FROM card_art a WHERE a.deck_id = deck_cards.deck_id AND a.oracle_id = deck_cards.oracle_id) AS chosen
+       FROM deck_cards WHERE deck_id = ?) d ORDER BY board, name`,
+  ).all(id) as { oracle_id: string; name: string; printing: string | null; image: string | null; chosen: string | null; board: DeckRow["board"]; quantity: number }[])
+    .map((r) => ({ oracleId: r.oracle_id, name: r.name, printing: r.printing, image: r.image, chosen: r.chosen !== null, board: r.board, qty: r.quantity }));
   return { ...summary, cards };
 }
 

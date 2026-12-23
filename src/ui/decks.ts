@@ -1,8 +1,9 @@
-import { Check, CircleAlert, CircleCheck, Download, Lightbulb, Pencil, Plus, Swords, Trash2 } from "lucide";
+import { Check, CircleAlert, CircleCheck, Download, Images, Lightbulb, Pencil, Plus, Swords, Trash2 } from "lucide";
 import { api, BRACKET_NAME, BRACKET_NUMBER, deckText, imageUrl, type Combo, type DeckSummary, type ParsePreview } from "../net/api";
 import { errorText, h, pips } from "./dom";
 import { DECK_SORTS, listDecks, type DeckSort } from "./deck-list";
 import { icon } from "./icons";
+import { openArtPicker } from "./art-picker";
 
 export async function decksScreen(root: HTMLElement): Promise<void> {
   const grid = h("div", { class: "grid" });
@@ -15,6 +16,9 @@ export async function decksScreen(root: HTMLElement): Promise<void> {
   const preview = h("div", { class: "preview", "aria-live": "polite" });
   const save = h("button", { class: "primary lg" }, icon(Plus), "Save deck");
   const cancelEdit = h("button", { class: "ghost hidden" }, "Cancel edit");
+  // Art picks save at once and survive the list edit (docs/adr/0019).
+  const chooseArt = h("button", { class: "ghost hidden", title: "Pick the printing each card shows" }, icon(Images), "Choose art");
+  chooseArt.addEventListener("click", () => { if (editing !== null) openArtPicker(editing, () => void refresh()); });
   const formTitle = h("h3", { style: "margin-bottom:14px" }, "Add a deck");
   const link = h("input", { id: "deck-link", placeholder: "https://archidekt.com/decks/..." });
   const fetchBtn = h("button", {}, icon(Download), "Fetch");
@@ -28,6 +32,7 @@ export async function decksScreen(root: HTMLElement): Promise<void> {
     formTitle.textContent = id === null ? "Add a deck" : "Edit deck";
     save.replaceChildren(icon(Plus), id === null ? "Save deck" : "Update deck");
     cancelEdit.classList.toggle("hidden", id === null);
+    chooseArt.classList.toggle("hidden", id === null);
     if (id === null) { name.value = ""; text.value = ""; preview.replaceChildren(); }
   };
   cancelEdit.addEventListener("click", () => setEditing(null));
@@ -207,7 +212,7 @@ export async function decksScreen(root: HTMLElement): Promise<void> {
         h("label", { class: "field", for: "deck-name" }, "Name", name),
         h("label", { class: "field", for: "deck-text" }, "Decklist", text,
           h("div", { class: "help" }, "Moxfield, Arena, MTGO or Archidekt text. Moxfield's plain export works as is (its first card is the commander); otherwise mark the commander with *CMDR* or a Commander section. A Maybeboard section is kept but not played.")),
-        h("div", { class: "row" }, save, cancelEdit), preview),
+        h("div", { class: "row" }, save, chooseArt, cancelEdit), preview),
       h("section", {}, details, toolbar, noMatch, grid))));
   await refresh();
 }

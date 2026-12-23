@@ -50,6 +50,8 @@ export const api = {
   liveGames: () => req<LiveGame[]>("GET", "/api/games/live"),
   deck: (id: number) => req<{ deck: DeckSummary & { cards: DeckCardRow[] } }>("GET", `/api/decks/${id}`),
   updateDeck: (id: number, name: string, text: string) => req<{ id: number; validation: Validation }>("PUT", `/api/decks/${id}`, { name, text }),
+  printings: (oracleId: string) => req<Printing[]>("GET", `/api/cards/${oracleId}/printings`),
+  setArt: (deckId: number, oracleId: string, printing: string | null) => req<null>("PUT", `/api/decks/${deckId}/art`, { oracleId, printing }),
   archidekt: (link: string) => req<{ name: string; text: string }>("POST", "/api/decks/archidekt", { link }),
   suggestions: (id: number) => req<Suggestions>("GET", `/api/decks/${id}/suggestions`),
   bracket: (id: number) => req<Bracket | null>("GET", `/api/decks/${id}/bracket`),
@@ -68,9 +70,24 @@ export const api = {
 };
 
 export interface DeckCardRow {
+  oracleId: string;
   name: string;
   board: "commander" | "main" | "maybe";
   qty: number;
+  /** The art that shows (the player's pick, else the list's, else the default). */
+  image: string | null;
+  /** The player picked this art (docs/adr/0019). */
+  chosen: boolean;
+}
+
+/** One printing of a card, for the art picker. `hardToRead`: skipped unless picked. */
+export interface Printing {
+  id: string;
+  set: string;
+  setName: string;
+  number: string;
+  released: string;
+  hardToRead: boolean;
 }
 
 /** Pasteable text for a stored deck, in the sections the parser reads. */

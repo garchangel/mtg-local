@@ -215,6 +215,8 @@ export interface ActionOption {
   cardIds?: number[];
   /** A card to show while the button is hovered, without making it a board action: which face to cast. */
   preview?: { cardId: number; backFace?: boolean };
+  /** The permanent that allows this cast (Exploration Broodship for a graveyard cast): its menu lists the cast too. */
+  viaId?: number;
 }
 
 export interface LogEntry {

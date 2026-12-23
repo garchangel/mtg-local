@@ -9,7 +9,7 @@ import { blockProblem } from "./blocks.ts";
 import { mapGet, playerEffects, RING_LEVELS } from "./effects.ts";
 import { effectText, thirdPerson, triggerOrderLabel, triggerText } from "./triggers.ts";
 import { numberRepeats, withAllPartitions } from "./repeats.ts";
-import { alternativeCastLabel, handAbilityLabel } from "./cast-labels.ts";
+import { alternativeCastLabel, graveyardCastSources, handAbilityLabel } from "./cast-labels.ts";
 import { choiceLabel, choicePrompt, freeCastPrompt, modalFaceLabel, namedChoicePrompt, variantName, type ChoiceContext } from "./choice-labels.ts";
 import { allowsWipe, isStyle, onlyUntapsItself, styleAttacks, styleBlocks, styleTarget, type Table } from "./styles.ts";
 import { storyLines } from "./story.ts";
@@ -703,8 +703,11 @@ function describe(st: Any, a: Any): Omit<ActionOption, "id" | "kind"> {
       const o = st.objects?.[d.object_id];
       const fromCommand = (st.command_zone ?? []).includes(d.object_id);
       const tax = fromCommand && o ? commanderTax(st, o) : 0;
-      const where = fromCommand ? ` from the command zone${tax ? ` (tax +${tax})` : ""}` : "";
-      return { label: `Cast ${objName(st, d.object_id)}${where}${t.length ? ` targeting ${t.join(", ")}` : ""}`, cardId: d.object_id };
+      // A graveyard cast names what allows it, and that permanent's menu lists it too (Exploration Broodship).
+      const via = o?.zone === "Graveyard" ? graveyardCastSources(st, o) : [];
+      const where = fromCommand ? ` from the command zone${tax ? ` (tax +${tax})` : ""}`
+        : o?.zone === "Graveyard" ? ` from your graveyard${via.length === 1 ? ` (${via[0].name})` : ""}` : "";
+      return { label: `Cast ${objName(st, d.object_id)}${where}${t.length ? ` targeting ${t.join(", ")}` : ""}`, cardId: d.object_id, ...(via.length === 1 ? { viaId: via[0].id } : {}) };
     }
     case "ActivateAbility": {
       const o = st.objects?.[d.source_id];
@@ -829,7 +832,7 @@ function legal(seat: number): { options: ActionOption[]; autoPass: boolean } {
     seen.add(key);
     return true;
   });
-  actions = withManaActions(st.waiting_for?.type ?? "", actions, la.legal_actions_by_object);
+  actions = withManaActions(st.waiting_for?.type ?? "", actions, la.legalActionsByObject ?? la.legal_actions_by_object);
   // Two Treasures make the same mana for the same cost: one button.
   if (/Mana(SourceSelection|Payment)$/.test(st.waiting_for?.type ?? "")) {
     const labels = new Set<string>();

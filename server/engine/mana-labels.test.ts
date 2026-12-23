@@ -32,3 +32,9 @@ test("while paying, per-card mana actions become choices, sources first when pic
   assert.deepEqual(withManaActions("ManaPayment", [pass, { type: "ActivateAbility", data: { source_id: 5 } }], byObject), [pass, sac]);
   assert.deepEqual(withManaActions("Priority", [pass], byObject), [pass]);
 });
+
+test("the engine's camelCase by-object list (bare actions with an interaction id) adds the land taps", () => {
+  const tap = { type: "TapLandForMana", data: { selection: { source: { object_id: 6, incarnation: 0 }, mana_type: "Green", penalty: "None" } } };
+  const pass = { type: "PassPriority" };
+  assert.deepEqual(withManaActions("ManaPayment", [pass], { 6: [{ ...tap, interactionActionId: "x" }] }), [pass, tap]);
+});

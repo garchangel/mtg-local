@@ -54,3 +54,18 @@ function searchWhat(f: any): string {
   const words = [basic ? "basic" : "", sub ?? "", (kind ?? "card").toLowerCase()].filter(Boolean).join(" ");
   return `${/^[aeiou]/i.test(words) ? "an" : "a"} ${words}`;
 }
+
+/**
+ * Permanents of the card owner's that let it be cast from their graveyard (Exploration Broodship, Muldrotha),
+ * matched by the permission's card types ("a permanent spell" leaves out a flashback sorcery).
+ */
+export function graveyardCastSources(st: any, card: any): any[] {
+  const types: string[] = card?.card_types?.core_types ?? [];
+  const isPermanent = !types.some((t) => t === "Instant" || t === "Sorcery");
+  return (st.battlefield ?? []).map((id: number) => st.objects?.[id]).filter((o: any) => o?.controller === card?.owner &&
+    (o.static_definitions ?? []).some((s: any) => {
+      if (!s?.mode?.GraveyardCastPermission) return false;
+      const want: string[] = s.affected?.type_filters ?? [];
+      return want.every((t) => (t === "Permanent" ? isPermanent : typeof t !== "string" || types.includes(t)));
+    }));
+}
