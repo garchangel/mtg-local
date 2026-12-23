@@ -3,6 +3,19 @@
 Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it was tested with
 (`engine.version`, prebuilt as GitHub release `engine-<commit>`). Make one with `bash scripts/release.sh X.Y.Z`.
 
+## 1.4.0 (2026-12-23)
+
+Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
+
+- Choose the art for each card: "Choose art" in the deck editor shows the deck's cards, then every printing of the
+  clicked one (from Scryfall, cached for a week). Your pick beats the skip rules and survives decklist edits;
+  "Default art" removes it (docs/adr/0019).
+- Paying mana by hand works again: lands and other per-card mana sources glow and can be clicked while paying.
+  The engine renamed the list they come in, so only "Activate" sources (Arcane Signet) were offered.
+- Graveyard casts say so and name what allows them ("Cast Rampaging Baloths from your graveyard (Exploration
+  Broodship)"), and the permanent that allows them (Exploration Broodship) lists them in its own menu.
+- Textless promos (Festival and similar printings with no rules text) are skipped like borderless ones.
+
 ## 1.3.0 (2026-12-21)
 
 Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
