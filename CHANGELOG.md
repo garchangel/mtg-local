@@ -3,6 +3,20 @@
 Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it was tested with
 (`engine.version`, prebuilt as GitHub release `engine-<commit>`). Make one with `bash scripts/release.sh X.Y.Z`.
 
+## 1.6.0 (2026-12-24)
+
+Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
+
+- Ordering triggers opens a list with up and down buttons (top resolves first) instead of one button per order.
+- "May" choices show Yes, No and Let the AI decide; the "Always yes/no" answers sit behind "Remember my answer...".
+- Choosing X is one number field, starting at the most you can pay, instead of a button per value.
+- Library searches accept any cards, like discards: the engine lists only some combinations of a big library.
+- Extended-art and full-art printings are skipped like borderless ones. A deck card stored only in hard-to-read
+  printings uses a readable one looked up on Scryfall once one exists.
+- Local-model AI turns are faster: the model gives a reason only while a player shows AI reasoning, is not asked
+  for a line once its seat spoke this round, and gets a shorter game summary.
+- An AI seat taking a while over its move shows a spinning "thinking" tag on its name plate.
+
 ## 1.5.0 (2026-12-24)
 
 Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
