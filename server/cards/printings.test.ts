@@ -10,6 +10,8 @@ const RAWS: Record<string, object> = {
   poster: { promo_types: ["poster"] },
   borderless: { border_color: "borderless" },
   textless: { textless: true },
+  extended: { frame_effects: ["legendary", "extendedart"] },
+  fullart: { full_art: true },
   spanish: { lang: "es" },
   nolang: {},
 };

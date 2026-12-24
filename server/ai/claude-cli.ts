@@ -5,6 +5,7 @@ import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import {
   decisionSchema,
+  systemPrompt,
   isValidDecision,
   userPrompt,
   type Decision,
@@ -29,8 +30,8 @@ export function createCliAdvisor(prompts: Prompts, model = "haiku", bin = "claud
         "--output-format", "json",
         "--tools", "",
         "--no-session-persistence",
-        "--system-prompt", prompts.system,
-        "--json-schema", JSON.stringify(decisionSchema(req.options.map((o) => o.id))),
+        "--system-prompt", systemPrompt(prompts, req),
+        "--json-schema", JSON.stringify(decisionSchema(req)),
       ];
       // Run outside the project so no CLAUDE.md or project settings load.
       const child = spawn(bin, args, { cwd: tmpdir(), signal, stdio: ["pipe", "pipe", "pipe"] });

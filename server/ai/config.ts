@@ -23,6 +23,8 @@ export function isLocalBackend(b: Pick<BrainSpec, "backend" | "baseUrl"> | null 
 export interface Prompts {
   system: string;
   user: string;
+  /** Optional: fills the system prompt's {{reason}} when someone at the table shows AI reasoning. */
+  reason?: string;
 }
 
 export interface BrainSpec {
@@ -71,11 +73,11 @@ type Raw = Record<string, unknown>;
 
 function prompts(raw: unknown, where: string): Prompts {
   const p = (raw ?? {}) as Raw;
-  const read = (k: "system" | "user") => {
+  const read = (k: "system" | "user" | "reason") => {
     if (typeof p[k] !== "string") throw new Error(`${where}: prompts.${k} must name a template file`);
     return readFileSync(join(AI_CONFIG_DIR, p[k] as string), "utf8").trim();
   };
-  return { system: read("system"), user: read("user") };
+  return { system: read("system"), user: read("user"), ...(p.reason === undefined ? {} : { reason: read("reason") }) };
 }
 
 function backend(v: unknown, where: string): Backend {

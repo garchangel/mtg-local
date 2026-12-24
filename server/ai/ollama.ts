@@ -3,7 +3,7 @@
 // Sampling options and prompts come from config/ai/brains.json.
 //
 //   OLLAMA_HOST (default http://127.0.0.1:11434)
-import { decisionSchema, isValidDecision, userPrompt, type Decision, type LlmAdvisor } from "./advisor.ts";
+import { decisionSchema, isValidDecision, systemPrompt, userPrompt, type Decision, type LlmAdvisor } from "./advisor.ts";
 import { fill, type Prompts, type TalkSpec } from "./config.ts";
 import type { TableContext } from "./table-context.ts";
 
@@ -51,7 +51,7 @@ export function createOllamaAdvisor(prompts: Prompts, model: string, options: Re
   return {
     name: `ollama:${model}`,
     async decide(req, signal) {
-      const d = await ollamaJson(model, options, prompts.system, userPrompt(prompts.user, req), decisionSchema(req.options.map((o) => o.id)), signal);
+      const d = await ollamaJson(model, options, systemPrompt(prompts, req), userPrompt(prompts.user, req), decisionSchema(req), signal);
       if (!isValidDecision(d, req)) throw new Error("ollama returned an invalid decision");
       return d as Decision;
     },

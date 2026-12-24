@@ -17,6 +17,7 @@ import { commanderNote, explainNow } from "./explain";
 import { api } from "../net/api";
 import { reminderLines } from "../render/reminders";
 import { AttackPicks } from "./attack-picks";
+import { triggerOrderPanel } from "./trigger-order";
 
 /** Engine log lines that only name a step; the phase tracker already shows these. */
 const STEP_ONLY = /^(untap|upkeep|draw|first main|second main|beginning of combat|declare (attackers|blockers)|combat damage|end of combat|end|cleanup)( step| phase)?$/i;
@@ -141,6 +142,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   function applyPrefs(p: TablePrefs): void {
     board.setPrefs(p);
     socket.pace(turbo ? 0 : p.aiPace);
+    socket.reasons(p.showReasoning);
   }
   applyPrefs(tablePrefs());
   const logSeqs = new Set<number>();
@@ -181,6 +183,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       hint.className = "hint";
       return;
     }
+    if (m.type === "thinking") return board.setThinking(m.seat);
     if (m.type === "dice") {
       if (view) void showRolls(canvasHost, m.rolls, new Map(view.players.map((p) => [p.seat, p.name])));
       return;
@@ -606,10 +609,27 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       closeName = null;
       if (nameChoices.length) openNamePicker(nameChoices);
     }
-    const rest = actions.filter((a) => a.cardId === undefined && a !== passAction && !choices.includes(a) && !nameChoices.includes(a));
+    // Trigger order: one reorderable list instead of a button per possible order.
+    const order = view?.waiting.order;
+    const okey = order ? `order:${order.revision}` : "";
+    if (okey !== orderKey) {
+      orderKey = okey;
+      closeOrder?.();
+      closeOrder = null;
+      if (order) openOrder();
+    }
+    // "Always yes/no" answers wait behind one button; X values become one number field.
+    const remember = actions.filter((a) => a.kind === "DecideOptionalEffectAndRemember");
+    const xs = actions.filter((a) => a.kind === "ChooseX");
+    const rest = actions.filter((a) => a.cardId === undefined && a !== passAction && !choices.includes(a) && !nameChoices.includes(a)
+      && !remember.includes(a) && !xs.includes(a) && !(order && a.kind === "OrderTriggers"));
     if (choices.length || free) rest.unshift({ id: "pick", kind: "Pick", label: "Choose cards..." });
     if (nameChoices.length) rest.unshift({ id: "name", kind: "Pick", label: "Choose..." });
-    const run = (a: ActionOption) => (a.id === "pick" ? openPicker(choices) : a.id === "name" ? openNamePicker(nameChoices) : socket.act(a.id));
+    if (order) rest.unshift({ id: "order", kind: "Pick", label: "Order triggers..." });
+    // Before "Let the AI decide", which stays last.
+    if (remember.length) rest.splice(rest.some((a) => a.id === "ai") ? rest.length - 1 : rest.length, 0, { id: "remember", kind: "Pick", label: "Remember my answer..." });
+    const run = (a: ActionOption) => (a.id === "pick" ? openPicker(choices) : a.id === "name" ? openNamePicker(nameChoices)
+      : a.id === "order" ? openOrder() : a.id === "remember" ? openRemember(remember) : socket.act(a.id));
     // With no pass available the first real choice is the expected one; give it the primary style.
     // Never make a backing-out choice (cancel) the highlighted one that Space triggers.
     const lead = passAction ? undefined : rest.find((a) => a.id !== "ai" && a.kind !== "CancelCast");
@@ -620,7 +640,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       const c = a.preview && view?.cards.find((x) => x.id === a.preview!.cardId);
       return c ? { ...c, backFace: !!a.preview!.backFace } : undefined;
     };
-    options.replaceChildren(...rest.map((a) =>
+    options.replaceChildren(xField(xs) ?? "", ...rest.map((a) =>
       h("button", { class: a.id === "ai" ? "ghost" : a === lead ? "primary" : "", onclick: () => run(a), ...previewOn(face(a)) },
         a.label, a === lead ? h("kbd", {}, "Space") : null)));
     numberKeys();
@@ -644,6 +664,35 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     scope.querySelectorAll<HTMLButtonElement>(sel).forEach((b, i) => {
       if (i < 9) b.prepend(h("kbd", { class: "num" }, String(i + 1)));
     });
+  }
+
+  let orderKey = "";
+  let closeOrder: (() => void) | null = null;
+  function openOrder(): void {
+    const order = view?.waiting.order;
+    if (!order) return;
+    closeOrder?.();
+    const close = openPanel(view?.waiting.prompt ?? "Order triggers", triggerOrderPanel(order, (seq) => { close(); socket.order(order.revision, seq); },
+      (id) => previewOn(view?.cards.find((c) => c.id === id))));
+    closeOrder = close;
+  }
+
+  function openRemember(list: ActionOption[]): void {
+    const close = openPanel("Remember my answer", h("div", { class: "picker" }, h("div", { class: "name-list" },
+      ...list.map((a) => h("button", { onclick: () => { close(); socket.act(a.id); } }, a.label)))));
+  }
+
+  /** ChooseX values (labelled "X = n") as one number field and a button, instead of a button per value. */
+  function xField(xs: ActionOption[]): HTMLElement | null {
+    const byValue = new Map(xs.map((a) => [Number(/^X = (\d+)/.exec(a.label)?.[1]), a] as const).filter(([v]) => Number.isInteger(v)));
+    if (byValue.size < 2) return null;
+    const values = [...byValue.keys()].sort((a, b) => a - b);
+    const input = h("input", { type: "number", class: "x-value", min: String(values[0]), max: String(values[values.length - 1]),
+      value: String(values[values.length - 1]), "aria-label": "Value for X" });
+    const go = h("button", { class: "primary", onclick: () => { const a = byValue.get(Number(input.value)); if (a) socket.act(a.id); } }, "Choose X");
+    input.addEventListener("input", () => { go.disabled = !byValue.has(Number(input.value)); });
+    input.addEventListener("keydown", (e) => e.key === "Enter" && go.click());
+    return h("label", { class: "x-field" }, "X =", input, go);
   }
 
   let nameKey = "";

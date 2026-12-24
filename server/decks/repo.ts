@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { CardLookup } from "../cards/types.ts";
 import { HARD_TO_READ, PRINTING_ORDER } from "../cards/lookup.ts";
+import { savedReadable } from "../cards/printings.ts";
 import type { DeckCard } from "./validate.ts";
 import type { DeckSummary } from "../api-types.ts";
 export type { DeckSummary };
@@ -66,7 +67,7 @@ export function listDecks(db: DatabaseSync, id?: number): DeckSummary[] {
   const cmdRows = db.prepare(
     `SELECT dc.deck_id AS deckId,
        COALESCE((SELECT printing FROM card_art WHERE deck_id = dc.deck_id AND oracle_id = dc.oracle_id),
-         (SELECT scryfall_id FROM cards WHERE scryfall_id = dc.printing AND NOT ${HARD_TO_READ}), (SELECT scryfall_id FROM cards WHERE oracle_id = dc.oracle_id
+         (SELECT scryfall_id FROM cards WHERE scryfall_id = dc.printing AND NOT ${HARD_TO_READ}), ${savedReadable("dc.oracle_id")}, (SELECT scryfall_id FROM cards WHERE oracle_id = dc.oracle_id
          ${PRINTING_ORDER})) AS img,
        (SELECT color_identity FROM cards WHERE oracle_id = dc.oracle_id LIMIT 1) AS ci
      FROM deck_cards dc WHERE dc.board = 'commander' ${id === undefined ? "" : "AND dc.deck_id = ?"}`,
@@ -94,10 +95,10 @@ export function getDeck(db: DatabaseSync, id: number): Deck | undefined {
   const cards = (db.prepare(
     // A stored printing missing from the card data (oracle_cards keeps one per card) reads as null,
     // so callers fall back to the card's default printing. So does a hard-to-read one (hand-drawn or poster), even if the list named it.
-    // A player's pick (card_art) beats the skip rules.
+    // A player's pick (card_art) beats the skip rules. A card with no readable printing locally takes a saved one.
     `SELECT oracle_id, name, board, quantity, chosen,
-       COALESCE(chosen, (SELECT scryfall_id FROM cards WHERE scryfall_id = d.printing AND NOT ${HARD_TO_READ})) AS printing,
-       COALESCE(chosen, (SELECT scryfall_id FROM cards WHERE scryfall_id = d.printing AND NOT ${HARD_TO_READ}),
+       COALESCE(chosen, (SELECT scryfall_id FROM cards WHERE scryfall_id = d.printing AND NOT ${HARD_TO_READ}), ${savedReadable("d.oracle_id")}) AS printing,
+       COALESCE(chosen, (SELECT scryfall_id FROM cards WHERE scryfall_id = d.printing AND NOT ${HARD_TO_READ}), ${savedReadable("d.oracle_id")},
          (SELECT scryfall_id FROM cards WHERE oracle_id = d.oracle_id ${PRINTING_ORDER})) AS image
      FROM (SELECT deck_cards.*, (SELECT printing FROM card_art a WHERE a.deck_id = deck_cards.deck_id AND a.oracle_id = deck_cards.oracle_id) AS chosen
        FROM deck_cards WHERE deck_id = ?) d ORDER BY board, name`,

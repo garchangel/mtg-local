@@ -23,7 +23,7 @@ export function tableContext(log: readonly LogEntry[], names: readonly string[],
   let turnNo = 0;
   let active: number | null = null;
   let turnLines: string[] = [];
-  const highlights: string[] = [];
+  const highlights: { turn: number; text: string }[] = [];
   const attacks = new Map<string, number>(); // "from>to" -> count
   const eliminated: string[] = [];
   const mine: string[] = [];
@@ -51,7 +51,7 @@ export function tableContext(log: readonly LogEntry[], names: readonly string[],
       attacks.set(k, (attacks.get(k) ?? 0) + 1);
     }
     if (/is eliminated|loses the game/.test(e.text)) eliminated.push(e.text.replace(/ (is eliminated|loses the game)$/, ""));
-    if (BIG.test(e.text)) highlights.push(`T${turnNo}: ${e.text}`);
+    if (BIG.test(e.text)) highlights.push({ turn: turnNo, text: e.text });
   }
 
   const me = names[seat];
@@ -61,15 +61,17 @@ export function tableContext(log: readonly LogEntry[], names: readonly string[],
     const [from, to] = k.split(">").map(Number) as [number, number];
     return `${who(from)} attacked ${who(to)} ${n}x`;
   });
+  // The turn number is on the board's first line, and this turn's big moments are under "This turn".
+  const shown = turnLines.slice(-MAX_TURN_LINES);
+  const earlier = highlights.filter((x) => x.turn !== turnNo || !shown.includes(x.text)).slice(-MAX_HIGHLIGHTS);
   const game = [
-    `Turn ${turnNo || 1}.`,
     attackText.length ? `Attacks so far: ${attackText.join("; ")}.` : "No attacks yet.",
     eliminated.length ? `Eliminated: ${[...new Set(eliminated)].join(", ")}.` : "",
-    highlights.length ? `Recent big moments: ${highlights.slice(-MAX_HIGHLIGHTS).join(" | ")}` : "",
+    earlier.length ? `Recent big moments: ${earlier.map((x) => `T${x.turn}: ${x.text}`).join(" | ")}` : "",
   ].filter(Boolean).join("\n");
 
   const whose = active === null ? "" : active === seat ? " (your turn)" : ` (${names[active]}'s turn)`;
-  const turn = turnLines.length ? `Turn ${turnNo}${whose}:\n${turnLines.slice(-MAX_TURN_LINES).join("\n")}` : `Turn ${turnNo}${whose}: nothing yet.`;
+  const turn = shown.length ? `Turn ${turnNo}${whose}:\n${shown.join("\n")}` : `Turn ${turnNo}${whose}: nothing yet.`;
 
   // Grudge: whoever has attacked this seat most; target: whoever this seat has attacked most.
   const most = (pick: (from: number, to: number) => number | null) => {

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { GameAdvisor, type AdvisorConfig, type DecisionRequest, type LlmAdvisor } from "./index.ts";
 import { decisionKey, pickOptions, sideSwap, worthAsking } from "../engine/phase.ts";
 import type { ActionOption } from "../engine/adapter.ts";
+import { decisionSchema, systemPrompt } from "./advisor.ts";
 
 const cfg: AdvisorConfig = { timeoutMs: 50, maxCallsPerGame: 2 };
 const req: DecisionRequest = {
@@ -105,4 +106,15 @@ test("independent mode hides the engine's pick from the model but still falls ba
   assert.equal(seen?.heuristicChoice, undefined);
   const d = await new GameAdvisor(fake(async () => { throw new Error("down"); }), blind).decide(req);
   assert.deepEqual([d.source, d.choice], ["heuristic", "a0"]);
+});
+
+test("the reason is asked for only when someone at the table shows AI reasoning", () => {
+  const p = { system: "Pick one.\n{{reason}}\nSay little.", user: "", reason: "Give a reason." };
+  assert.equal(systemPrompt(p, req), "Pick one.\n\nSay little.");
+  assert.equal(systemPrompt(p, { ...req, reasons: true }), "Pick one.\nGive a reason.\nSay little.");
+  assert.deepEqual(decisionSchema(req).required, ["choice"]);
+  assert.deepEqual(decisionSchema({ ...req, reasons: true }).required, ["choice", "reason"]);
+  // A seat that already spoke this round gets no "say" (the server would drop it).
+  assert.ok("say" in (decisionSchema(req).properties as object));
+  assert.ok(!("say" in (decisionSchema({ ...req, quiet: true }).properties as object)));
 });

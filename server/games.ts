@@ -83,6 +83,8 @@ interface Session {
   advice: { asked: number; llm: number; overrides: number; blocks: number; responses: number }[];
   lastTalk: number[];
   clients: Map<WebSocket, number | null>;
+  /** Clients that show AI reasoning; models are asked for a reason only while one is connected. */
+  reasons: Set<WebSocket>;
   log: LogEntry[];
   /** Next log sequence number; the log is trimmed, so its length can't be used. */
   nextSeq: number;
@@ -219,6 +221,7 @@ export async function createGame(
     advice: seats.map(() => ({ asked: 0, llm: 0, overrides: 0, blocks: 0, responses: 0 })),
     lastTalk: seats.map(() => 0),
     clients: new Map(),
+    reasons: new Set(),
     log: [],
     nextSeq: 0,
     opening: rollForFirst(seats.map((_, i) => i)),
@@ -241,6 +244,8 @@ export async function createGame(
     onEngineMove: (seat, persona, situation, move) => engineTalk(session, seat, persona, situation, move),
     onLog: (seat, text, source) => addLog(session, seat, text, source),
     context: (seat, persona) => contextFor(session, seat, persona),
+    wantsReasons: () => session.reasons.size > 0,
+    spokeThisRound: (seat) => spokeThisRound(session.log, seat),
     onDice: (rolls) => sendDice(session, rolls),
   });
   try {
@@ -336,10 +341,31 @@ async function broadcast(s: Session): Promise<void> {
   for (const [ws, seat] of s.clients) await sendState(s, ws, seat);
 }
 
+function sendAll(s: Session, m: { type: "dice"; rolls: DieRoll[] } | { type: "thinking"; seat: number | null }): void {
+  const msg = JSON.stringify(m);
+  for (const ws of s.clients.keys()) ws.send(msg);
+}
+
 function sendDice(s: Session, rolls: DieRoll[]): void {
   s.rolled = true;
-  const msg = JSON.stringify({ type: "dice", rolls });
-  for (const ws of s.clients.keys()) ws.send(msg);
+  sendAll(s, { type: "dice", rolls });
+}
+
+/** An AI step past this long shows a thinking spinner on the seat (a model call or a long engine search). */
+const THINKING_MS = 700;
+
+async function thinking<T>(s: Session, seat: number, work: Promise<T>): Promise<T> {
+  let shown = false;
+  const timer = setTimeout(() => {
+    shown = true;
+    sendAll(s, { type: "thinking", seat });
+  }, THINKING_MS);
+  try {
+    return await work;
+  } finally {
+    clearTimeout(timer);
+    if (shown) sendAll(s, { type: "thinking", seat: null });
+  }
 }
 
 /** The printed reminder card Wizards makes for each face-down cause; Ixidron-style face-down has none. */
@@ -428,7 +454,7 @@ async function drive(s: Session, show = false): Promise<void> {
         if (pause > 0 && s.clients.size > 0) await new Promise((r) => setTimeout(r, pause));
       }
       s.status = "running";
-      const step = await s.adapter.stepAi(seat);
+      const step = await thinking(s, seat, s.adapter.stepAi(seat));
       if (!step) {
         addLog(s, seat, "AI could not act, so the game stopped.", "system");
         s.status = "error";
@@ -614,7 +640,8 @@ export function attachGameSockets(wss: WebSocketServer): void {
     ws.on("message", async (raw) => {
       try {
         const msg = JSON.parse(String(raw)) as
-          | { type: "join"; gameId: string; seat: number | null }
+          | { type: "join"; gameId: string; seat: number | null; reasons?: boolean }
+          | { type: "reasons"; on: boolean }
           | { type: "action"; actionId: string }
           | { type: "attack"; revision: number; attacks: [number, number][] }
           | { type: "block"; revision: number; blocks: [number, number][] }
@@ -622,7 +649,8 @@ export function attachGameSockets(wss: WebSocketServer): void {
           | { type: "passing"; req: PassingRequest }
           | { type: "undo" }
           | { type: "pace"; ms: number }
-          | { type: "say"; text: string };
+          | { type: "say"; text: string }
+          | { type: "order"; revision: number; order: number[] };
         if (msg.type === "join") {
           const found = sessions.get(msg.gameId);
           if (!found) throw new Error("game not found");
@@ -631,10 +659,12 @@ export function attachGameSockets(wss: WebSocketServer): void {
           // Leaving another game frees its seat there; close only cleans up the game the socket is in.
           if (session && session !== found) {
             session.clients.delete(ws);
+            session.reasons.delete(ws);
             maybeEnd(session);
           }
           session = found;
           session.clients.set(ws, seat);
+          if (msg.reasons === true) session.reasons.add(ws);
           clearTimeout(session.idleTimer);
           await sendState(session, ws, seat);
           void drive(session);
@@ -657,6 +687,11 @@ export function attachGameSockets(wss: WebSocketServer): void {
           if (!Number.isInteger(msg.revision) || !Array.isArray(msg.cards) || !msg.cards.every(Number.isInteger)) throw new Error("malformed pick");
           await s.adapter.chooseCards(seatOf(s), msg.revision, msg.cards);
           void drive(s, true);
+        } else if (msg.type === "order") {
+          const s = joined();
+          if (!Number.isInteger(msg.revision) || !Array.isArray(msg.order) || !msg.order.every(Number.isInteger)) throw new Error("malformed order");
+          await s.adapter.orderTriggers(seatOf(s), msg.revision, msg.order);
+          void drive(s, true);
         } else if (msg.type === "passing") {
           const s = joined();
           await s.adapter.setPassing(seatOf(s), checkPassing(msg.req));
@@ -675,6 +710,11 @@ export function attachGameSockets(wss: WebSocketServer): void {
           lastSay = Date.now();
           addLog(s, seat, `"${text}"`, "player");
           await broadcast(s);
+        } else if (msg.type === "reasons") {
+          // Ignored before a join, like pace: the client sends it on opening a game.
+          if (!session) return;
+          if (msg.on === true) session.reasons.add(ws);
+          else session.reasons.delete(ws);
         } else if (msg.type === "pace") {
           // Spectators may set it too: watching four AIs is where pace matters most. Only the host, though.
           // Ignored, not refused: every client sends its pace on opening a game, and an error here would
@@ -694,6 +734,7 @@ export function attachGameSockets(wss: WebSocketServer): void {
       answered.delete(ws);
       if (!session) return;
       session.clients.delete(ws);
+      session.reasons.delete(ws);
       maybeEnd(session);
     });
   });

@@ -13,7 +13,7 @@ import { contentType, getImage, SIZES, type ImageSize } from "./cards/images.ts"
 import { parseDeckText, resolve } from "./decks/parse.ts";
 import { inferCommander, validateDeck, type DeckCard } from "./decks/validate.ts";
 import { deleteDeck, getDeck, listDecks, saveDeck, setArt, toDeckCards, type DeckRow } from "./decks/repo.ts";
-import { knownPrinting, listPrintings } from "./cards/printings.ts";
+import { fillReadablePrintings, knownPrinting, listPrintings } from "./cards/printings.ts";
 import { fetchPrecon, listPrecons, mtgjsonToRows } from "./decks/precons.ts";
 import { aiChoices, attachGameSockets, closeLobby, createGame, deckProblem, listGames, liveGames, lobbyById, lobbyList, lobbyViewOf, openLobbyFor, rematch, startLobby } from "./games.ts";
 import { hold, leave, type GameSetup } from "./lobby.ts";
@@ -100,6 +100,7 @@ const routes: [string, RegExp, Handler][] = [
     const p = previewDeck(String(text ?? ""));
     if (p.unresolved.length) return send(res, 422, { error: "unresolved cards", ...p });
     const id = saveDeck(db, name.trim(), p.rows);
+    void fillReadablePrintings(db);
     send(res, 201, { id, validation: p.validation });
   }],
   ["GET", /^\/api\/decks\/(\d+)$/, async (_q, res, m) => send(res, 200, validateStored(Number(m[1])))],
@@ -110,6 +111,7 @@ const routes: [string, RegExp, Handler][] = [
     const p = previewDeck(String(text ?? ""));
     if (p.unresolved.length) return send(res, 422, { error: "unresolved cards", ...p });
     saveDeck(db, name.trim(), p.rows, null, Number(m[1]));
+    void fillReadablePrintings(db);
     brackets.delete(Number(m[1]));
     send(res, 200, { id: Number(m[1]), validation: p.validation });
   }],
@@ -171,6 +173,7 @@ const routes: [string, RegExp, Handler][] = [
     const deck = await fetchPrecon(db, fileName);
     const { rows, missing: unmapped } = mtgjsonToRows(deck);
     const id = saveDeck(db, `${deck.name} (${deck.code})`, rows, `precon:${fileName}`);
+    void fillReadablePrintings(db);
     send(res, 201, { id, unmapped, ...validateStored(id) });
   }],
 
@@ -282,4 +285,5 @@ attachGameSockets(new WebSocketServer({ server, path: "/ws", verifyClient: ({ re
 server.listen(PORT, LAN ? "0.0.0.0" : "127.0.0.1", () => {
   console.log(`API on http://127.0.0.1:${PORT}${existsSync(CLIENT_DIR) ? ` (app: open http://commander.localhost:${PORT})` : ""}`);
   if (LAN) for (const u of inviteUrls()) console.log(`LAN invite: ${u}`);
+  void fillReadablePrintings(db);
 });

@@ -21,7 +21,8 @@
       },
       "prompts": {
         "system": "prompts/advisor-system.md",
-        "user": "prompts/advisor-user.md"
+        "user": "prompts/advisor-user.md",
+        "reason": "prompts/advisor-reason.md"
       }
     },
     "local": {
@@ -42,7 +43,8 @@
       },
       "prompts": {
         "system": "prompts/advisor-system.md",
-        "user": "prompts/advisor-user.md"
+        "user": "prompts/advisor-user.md",
+        "reason": "prompts/advisor-reason.md"
       },
       "apiKeyEnv": "LOCAL_API_KEY"
     },
@@ -62,7 +64,8 @@
       ],
       "prompts": {
         "system": "prompts/advisor-system.md",
-        "user": "prompts/advisor-user.md"
+        "user": "prompts/advisor-user.md",
+        "reason": "prompts/advisor-reason.md"
       },
       "fallback": "haiku"
     },
@@ -82,7 +85,8 @@
       ],
       "prompts": {
         "system": "prompts/advisor-system.md",
-        "user": "prompts/advisor-user.md"
+        "user": "prompts/advisor-user.md",
+        "reason": "prompts/advisor-reason.md"
       }
     },
     "bedrock": {
@@ -101,7 +105,8 @@
       ],
       "prompts": {
         "system": "prompts/advisor-system.md",
-        "user": "prompts/advisor-user.md"
+        "user": "prompts/advisor-user.md",
+        "reason": "prompts/advisor-reason.md"
       }
     },
     "openai": {
@@ -122,7 +127,8 @@
       ],
       "prompts": {
         "system": "prompts/advisor-system.md",
-        "user": "prompts/advisor-user.md"
+        "user": "prompts/advisor-user.md",
+        "reason": "prompts/advisor-reason.md"
       }
     },
     "google": {
@@ -143,7 +149,8 @@
       ],
       "prompts": {
         "system": "prompts/advisor-system.md",
-        "user": "prompts/advisor-user.md"
+        "user": "prompts/advisor-user.md",
+        "reason": "prompts/advisor-reason.md"
       }
     },
     "openrouter": {
@@ -169,7 +176,8 @@
       ],
       "prompts": {
         "system": "prompts/advisor-system.md",
-        "user": "prompts/advisor-user.md"
+        "user": "prompts/advisor-user.md",
+        "reason": "prompts/advisor-reason.md"
       }
     },
     "engine": {

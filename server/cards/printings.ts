@@ -3,7 +3,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { DAY_MS } from "../config.ts";
 import { fetchJsonCached } from "../http-cache.ts";
-import { hardToRead } from "./lookup.ts";
+import { HARD_TO_READ, hardToRead } from "./lookup.ts";
+import { log } from "../log.ts";
 
 export interface Printing {
   id: string;
@@ -48,4 +49,29 @@ export async function listPrintings(db: DatabaseSync, oracleId: string,
 export function knownPrinting(db: DatabaseSync, oracleId: string, id: string): boolean {
   return !!db.prepare("SELECT 1 FROM cards WHERE scryfall_id = ? AND oracle_id = ? UNION SELECT 1 FROM card_prints WHERE scryfall_id = ? AND oracle_id = ?")
     .get(id, oracleId, id, oracleId);
+}
+
+/** SQL for a saved readable printing of the card `col` names, used only when the card data has no readable one
+ *  (precon commanders printed only borderless locally). Unqualified `raw` binds to the nearest table. */
+export function savedReadable(col: string): string {
+  return `(SELECT p.scryfall_id FROM card_prints p WHERE p.oracle_id = ${col} AND NOT ${HARD_TO_READ}
+    AND NOT EXISTS (SELECT 1 FROM cards WHERE oracle_id = ${col} AND NOT ${HARD_TO_READ})
+    ORDER BY json_extract(p.raw, '$.released_at') DESC LIMIT 1)`;
+}
+
+let filling: Promise<void> | null = null;
+
+/** Looks up every printing of deck cards whose known printings are all hard to read, so savedReadable finds one.
+ *  Runs in the background after start and deck saves; Scryfall answers are cached for a week. */
+export function fillReadablePrintings(db: DatabaseSync, get?: (url: string) => Promise<unknown>): Promise<void> {
+  filling ??= (async () => {
+    const ids = (db.prepare(`SELECT DISTINCT dc.oracle_id AS id FROM deck_cards dc
+      WHERE NOT EXISTS (SELECT 1 FROM cards WHERE oracle_id = dc.oracle_id AND NOT ${HARD_TO_READ})
+        AND NOT EXISTS (SELECT 1 FROM card_prints WHERE oracle_id = dc.oracle_id AND NOT ${HARD_TO_READ})`).all() as { id: string }[]).map((r) => r.id);
+    for (const id of ids) {
+      await listPrintings(db, id, get).catch((e) => log("WARN", `printings lookup failed: ${e instanceof Error ? e.message : e}`, { "card.oracle_id": id }));
+      if (!get) await new Promise((r) => setTimeout(r, 500)); // Scryfall's search allows about 2 requests a second
+    }
+  })().finally(() => { filling = null; });
+  return filling;
 }

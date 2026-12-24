@@ -110,6 +110,9 @@ export class Board {
   private landPiles = new Map<number, number>();
   private handTop = Infinity;
   private time = 0;
+  /** The AI seat taking a while over its move (server "thinking" message), and its spinning arc. */
+  private thinking: number | null = null;
+  private spinner: Graphics | null = null;
   private onResize = () => this.view && this.render(this.view, this.actions);
   private bgFill = new FillGradient({
     type: "linear",
@@ -151,6 +154,7 @@ export class Board {
       this.time += t.deltaMS;
       const p = instant ? 1 : 0.5 + 0.5 * Math.sin(this.time / 380);
       for (const s of this.sprites.values()) s.pulse(p);
+      if (this.spinner && !this.spinner.destroyed) this.spinner.rotation = instant ? 0 : this.time / 150;
     });
     // Pixi resizes the canvas a frame after the window event; lay out once it has.
     app.renderer.on("resize", this.onResize);
@@ -161,6 +165,12 @@ export class Board {
     this.app.renderer.off("resize", this.onResize);
     this.cancelHover();
     this.view = null;
+  }
+
+  setThinking(seat: number | null): void {
+    if (seat === this.thinking) return;
+    this.thinking = seat;
+    if (this.view) this.drawChrome(this.view);
   }
 
   render(view: GameView, actions: ActionOption[]): void {
@@ -627,6 +637,7 @@ export class Board {
     this.backdrop.clear().rect(0, 0, W, H).fill(this.bgFill);
     this.chrome.removeChildren().forEach((c) => c.destroy({ children: true }));
     this.hud.removeChildren().forEach((c) => c.destroy({ children: true }));
+    this.spinner = null;
     for (const p of view.players) {
       const region = this.regions.get(p.seat);
       if (!region) continue;
@@ -722,7 +733,9 @@ export class Board {
     const pos = this.platePos(region);
     const color = SEAT_COLORS[p.seat % SEAT_COLORS.length]!;
     const active = p.seat === view.activePlayer;
-    const deciding = view.waiting.seat === p.seat && !view.over;
+    // The server says when an AI is past a moment over its move; between broadcasts the view can lag.
+    const thinking = this.thinking === p.seat && !region.mine && !view.over;
+    const deciding = (view.waiting.seat === p.seat || thinking) && !view.over;
     const c = new Container();
     c.position.set(pos.x, pos.y);
     c.addChild(new Graphics()
@@ -774,16 +787,26 @@ export class Board {
       // pill in their seat colour, so priority passing around the table does not flash.
       const mine = region.mine;
       const tag = new Text({
-        text: mine ? "YOUR MOVE" : "deciding",
+        text: mine ? "YOUR MOVE" : thinking ? "thinking" : "deciding",
         style: { fill: mine ? 0x1a1204 : color, fontFamily: BODY, fontSize: mine ? 9 : 10, fontWeight: mine ? "800" : "600", letterSpacing: mine ? 1 : 0.5 },
       });
-      const bg = new Graphics().roundRect(0, 0, tag.width + 12, 16, 8);
+      const lead = thinking ? 14 : 0;
+      const bg = new Graphics().roundRect(0, 0, tag.width + 12 + lead, 16, 8);
       if (mine) bg.fill(GOLD);
-      else bg.fill({ color: 0x0b1020, alpha: 0.9 }).stroke({ width: 1, color, alpha: 0.6 });
+      else bg.fill({ color: 0x0b1020, alpha: 0.9 }).stroke({ width: 1, color, alpha: thinking ? 1 : 0.6 });
       const tagBox = new Container();
       tagBox.addChild(bg, tag);
-      tag.position.set(6, mine ? 2 : 1);
-      tagBox.position.set(region.plateW - tag.width - 22, -8);
+      if (thinking) {
+        // A faint ring with a bright arc turning on it (the board ticker spins it).
+        const ring = new Graphics().circle(0, 0, 4.5).stroke({ width: 1.5, color, alpha: 0.25 });
+        const arc = new Graphics().arc(0, 0, 4.5, 0, Math.PI * 1.2).stroke({ width: 1.8, color, cap: "round" });
+        ring.position.set(11, 8);
+        arc.position.set(11, 8);
+        tagBox.addChild(ring, arc);
+        this.spinner = arc;
+      }
+      tag.position.set(6 + lead, mine ? 2 : 1);
+      tagBox.position.set(region.plateW - tag.width - 22 - lead, -8);
       c.addChild(tagBox);
     }
     // Hover explains the short labels, with commander damage per commander.

@@ -129,6 +129,14 @@ export interface WaitingView {
   pickFate?: PickFate;
   /** A card choice the engine lists no combinations for (escape: exile five of 13): pick any `min` to `max` of `cards`. */
   choose?: CardsChoice;
+  /** Trigger ordering, viewer only (CR 603.3b): the triggers to put in any order, instead of one button per order. */
+  order?: TriggerOrder;
+}
+
+export interface TriggerOrder {
+  revision: number;
+  /** In the engine's prompt order; an answer lists these indexes, first to resolve first. */
+  triggers: { label: string; sourceId?: number }[];
 }
 
 export interface CardsChoice {
@@ -267,6 +275,8 @@ export interface EngineAdapter {
   declareBlocks(seat: number, revision: number, blocks: [number, number][]): Promise<void>;
   /** Answer a `choose` card choice with the picked card ids. */
   chooseCards(seat: number, revision: number, cards: number[]): Promise<void>;
+  /** Answer an `order` prompt: trigger indexes, first to resolve first. */
+  orderTriggers(seat: number, revision: number, order: number[]): Promise<void>;
   /** Set a priority-passing preference or start/stop an auto-pass session for this seat. */
   setPassing(seat: number, req: PassingRequest): Promise<void>;
   /** Take back the seat's last action, if the engine admits it (no other player acted since). */

@@ -21,6 +21,7 @@ export class GameSocket {
   private dropped = false;
   private hadState = false;
   private retakes = 0;
+  private wantReasons = false;
 
   constructor(private gameId: string, private seat: number | null, private onMessage: (m: ServerMessage) => void) {
     this.connect();
@@ -32,7 +33,7 @@ export class GameSocket {
     this.ws.addEventListener("open", () => {
       // Joining (again) makes the server send the current state.
       this.dropped = false;
-      this.ws.send(JSON.stringify({ type: "join", gameId: this.gameId, seat: this.seat } satisfies ClientMessage));
+      this.ws.send(JSON.stringify({ type: "join", gameId: this.gameId, seat: this.seat, reasons: this.wantReasons } satisfies ClientMessage));
       for (const m of this.queue.splice(0)) this.ws.send(JSON.stringify(m));
     });
     this.ws.addEventListener("message", (e) => {
@@ -80,8 +81,20 @@ export class GameSocket {
   }
 
   /** Pause between shown AI moves, in ms. */
+  /** Whether this player shows AI reasoning; sent again on every reconnect. */
+  reasons(on: boolean): void {
+    if (on === this.wantReasons) return;
+    this.wantReasons = on;
+    this.send({ type: "reasons", on });
+  }
+
   pace(ms: number): void {
     this.send({ type: "pace", ms });
+  }
+
+  /** Trigger order, first to resolve first. */
+  order(revision: number, order: number[]): void {
+    this.send({ type: "order", revision, order });
   }
 
   /** A line of table talk from this seat. */

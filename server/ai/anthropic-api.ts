@@ -7,6 +7,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { AnthropicBedrock } from "@anthropic-ai/bedrock-sdk";
 import {
   decisionSchema,
+  systemPrompt,
   isValidDecision,
   userPrompt,
   type Decision,
@@ -27,10 +28,10 @@ export function createApiAdvisor(prompts: Prompts, model = "claude-haiku-5-5", v
             effort: "low",
             format: {
               type: "json_schema",
-              schema: decisionSchema(req.options.map((o) => o.id)),
+              schema: decisionSchema(req),
             },
           },
-          system: [{ type: "text", text: prompts.system, cache_control: { type: "ephemeral" } }],
+          system: [{ type: "text", text: systemPrompt(prompts, req), cache_control: { type: "ephemeral" } }],
           messages: [{ role: "user", content: userPrompt(prompts.user, req) }],
         },
         { signal },

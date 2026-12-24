@@ -27,19 +27,22 @@ when a game starts, so edits apply to the next game without a restart.
     - `showEngineChoice`: `true` shows the model the engine's preferred move and lets it agree or override; `false` makes it decide on its own.
     - `options`: passed to Ollama as is (`temperature`, `num_ctx`, ...); `think` turns the model's reasoning mode on or off.
       For `openai` they go into the request body (`temperature`, `max_tokens`, ...).
-    - `prompts`: template files, relative to this folder.
+    - `prompts`: template files, relative to this folder: `system`, `user`, and optional `reason`.
   - `defaultBrain`: used when a game is created without a brain for a seat (`AI_DEFAULT_BRAIN` overrides it).
     Shipped as `ollama`. If it can't run here, seats use the first working local brain, else engine only; never a hosted one.
   - `styles`: the "Style" menu; `persona` is the text the model sees: how the seat plays, then its table-talk voice.
   - `tableTalk`: in-character lines for engine-only seats, written in the background by a local model.
     It uses Ollama (same model rule as the `ollama` brain), and is skipped in games with a local-model seat, since local servers answer one request at a time.
 - `prompts/*.md`: prompt templates. `{{name}}` is replaced with a value:
+  - advisor system prompt: `reason`, the `reason` file's text, only while a player at the table shows AI reasoning
+    (Settings). Otherwise the model gives no reason, which saves about a second per local-model call. A seat that
+    already spoke this round is not asked for a line.
   - advisor user prompt: `persona`, `seat`, `kind`, `situation`, `options`, `engineChoice` (empty when hidden),
     plus `strategy`, `game`, `turn` below.
   - table talk user prompt: `persona`, `situation`, `move`, `strategy`, `game`, `turn`.
   - `strategy`: the seat's style persona, who has attacked it most, who it has attacked most, and its own last
-    three lines (so it doesn't repeat itself). `game`: turn number, who attacked whom, eliminations, recent
-    removal and other big moments. `turn`: this turn's public plays and what other seats said. All three come
+    three lines (so it doesn't repeat itself). `game`: who attacked whom, eliminations, recent removal and
+    other big moments (this turn's are under `turn` only; the turn number is on the board's first line). `turn`: this turn's public plays and what other seats said. All three come
     from the public game log (`server/ai/table-context.ts`), never hidden information.
 
 ## Your own changes

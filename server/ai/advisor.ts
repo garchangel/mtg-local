@@ -2,7 +2,7 @@
 // default; the advisor may only pick among options the engine already offered,
 // so a bad or missing answer can never cause an illegal action.
 // Prompt text lives in config/ai/prompts, not here.
-import { fill } from "./config.ts";
+import { fill, type Prompts } from "./config.ts";
 import type { TableContext } from "./table-context.ts";
 
 import type { DecisionKind } from "./config.ts";
@@ -26,11 +26,16 @@ export interface DecisionRequest {
   heuristicChoice?: string;
   /** Game, turn and strategy summaries from the public log (table-context.ts). */
   context?: TableContext;
+  /** Ask for a "reason": someone at the table shows AI reasoning. Off saves about a second per local-model call. */
+  reasons?: boolean;
+  /** The seat already spoke this round, so a "say" would be dropped: leave it out of the reply. */
+  quiet?: boolean;
 }
 
 export interface Decision {
   choice: string;
-  reason: string;
+  /** Only when the request asked for reasons. */
+  reason?: string;
   /** Optional one-line table talk shown in the game log. */
   say?: string;
 }
@@ -55,15 +60,20 @@ export function userPrompt(template: string, req: DecisionRequest): string {
   });
 }
 
-export function decisionSchema(optionIds: string[]): Record<string, unknown> {
+/** The system prompt; the brain's reason rule (prompts.reason) goes in only when reasons are wanted. */
+export function systemPrompt(p: Prompts, req: DecisionRequest): string {
+  return fill(p.system, { reason: req.reasons ? p.reason ?? "" : "" });
+}
+
+export function decisionSchema(req: DecisionRequest): Record<string, unknown> {
   return {
     type: "object",
     properties: {
-      choice: { type: "string", enum: optionIds },
-      reason: { type: "string" },
-      say: { type: "string" },
+      choice: { type: "string", enum: req.options.map((o) => o.id) },
+      ...(req.reasons ? { reason: { type: "string" } } : {}),
+      ...(req.quiet ? {} : { say: { type: "string" } }),
     },
-    required: ["choice", "reason"],
+    required: req.reasons ? ["choice", "reason"] : ["choice"],
     additionalProperties: false,
   };
 }
@@ -74,7 +84,7 @@ export function isValidDecision(d: unknown, req: DecisionRequest): d is Decision
   return (
     typeof x.choice === "string" &&
     req.options.some((o) => o.id === x.choice) &&
-    typeof x.reason === "string" &&
+    (x.reason === undefined || typeof x.reason === "string") &&
     (x.say === undefined || typeof x.say === "string")
   );
 }

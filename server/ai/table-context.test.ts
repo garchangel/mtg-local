@@ -20,13 +20,15 @@ test("tableContext summarizes attacks, the current turn, talk and grudges", () =
     e(0, "\"Watch your back, AI 3.\"", "llm"),
     e(1, "Turn 3 — AI 2"),
     e(1, "Gudul Lurker and Echo Tracer attack AI 3"),
+    e(1, "Echo Tracer is destroyed"),
     e(2, "\"Really?\"", "llm"),
   ];
   const c = tableContext(log, names, 1, "Aggressive.");
-  assert.match(c.game, /^Turn 3\./);
+  // The board's first line has the turn number; this turn's big moments show under "This turn" only.
+  assert.doesNotMatch(c.game, /^Turn|T3: Echo Tracer/);
   assert.match(c.game, /AI 2 \(you\) attacked You \(the human\) 1x; AI 3 attacked AI 2 \(you\) 1x; AI 2 \(you\) attacked AI 3 1x/);
   assert.match(c.game, /T2: Fathom Seer is destroyed/);
-  assert.equal(c.turn, "Turn 3 (your turn):\nGudul Lurker and Echo Tracer attack AI 3\nAI 3 said \"Really?\"");
+  assert.equal(c.turn, "Turn 3 (your turn):\nGudul Lurker and Echo Tracer attack AI 3\nEcho Tracer is destroyed\nAI 3 said \"Really?\"");
   assert.match(c.strategy, /You are AI 2\. In the log, "You" is the human player\. Style: Aggressive\./);
   assert.match(c.strategy, /Has attacked you most: AI 3, 1x/);
   assert.match(c.strategy, /Your recent lines \(do not repeat them\): "Nothing personal\."/);

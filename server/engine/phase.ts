@@ -35,6 +35,10 @@ export interface PhaseAdapterOptions {
   onLog: (seat: number | null, text: string, source: "engine" | "llm" | "system") => void;
   /** Game, turn and strategy summaries for a seat's advisor prompt. */
   context?: (seat: number, persona: string) => TableContext;
+  /** Whether anyone watching shows AI reasoning; models skip the reason otherwise. */
+  wantsReasons?: () => boolean;
+  /** The seat already spoke this round (one table-talk line per seat per round). */
+  spokeThisRound?: (seat: number) => boolean;
   /** Dice rolled by card effects, for the roll animation. */
   onDice?: (rolls: DieRoll[]) => void;
   /** An AI seat blocked, or cast or activated outside its own main-phase flow, for the end-of-game summary. */
@@ -255,6 +259,11 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
       emit(await rpc.call<Logs>("chooseCards", seat, revision, cards));
     },
 
+    async orderTriggers(seat, revision, order) {
+      chose(seat);
+      emit(await rpc.call<Logs>("orderTriggers", seat, revision, order));
+    },
+
     async setPassing(seat, req) {
       if (req.type === "pass-turn" || req.type === "pass-to-my-turn") {
         const v = await rpc.call<GameView>("view", seat);
@@ -389,6 +398,8 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
         ...(context ? { context } : {}),
         options: options.map((o) => ({ id: o.id, label: o.label })),
         ...(pre.heuristicId ? { heuristicChoice: pre.heuristicId } : {}),
+        ...(opts.wantsReasons?.() ? { reasons: true } : {}),
+        ...(opts.spokeThisRound?.(seat) ? { quiet: true } : {}),
       });
       modelMs = performance.now() - asked;
       if (d.source === "llm") {
@@ -402,7 +413,7 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
         const shown = (overrode ? label : pre.heuristicLabel).replace(/\.+$/, "");
         opts.onLog(seat, wrongSide
           ? `${brain.label} picked ${label.replace(/\.+$/, "")}, aimed at the other side from the engine's choice; keeping ${shown}.`
-          : `${brain.label} ${overrode ? "overrides" : "agrees"}: ${shown}. ${d.reason}`, "llm");
+          : `${brain.label} ${overrode ? "overrides" : "agrees"}: ${shown}.${d.reason ? ` ${d.reason}` : ""}`, "llm");
         if (d.say && !talkProblem(d.say, pre.situation)) opts.onLog(seat, `"${d.say}"`, "llm");
         if (overrode) choice = d.choice;
       } else if (d.error && d.error !== "call budget exhausted") {

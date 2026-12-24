@@ -5,7 +5,7 @@
 //   OPENAI_BASE_URL (default http://127.0.0.1:1234/v1, LM Studio's default; llama-server uses :8080/v1)
 // A brain's own "baseUrl" in brains.json wins over OPENAI_BASE_URL. Its "apiKeyEnv" names the
 // environment variable holding its key, so a hosted key is never sent to a different server.
-import { decisionSchema, isValidDecision, userPrompt, type Decision, type LlmAdvisor } from "./advisor.ts";
+import { decisionSchema, isValidDecision, systemPrompt, userPrompt, type Decision, type LlmAdvisor } from "./advisor.ts";
 import { OPENAI_BASE_URL, type Prompts } from "./config.ts";
 
 export { OPENAI_BASE_URL };
@@ -63,7 +63,7 @@ export function createOpenAiAdvisor(prompts: Prompts, baseUrl: string, model?: s
   return {
     name: `openai:${model ?? "default"}`,
     async decide(req, signal) {
-      const d = await openaiJson(baseUrl, model, options, prompts.system, userPrompt(prompts.user, req), decisionSchema(req.options.map((o) => o.id)), signal, apiKeyEnv);
+      const d = await openaiJson(baseUrl, model, options, systemPrompt(prompts, req), userPrompt(prompts.user, req), decisionSchema(req), signal, apiKeyEnv);
       if (!isValidDecision(d, req)) throw new Error("openai-compatible server returned an invalid decision");
       return d as Decision;
     },

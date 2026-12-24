@@ -20,7 +20,7 @@ import { canonical, giveUp, noteTry, retrying, type Tries } from "./retry-guard.
 import { pickFate, pickPrompt } from "./pick-fate.ts";
 import { manaLabel, manaPrompt, withManaActions } from "./mana-labels.ts";
 import { collapse, logLines, mayLine, ownedPhrase, whose, type Line } from "./log-lines.ts";
-import type { ActionOption, AttackChoice, BlockChoice, CardsChoice, CardView, GameView, PassingView, PlayerView, StackItem, Target, Zone, DieRoll } from "./adapter.ts";
+import type { ActionOption, AttackChoice, BlockChoice, CardsChoice, CardView, TriggerOrder, GameView, PassingView, PlayerView, StackItem, Target, Zone, DieRoll } from "./adapter.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
@@ -504,7 +504,8 @@ function view(viewer: number | null): GameView {
     waiting: { seat, kind: wf.type, prompt: promptFor(st, wf), sourceId: decisionSource(wf), attack: viewer !== null && seat === viewer ? attackChoice(st, wf, derived) : undefined,
       block: viewer !== null && seat === viewer ? blockChoice(wf, derived) : undefined,
       pickFate: viewer !== null && seat === viewer ? pickFate(wf) ?? undefined : undefined,
-      choose: viewer !== null && seat === viewer ? cardsChoice(wf, derived, viewer) : undefined },
+      choose: viewer !== null && seat === viewer ? cardsChoice(wf, derived, viewer) : undefined,
+      order: viewer !== null && seat === viewer ? triggerOrder(wf, derived) : undefined },
     ...(viewer !== null ? { passing: passingView(st, viewer) } : {}),
     over: wf.type === "GameOver",
     winner: wf.type === "GameOver" ? (wf.data?.winner ?? null) : null,
@@ -591,11 +592,14 @@ function blockChoice(wf: Any, derived: Any): BlockChoice | undefined {
  */
 function cardsChoice(wf: Any, derived: Any, seat: number): CardsChoice | undefined {
   const d = wf?.data ?? {};
-  // The engine lists at most 64 discard combinations from the first 12 cards, but accepts any; pick freely.
-  // A "discard N unless you discard a [type]" choice keeps its listed options (the single-card answers).
-  if ((wf?.type === "DiscardToHandSize" || (wf?.type === "DiscardChoice" && !d.unless_filter)) && Array.isArray(d.cards)) {
+  // The engine lists at most 64 discard or search combinations from the first 12 cards, but accepts any; pick
+  // freely. A "discard N unless you discard a [type]" choice keeps its listed options (the single-card answers).
+  if ((wf?.type === "DiscardToHandSize" || wf?.type === "SearchChoice" || (wf?.type === "DiscardChoice" && !d.unless_filter)) && Array.isArray(d.cards)) {
     const n = Number(d.count ?? 1);
-    return { revision: derived.state_revision ?? -1, cards: d.cards, min: d.up_to ? 0 : n, max: n };
+    // CR 701.23b: a search with a stated quality may find fewer; the engine checks constraints ("different names").
+    const constrained = d.constraint !== undefined && d.constraint !== "None" && d.constraint?.type !== "None";
+    const partial = d.up_to || d.allows_partial_find || constrained;
+    return { revision: derived.state_revision ?? -1, cards: d.cards, min: partial ? 0 : Math.min(n, d.cards.length), max: n };
   }
   if (wf?.type !== "PayCost" || !Array.isArray(d.choices) || !d.choices.length) return undefined;
   if (legal(seat).options.some((o) => o.cardIds)) return undefined;
@@ -614,6 +618,29 @@ function chooseCards(seat: number, revision: number, cards: number[]) {
   legalCache = null;
   capture_(seat);
   const r = w.submit_action(seat, { type: "SelectCards", data: { cards } });
+  const err = rejected(r);
+  if (err) throw new Error(`Not allowed: ${err}`);
+  return { ...outcome(r) };
+}
+
+function triggerOrder(wf: Any, derived: Any): TriggerOrder | undefined {
+  const ts = wf?.type === "OrderTriggers" ? wf.data?.triggers : undefined;
+  if (!Array.isArray(ts) || ts.length < 2) return undefined;
+  return { revision: derived.state_revision ?? -1, triggers: ts.map((t: Any) => ({ label: triggerText(t, 90), ...(typeof t.source_id === "number" ? { sourceId: t.source_id } : {}) })) };
+}
+
+/** `order` is first to resolve first; the engine wants stack order (first placed resolves last, CR 405.3). */
+function orderTriggers(seat: number, revision: number, order: number[]) {
+  const { st, derived } = state(seat);
+  const o = triggerOrder(st.waiting_for, derived);
+  if (!o || actorOf(st, derived) !== seat) throw new Error("no triggers to order");
+  if (o.revision !== revision) throw new Error("stale action: the game moved on, choose again");
+  if (order.length !== o.triggers.length || new Set(order).size !== order.length || !order.every((i) => Number.isInteger(i) && i >= 0 && i < order.length)) {
+    throw new Error("Put every trigger in the order once.");
+  }
+  legalCache = null;
+  capture_(seat);
+  const r = w.submit_action(seat, { type: "OrderTriggers", data: { order: [...order].reverse() } });
   const err = rejected(r);
   if (err) throw new Error(`Not allowed: ${err}`);
   return { ...outcome(r) };
@@ -1190,7 +1217,7 @@ function situation(st: Any, seat: number): string {
     lines.push(
       `${seatName(p.id)}${p.id === seat ? " (you)" : ""}: life ${p.life}${p.poison_counters ? `, poison ${p.poison_counters}` : ""}, ` +
       `hand ${p.hand?.length ?? 0}, lands ${lands.length} (${untapped} untapped)` +
-      `${cmd.length ? `, commander in command zone: ${cmd.join(", ")}` : ""}` +
+      `${cmd.length ? `, command zone: ${cmd.join(", ")}` : ""}` +
       `${creatures ? `; creatures: ${creatures}` : ""}` +
       `${others.length ? `; other: ${others.slice(0, 10).join(", ")}` : ""}`,
     );
@@ -1294,7 +1321,7 @@ function bracket(commander: string[], mainDeck: string[]): Any {
   return w.estimate_bracket_for_deck({ deck: { commander, main_deck: mainDeck } }) ?? null;
 }
 
-const methods: Record<string, (...args: Any[]) => unknown> = { newGame, view, legal, submit, declareAttacks, declareBlocks, chooseCards, setPassing, aiPreview, aiAct, startWith, undo, bracket };
+const methods: Record<string, (...args: Any[]) => unknown> = { newGame, view, legal, submit, declareAttacks, declareBlocks, chooseCards, orderTriggers, setPassing, aiPreview, aiAct, startWith, undo, bracket };
 
 parentPort!.on("message", (msg: { id: number; method: string; args: Any[] }) => {
   try {

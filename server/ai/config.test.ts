@@ -7,6 +7,7 @@ test("the shipped config/ai loads with prompts for every model brain", () => {
   const c = loadAiConfig({});
   assert.ok(c.brains[c.defaultBrain]);
   for (const b of Object.values(c.brains)) if (b.backend !== "off") assert.ok(b.prompts.system && b.prompts.user.includes("{{options}}"), b.id);
+  for (const b of Object.values(c.brains)) if (b.backend !== "off") assert.ok(b.prompts.reason && b.prompts.system.includes("{{reason}}"), b.id);
   assert.ok(Object.keys(c.styles).length > 0);
 });
 
