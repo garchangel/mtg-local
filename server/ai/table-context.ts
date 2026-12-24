@@ -35,7 +35,7 @@ export function tableContext(log: readonly LogEntry[], names: readonly string[],
       turnLines = [];
       continue;
     }
-    if (e.source === "llm") {
+    if (e.source === "llm" || e.source === "player") {
       // Only quoted lines are talk; the rest are advisor reasons ("Brain agrees: ...").
       if (!/^".*"$/.test(e.text) || e.seat === null) continue;
       if (e.seat === seat) mine.push(e.text);

@@ -35,4 +35,5 @@ export type ClientMessage =
   | { type: "pick"; revision: number; cards: number[] }
   | { type: "passing"; req: PassingRequest }
   | { type: "undo" }
-  | { type: "pace"; ms: number };
+  | { type: "pace"; ms: number }
+  | { type: "say"; text: string };

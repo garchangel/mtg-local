@@ -34,7 +34,8 @@ function imageUrl(db: DatabaseSync, id: string, size: ImageSize, face: number): 
     image_uris?: Record<string, string>;
     card_faces?: { image_uris?: Record<string, string> }[];
   };
-  const uris = face > 0 ? c.card_faces?.[face]?.image_uris : (c.image_uris ?? c.card_faces?.[0]?.image_uris);
+  // Rooms, split and adventure cards print both halves on one image, so their second half uses it.
+  const uris = (face > 0 && c.card_faces?.[face]?.image_uris) || c.image_uris || c.card_faces?.[0]?.image_uris;
   return uris?.[size];
 }
 

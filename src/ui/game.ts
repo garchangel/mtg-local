@@ -47,8 +47,16 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   // Two feeds: a strict play log, and table talk (AI reasoning and in-character lines).
   const log = h("div", { class: "log", id: "feed-play", role: "tabpanel", "aria-live": "polite" });
   const talk = h("div", { class: "log talk hidden", id: "feed-talk", role: "tabpanel", "aria-live": "polite" },
-    h("div", { class: "muted empty" }, "No table talk yet. AI players speak up here; their reasoning shows too if you turn it on in Settings."));
+    h("div", { class: "muted empty" }, "No table talk yet. AI players speak up here, and you can answer below; their reasoning shows too if you turn it on in Settings."));
   const feeds = { play: log, talk };
+  // Seated players can speak; the AI players see the line in their table context.
+  const sayInput = h("input", { type: "text", maxlength: "200", placeholder: "Say something to the table", "aria-label": "Say something to the table" });
+  const sayForm = h("form", { class: "say hidden", onsubmit: (e: Event) => {
+    e.preventDefault();
+    if (!sayInput.value.trim()) return;
+    socket.say(sayInput.value);
+    sayInput.value = "";
+  } }, sayInput, h("button", { type: "submit", class: "ghost" }, "Say"));
   type Feed = keyof typeof feeds;
   const unread: Record<Feed, number> = { play: 0, talk: 0 };
   const tabBtn = (feed: Feed, ico: typeof ScrollText, label: string) =>
@@ -67,6 +75,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       count.textContent = String(unread[f]);
       count.classList.toggle("hidden", !unread[f]);
     }
+    sayForm.classList.toggle("hidden", seat === null || feed !== "talk");
   }
   const options = h("div", { class: "options" });
   const passBtn = h("button", { class: "primary lg pass hidden" });
@@ -93,7 +102,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
         h("div", { class: "side-section" }, h("h3", {}, icon(Layers), "Stack"), stack),
         h("div", { class: "side-section log-wrap" },
           h("div", { class: "feed-tabs", role: "tablist", "aria-label": "Game feeds" }, tabs.play, tabs.talk),
-          log, talk)),
+          log, talk, sayForm)),
       h("div", { class: "actions" }, undoBtn, options, passing.banner, passing.buttons, passBtn, fastBtn, passing.gear),
       menu, zoom),
   );
@@ -651,7 +660,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     const counts = new Map<string, number>();
     for (const c of view?.cards ?? []) if (c.owner === seat) for (const t of c.subtypes ?? []) counts.set(t, (counts.get(t) ?? 0) + 1);
     const suggested = choices.filter((a) => counts.has(value(a))).sort((a, b) => counts.get(value(b))! - counts.get(value(a))!);
-    const input = h("input", { type: "search", placeholder: "Type to search", "aria-label": "Search choices" }) as HTMLInputElement;
+    const input = h("input", { type: "search", placeholder: "Type to search", "aria-label": "Search choices" });
     const note = h("div", { class: "muted" });
     const list = h("div", { class: "name-list" });
     const pick = (a: ActionOption) => { close(); socket.act(a.id); };
@@ -721,7 +730,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
         playBody = turnGroup(log, text, seatCls);
         continue;
       }
-      if (e.source === "llm" || (e.source === "system" && /^LLM /.test(text))) {
+      if (e.source === "llm" || e.source === "player" || (e.source === "system" && /^LLM /.test(text))) {
         addTalk(e, text, seatCls);
         continue;
       }

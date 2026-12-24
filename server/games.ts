@@ -11,6 +11,7 @@ import { tokenArtResolver } from "./cards/tokens.ts";
 import { rollForFirst } from "./opening-roll.ts";
 import { createPhaseAdapter } from "./engine/phase.ts";
 import { advisorFor, isLocalBackend, loadAiConfig, type AiConfig, type BrainSpec, type TalkSpec } from "./ai/index.ts";
+import { aiNames } from "./ai/names.ts";
 import { ollamaTalk, warmOllama } from "./ai/ollama.ts";
 import { publicSituation, tableContext, talkProblem, type TableContext } from "./ai/table-context.ts";
 import { brainProblems, ollamaModel, runnable, usableDefault } from "./ai/availability.ts";
@@ -171,6 +172,8 @@ export async function createGame(
   const seats = body.deckIds.map((id, i) => seatFromDeck(db, lookup, Number(id), i, humanSeats.includes(i), cfg.styles, aiCfg(i)));
   // With one human the seat is "You"; with several, each needs its own name.
   if (humanSeats.length > 1) for (const i of humanSeats) seats[i]!.name = `Player ${i + 1}`;
+  const names = aiNames(seats.length);
+  for (const x of seats) if (x.controller === "ai") x.name = names.pop()!;
   const id = randomUUID();
   const list = Object.values(cfg.brains);
   const problems = await brainProblems(list);
@@ -267,6 +270,7 @@ function engineTalk(s: Session, seat: number, persona: string, situation: string
 }
 
 const TALK = /^".*"$/;
+const SAY_MAX = 200;
 
 /** One line of table talk per seat per round: false until the seat speaks, then again from its next turn. */
 export function spokeThisRound(log: readonly LogEntry[], seat: number): boolean {
@@ -606,6 +610,7 @@ export function attachGameSockets(wss: WebSocketServer): void {
       if (seat === null || seat === undefined) throw new Error("spectators can't act");
       return seat;
     };
+    let lastSay = 0;
     ws.on("message", async (raw) => {
       try {
         const msg = JSON.parse(String(raw)) as
@@ -616,7 +621,8 @@ export function attachGameSockets(wss: WebSocketServer): void {
           | { type: "pick"; revision: number; cards: number[] }
           | { type: "passing"; req: PassingRequest }
           | { type: "undo" }
-          | { type: "pace"; ms: number };
+          | { type: "pace"; ms: number }
+          | { type: "say"; text: string };
         if (msg.type === "join") {
           const found = sessions.get(msg.gameId);
           if (!found) throw new Error("game not found");
@@ -660,6 +666,15 @@ export function attachGameSockets(wss: WebSocketServer): void {
           if (!undoAllowed(humansOf(s))) throw new Error("Undo is off with several players.");
           await s.adapter.undo(seatOf(s));
           void drive(s, true);
+        } else if (msg.type === "say") {
+          const s = joined();
+          const seat = seatOf(s);
+          // Control characters out, one line, short; a second's gap so a held Enter can't flood the table.
+          const text = String(msg.text ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, SAY_MAX);
+          if (!text || Date.now() - lastSay < 1000) return;
+          lastSay = Date.now();
+          addLog(s, seat, `"${text}"`, "player");
+          await broadcast(s);
         } else if (msg.type === "pace") {
           // Spectators may set it too: watching four AIs is where pace matters most. Only the host, though.
           // Ignored, not refused: every client sends its pace on opening a game, and an error here would

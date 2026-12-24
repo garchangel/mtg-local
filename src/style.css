@@ -318,6 +318,8 @@ kbd { font: 600 11px var(--font-body); padding: 1px 6px; border-radius: 4px; bac
   font-size: 10px; font-weight: 800; letter-spacing: 0; line-height: 16px; text-align: center;
 }
 .log.talk .entry { display: grid; gap: 1px; }
+.say { display: flex; gap: 6px; margin-top: 8px; }
+.say input { flex: 1; min-width: 0; }
 .log.talk .entry .who { font-size: 11px; font-weight: 700; font-style: normal; text-transform: uppercase; letter-spacing: .06em; }
 .log.talk .entry.thought { color: #c4b5fd; font-style: italic; background: rgba(167, 139, 250, 0.06); }
 .log.talk .entry.say { color: var(--fg); background: rgba(255, 255, 255, 0.04); }

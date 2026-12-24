@@ -84,6 +84,11 @@ export class GameSocket {
     this.send({ type: "pace", ms });
   }
 
+  /** A line of table talk from this seat. */
+  say(text: string): void {
+    this.send({ type: "say", text });
+  }
+
   private send(m: ClientMessage): void {
     if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m));
     else if (!this.dropped) this.queue.push(m);

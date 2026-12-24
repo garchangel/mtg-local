@@ -591,6 +591,12 @@ function blockChoice(wf: Any, derived: Any): BlockChoice | undefined {
  */
 function cardsChoice(wf: Any, derived: Any, seat: number): CardsChoice | undefined {
   const d = wf?.data ?? {};
+  // The engine lists at most 64 discard combinations from the first 12 cards, but accepts any; pick freely.
+  // A "discard N unless you discard a [type]" choice keeps its listed options (the single-card answers).
+  if ((wf?.type === "DiscardToHandSize" || (wf?.type === "DiscardChoice" && !d.unless_filter)) && Array.isArray(d.cards)) {
+    const n = Number(d.count ?? 1);
+    return { revision: derived.state_revision ?? -1, cards: d.cards, min: d.up_to ? 0 : n, max: n };
+  }
   if (wf?.type !== "PayCost" || !Array.isArray(d.choices) || !d.choices.length) return undefined;
   if (legal(seat).options.some((o) => o.cardIds)) return undefined;
   const max = Number(d.count ?? 1);

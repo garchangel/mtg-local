@@ -41,3 +41,8 @@ test("talk never names a card only in hand, or a seat that is not at the table",
   assert.match(talkProblem("AI 1 is wide open.", board)!, /not at the table \(AI 1\)/);
   assert.equal(talkProblem("AI 4 is out, so I'm coming for You next.", board), null);
 });
+
+test("tableContext lets AI seats hear what a human player said", () => {
+  const c = tableContext([e(1, "Turn 3 — Mae"), e(0, "\"Leave my dragons alone.\"", "player")], ["You", "Mae", "Otto"], 2, "Calm");
+  assert.match(c.turn, /You said "Leave my dragons alone\."/);
+});

@@ -223,7 +223,8 @@ export interface LogEntry {
   seq: number;
   seat: number | null;
   text: string;
-  source: "engine" | "llm" | "system";
+  /** "player": a human seat speaking in the table talk. */
+  source: "engine" | "llm" | "system" | "player";
 }
 
 export interface SeatConfig {
