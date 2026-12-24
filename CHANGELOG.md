@@ -3,6 +3,17 @@
 Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it was tested with
 (`engine.version`, prebuilt as GitHub release `engine-<commit>`). Make one with `bash scripts/release.sh X.Y.Z`.
 
+## 1.5.0 (2026-12-24)
+
+Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
+
+- AI players get random first names each game (Mae, Otto, Wren...), used on the board, in the log and in table talk.
+- Talk at the table: seated players type in the Table talk tab ("Say something to the table"). AI players see the
+  line and can answer it the next time they speak; in LAN games players talk to each other.
+- Discarding down to hand size (and other "discard N" choices) accepts any cards. The engine lists only 64
+  combinations from the first 12 cards, so most picks from a big hand were refused.
+- Rooms, split and adventure cards show their art when their second half is in play (Prop Room was a blank tile).
+
 ## 1.4.0 (2026-12-23)
 
 Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
