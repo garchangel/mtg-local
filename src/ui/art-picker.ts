@@ -1,6 +1,9 @@
-// "Choose art" in the deck editor: the deck's cards, then every printing of the clicked one (docs/adr/0019).
-import { api, imageUrl, type DeckCardRow, type Printing } from "../net/api";
+// "Choose art" in the deck editor: the deck's cards and the tokens they make, then every printing of the clicked one (docs/adr/0019).
+import { api, imageUrl, type Printing } from "../net/api";
 import { errorText, h } from "./dom";
+
+/** A deck card or a token it makes. */
+interface Pickable { oracleId: string; name: string; image: string | null; chosen: boolean }
 
 /** `onClose`: refresh what shows the art (deck tiles show the commander's). */
 export function openArtPicker(deckId: number, onClose: () => void): void {
@@ -28,16 +31,24 @@ export function openArtPicker(deckId: number, onClose: () => void): void {
     back.classList.add("hidden");
     body.replaceChildren(h("p", { class: "muted" }, "Loading..."));
     try {
-      const { deck } = await api.deck(deckId);
+      const [{ deck }, tokens] = await Promise.all([api.deck(deckId), api.deckTokens(deckId)]);
       const cards = deck.cards.filter((c) => c.board !== "maybe");
+      const mine = (c: Pickable) => c.chosen ? h("span", { class: "muted" }, " (your pick)") : "";
       body.replaceChildren(h("div", { class: "pile-grid" }, ...cards.map((c) =>
-        choice(c.image, c.name, [c.name, c.chosen ? h("span", { class: "muted" }, " (your pick)") : ""], c.chosen, () => void showCard(c)))));
+        choice(c.image, c.name, [c.name, mine(c)], c.chosen, () => void showCard(c)))),
+      ...(tokens.length ? [
+        h("h3", {}, "Tokens"),
+        h("div", { class: "pile-grid" }, ...tokens.map((t) => {
+          const name = t.detail ? `${t.name} (${t.detail})` : t.name;
+          return choice(t.image, name, [name, mine(t)], t.chosen, () => void showCard({ ...t, name }));
+        })),
+      ] : []));
     } catch (e) {
       body.replaceChildren(h("p", { class: "bad" }, errorText(e)));
     }
   };
 
-  const showCard = async (c: DeckCardRow) => {
+  const showCard = async (c: Pickable) => {
     title.textContent = `Choose art: ${c.name}`;
     back.classList.remove("hidden");
     back.onclick = () => void showDeck();

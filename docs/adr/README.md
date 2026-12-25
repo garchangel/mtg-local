@@ -24,6 +24,7 @@ gets the next number; a reversed one stays, marked `Superseded by NNNN`.
 | [0017](0017-engine-default-brain.md) | Engine is the default brain; brains not set up are hidden | Accepted |
 | [0018](0018-native-windows.md) | Native Windows, no WSL | Accepted |
 | [0019](0019-chosen-card-art.md) | Players choose card art; their choice beats the skip rules | Accepted |
+| [0020](0020-card-data-patches.md) | Fix misparsed engine cards with card-data patches | Accepted |
 
 Reference docs that stay current with the code: [engine adapter contract](../engine-adapter.md),
 [phase.rs integration notes](../engine-phase.md), [local model findings](../llm-local.md).

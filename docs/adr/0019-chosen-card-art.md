@@ -26,3 +26,9 @@ Scryfall's oracle_cards file, one printing per card, so the local card table can
 ## Consequences
 - Opening a card's printings costs one to three Scryfall API requests, once a week per card.
 - A pick for a card later removed from the deck stays in `card_art` and comes back if the card is re-added.
+
+## Tokens (added in 1.7)
+The picker also lists the tokens the deck's cards make (Scryfall `all_parts`), and a pick is stored in `card_art`
+under the token's oracle id like any card. In a game, a token the seat owns takes the pick when its name, power,
+toughness and colors match the picked printing (name and colors alone for tokens printed without power and
+toughness, such as Food). The pick beats the engine's own token printing. Double-faced tokens are not matched.

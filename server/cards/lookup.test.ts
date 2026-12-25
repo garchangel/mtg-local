@@ -2,6 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openDb } from "../db.ts";
 import { createLookup } from "./lookup.ts";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 test("a card named without a set gets its newest high-res paper printing, not a newer low-res preview", () => {
   const db = openDb(":memory:");
@@ -44,4 +47,28 @@ test("hand-drawn, poster, borderless and non-English printings are never the def
   assert.equal(look.byName("Feed the Swarm")?.scryfallId, "regular");
   assert.equal(look.byName("Sol Ring")?.scryfallId, "plain");
   assert.equal(look.byName("Lone Card")?.scryfallId, "only");
+});
+
+test("a theme card (Scryfall front_card) never stands in for the real card of the same name", () => {
+  const db = openDb(":memory:");
+  const add = db.prepare("INSERT INTO cards (scryfall_id, oracle_id, name, type_line, released_at, is_paper, raw) VALUES (?, ?, 'Spider-Verse', ?, ?, 1, ?)");
+  add.run("spm", "real", "Enchantment", "2025-09-26", JSON.stringify({ image_status: "highres_scan", layout: "normal" }));
+  add.run("fmsc", "theme", "Card", "2026-06-26", JSON.stringify({ image_status: "highres_scan", layout: "front_card" }));
+  assert.equal(createLookup(db).byName("Spider-Verse")?.scryfallId, "spm");
+});
+
+test("opening an older database moves decks off a theme card onto the real card", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "front-")), "t.sqlite");
+  const db = openDb(path);
+  const add = db.prepare("INSERT INTO cards (scryfall_id, oracle_id, name, type_line, released_at, is_paper, raw) VALUES (?, ?, 'Spider-Verse', ?, ?, 1, ?)");
+  add.run("spm", "real", "Enchantment", "2025-09-26", JSON.stringify({ layout: "normal" }));
+  add.run("fmsc", "theme", "Card", "2026-06-26", JSON.stringify({ layout: "front_card" }));
+  db.prepare("INSERT INTO decks (id, name) VALUES (1, 'Spiders')").run();
+  db.prepare("INSERT INTO deck_cards (deck_id, oracle_id, name, printing) VALUES (1, 'theme', 'Spider-Verse', 'fmsc')").run();
+  db.prepare("INSERT INTO card_art (deck_id, oracle_id, printing) VALUES (1, 'theme', 'fmsc')").run();
+  db.exec("PRAGMA user_version = 0"); // a database from before the repair
+  db.close();
+  const again = openDb(path);
+  assert.deepEqual({ ...again.prepare("SELECT oracle_id, printing FROM deck_cards").get() }, { oracle_id: "real", printing: null });
+  assert.equal(again.prepare("SELECT count(*) AS n FROM card_art").get()!.n, 0);
 });

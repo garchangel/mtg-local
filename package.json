@@ -14,6 +14,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json",
+    "check:patches": "node --import tsx scripts/check-engine-patches.mts",
     "fetch:scryfall": "node scripts/fetch-scryfall.mjs",
     "dev:server": "tsx watch server/index.ts",
     "dev:all": "node scripts/dev-all.mjs",

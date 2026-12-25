@@ -32,7 +32,8 @@ interface ScryfallCard extends Face {
   games?: string[];
 }
 
-const SKIP_LAYOUTS = new Set(["art_series"]);
+// Art cards and theme cards (front_card) are not playable; theme cards also reuse real card names.
+const SKIP_LAYOUTS = new Set(["art_series", "front_card"]);
 
 export function toRow(c: ScryfallCard): (string | number | null)[] | null {
   if (SKIP_LAYOUTS.has(c.layout)) return null;

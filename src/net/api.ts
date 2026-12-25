@@ -49,6 +49,7 @@ export const api = {
   lan: () => req<{ urls: string[] }>("GET", "/api/lan"),
   liveGames: () => req<LiveGame[]>("GET", "/api/games/live"),
   deck: (id: number) => req<{ deck: DeckSummary & { cards: DeckCardRow[] } }>("GET", `/api/decks/${id}`),
+  deckTokens: (id: number) => req<DeckToken[]>("GET", `/api/decks/${id}/tokens`),
   updateDeck: (id: number, name: string, text: string) => req<{ id: number; validation: Validation }>("PUT", `/api/decks/${id}`, { name, text }),
   printings: (oracleId: string) => req<Printing[]>("GET", `/api/cards/${oracleId}/printings`),
   setArt: (deckId: number, oracleId: string, printing: string | null) => req<null>("PUT", `/api/decks/${deckId}/art`, { oracleId, printing }),
@@ -77,6 +78,15 @@ export interface DeckCardRow {
   /** The art that shows (the player's pick, else the list's, else the default). */
   image: string | null;
   /** The player picked this art (docs/adr/0019). */
+  chosen: boolean;
+}
+
+/** A token the deck's cards make, for the art picker. `detail`: size and colors ("2/1 G"). */
+export interface DeckToken {
+  oracleId: string;
+  name: string;
+  detail: string;
+  image: string | null;
   chosen: boolean;
 }
 

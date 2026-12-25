@@ -14,6 +14,7 @@ import { parseDeckText, resolve } from "./decks/parse.ts";
 import { inferCommander, validateDeck, type DeckCard } from "./decks/validate.ts";
 import { deleteDeck, getDeck, listDecks, saveDeck, setArt, toDeckCards, type DeckRow } from "./decks/repo.ts";
 import { fillReadablePrintings, knownPrinting, listPrintings } from "./cards/printings.ts";
+import { deckTokens } from "./decks/tokens.ts";
 import { fetchPrecon, listPrecons, mtgjsonToRows } from "./decks/precons.ts";
 import { aiChoices, attachGameSockets, closeLobby, createGame, deckProblem, listGames, liveGames, lobbyById, lobbyList, lobbyViewOf, openLobbyFor, rematch, startLobby } from "./games.ts";
 import { hold, leave, type GameSetup } from "./lobby.ts";
@@ -116,12 +117,18 @@ const routes: [string, RegExp, Handler][] = [
     send(res, 200, { id: Number(m[1]), validation: p.validation });
   }],
   ["GET", /^\/api\/cards\/([0-9a-f-]{36})\/printings$/, async (_q, res, m) => send(res, 200, await listPrintings(db, m[1]!))],
-  // The player's art pick for one card in a deck; printing null goes back to the default (docs/adr/0019).
+  ["GET", /^\/api\/decks\/(\d+)\/tokens$/, async (_q, res, m) => {
+    if (!getDeck(db, Number(m[1]))) throw new HttpError(404, "deck not found");
+    send(res, 200, deckTokens(db, Number(m[1])));
+  }],
+  // The player's art pick for one card (or token it makes) in a deck; printing null goes back to the default (docs/adr/0019).
   ["PUT", /^\/api\/decks\/(\d+)\/art$/, async (req, res, m) => {
     const { oracleId, printing } = await readJson<{ oracleId: string; printing: string | null }>(req);
     const deck = getDeck(db, Number(m[1]));
     if (!deck) throw new HttpError(404, "deck not found");
-    if (!deck.cards.some((c) => c.oracleId === oracleId)) throw new HttpError(400, "that card is not in this deck");
+    if (!deck.cards.some((c) => c.oracleId === oracleId) && !deckTokens(db, deck.id).some((t) => t.oracleId === oracleId)) {
+      throw new HttpError(400, "that card is not in this deck");
+    }
     if (printing !== null && (typeof printing !== "string" || !knownPrinting(db, oracleId, printing))) throw new HttpError(400, "unknown printing for this card");
     setArt(db, Number(m[1]), oracleId, printing);
     send(res, 204, null);

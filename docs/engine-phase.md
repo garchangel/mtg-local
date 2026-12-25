@@ -39,6 +39,11 @@ Calls used (see `engine/phase/client/src/wasm/engine_wasm.d.ts` for full docs):
 
 `DeckList` is name-based: `{ player, opponent, ai_decks: [...] }`, each `{ main_deck: string[], commander: string[] }`.
 
+## Card-data patches
+Cards the engine parses wrong are fixed in its card data before it loads (`server/engine/card-patches.ts`,
+docs/adr/0020). Each patch checks that the bug is still there and turns itself off once upstream fixes it.
+After updating the engine or its card data, run `npm test` and `npm run check:patches -- --latest`.
+
 ## LLM augmentation
 
 phase.rs ships its own LLM path (`phase_llm`, raw provider HTTP with an API key). We don't use it because it

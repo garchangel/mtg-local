@@ -3,6 +3,8 @@
 // actions. No game logic here: every rule decision is the engine's.
 // Only erasable TypeScript (Node strips types natively in workers).
 import { createRequire } from "node:module";
+import { patchCardData } from "./card-patches.ts";
+import { log } from "../log.ts";
 import { readFileSync } from "node:fs";
 import { parentPort, workerData } from "node:worker_threads";
 import { blockProblem } from "./blocks.ts";
@@ -41,7 +43,12 @@ interface SeatMeta {
 
 const { wasmPath, cardDataPath } = workerData as WorkerInit;
 const w: Any = createRequire(import.meta.url)(wasmPath);
-w.load_card_database(readFileSync(cardDataPath));
+// Our fixes for misparsed cards (card-patches.ts, docs/adr/0020); one whose engine record changed is skipped.
+const patched = patchCardData(readFileSync(cardDataPath, "utf8"));
+for (const card of patched.stale) {
+  log("WARN", `card patch skipped: the engine's ${card} no longer has the bug it fixes; check upstream (npm run check:patches)`);
+}
+w.load_card_database(Buffer.from(patched.text));
 const commanderFormat = (w.getFormatRegistry() as Any[]).find((f) => f.format === "Commander").default_config;
 
 let seats: SeatMeta[] = [];
@@ -761,6 +768,8 @@ function describe(st: Any, a: Any): Omit<ActionOption, "id" | "kind"> {
       return { label: `Block: ${asg.map(([b, at]: Any) => `${objName(st, b)} blocks ${objName(st, at)}`).join(", ")}` };
     }
     case "ChooseTarget": {
+      // An optional target slot ("up to two"): null skips it.
+      if (!d.target) return { label: "Skip this target" };
       const t = toTarget(d.target);
       const me = st.waiting_for?.data?.player;
       const gy = t && "seat" in t && /graveyard/i.test(decisionText(st)) ? ` (graveyard ${st.players?.[t.seat]?.graveyard?.length ?? 0})` : "";
@@ -882,7 +891,7 @@ function legal(seat: number): { options: ActionOption[]; autoPass: boolean } {
   }
   // CR 903.9a: moving your commander back is almost always right; offer it first so a quick click keeps it.
   if (st.waiting_for?.type === "CommanderZoneChoice") actions = [...actions].sort((a, b) => Number(!!b.data?.accept) - Number(!!a.data?.accept));
-  // "Target nothing" first made Space (the first option) skip an optional target; real targets come first.
+  // "Skip this target" first made Space (the first option) skip an optional target; real targets come first.
   if (/TargetSelection$/.test(st.waiting_for?.type ?? "")) actions = [...actions].sort((a, b) => Number(a.type === "ChooseTarget" && !a.data?.target) - Number(b.type === "ChooseTarget" && !b.data?.target));
   // Harmful effects list opponents and their things first, so the first option is never yourself.
   if (HARMFUL.test(decisionText(st))) {

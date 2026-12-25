@@ -57,8 +57,10 @@ export function createLookup(db: DatabaseSync): CardLookup {
   const q = (where: string): StatementSync =>
     db.prepare(`SELECT ${COLS} FROM cards WHERE ${where} ${PRINTING_ORDER}`);
   const byPrint = q("set_code = ? COLLATE NOCASE AND collector_no = ?");
-  const byFull = q("name = ? COLLATE NOCASE AND type_line NOT LIKE 'Token%'");
-  const byFace = q("face_name = ? COLLATE NOCASE AND type_line NOT LIKE 'Token%'");
+  // Theme cards (Scryfall front_card, e.g. "Spider-Verse" from Marvel Super Heroes) share names with real cards.
+  const playable = "type_line NOT LIKE 'Token%' AND json_extract(raw, '$.layout') IS NOT 'front_card'";
+  const byFull = q(`name = ? COLLATE NOCASE AND ${playable}`);
+  const byFace = q(`face_name = ? COLLATE NOCASE AND ${playable}`);
   const byOracle = q("oracle_id = ?");
 
   return {

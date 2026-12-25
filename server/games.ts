@@ -6,6 +6,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { WebSocket, WebSocketServer } from "ws";
 import type { CardLookup } from "./cards/types.ts";
 import { getDeck } from "./decks/repo.ts";
+import { pickFor, tokenPicks } from "./decks/tokens.ts";
 import type { DieRoll, EngineAdapter, GameView, LogEntry, OpeningRoll, PassingRequest, SeatConfig } from "./engine/adapter.ts";
 import { tokenArtResolver } from "./cards/tokens.ts";
 import { rollForFirst } from "./opening-roll.ts";
@@ -90,6 +91,8 @@ interface Session {
   nextSeq: number;
   opening: OpeningRoll;
   tokens: ReturnType<typeof tokenArtResolver>;
+  /** Per seat: the deck's token art picks (tokenKey to printing), for tokens that seat owns. */
+  tokenPicks: Map<string, string>[];
   /** Set when card effects rolled dice, so the AI pauses long enough for the animation. */
   rolled: boolean;
   status: "running" | "waiting-human" | "over" | "error";
@@ -226,6 +229,7 @@ export async function createGame(
     nextSeq: 0,
     opening: rollForFirst(seats.map((_, i) => i)),
     tokens: tokenArtResolver(db),
+    tokenPicks: body.deckIds.map((d) => tokenPicks(db, Number(d))),
     rolled: false,
     status: "running",
     stepMs: AI_STEP_MS,
@@ -380,6 +384,13 @@ function withTokenArt(s: Session, view: GameView): GameView {
       if (id) c.markerId = id;
     }
     if (!c.tokenArt) continue;
+    // The player's pick for this token in the deck art picker beats the engine's printing (docs/adr/0019).
+    const picks = s.tokenPicks[c.owner];
+    const picked = picks && pickFor(picks, c.tokenArt);
+    if (picked) {
+      c.scryfallId = picked;
+      continue;
+    }
     if (c.scryfallId && !s.tokens.has(c.scryfallId)) delete c.scryfallId;
     if (!c.scryfallId) {
       const id = s.tokens.find(c.tokenArt);

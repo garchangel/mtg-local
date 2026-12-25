@@ -11,7 +11,7 @@ import type { TableContext } from "../ai/table-context.ts";
 import type { ActionOption, EngineAdapter, GameView, NewGameConfig, DieRoll } from "./adapter.ts";
 
 const WASM = join(ENGINE_DIR, "build", "engine_wasm.js");
-const CARD_DATA = join(ENGINE_DIR, "phase", "client", "public", "card-data.json");
+export const CARD_DATA = join(ENGINE_DIR, "phase", "client", "public", "card-data.json");
 const DIFFICULTY = process.env.AI_DIFFICULTY ?? "Medium";
 /** Options shown to the LLM per decision; keeps prompts small. */
 const MAX_LLM_OPTIONS = 12;

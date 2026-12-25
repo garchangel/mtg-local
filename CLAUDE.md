@@ -32,6 +32,7 @@ Unofficial fan project, free and open source. Card data/images from Scryfall.
 - `bash scripts/package-engine.sh` then `gh release create engine-<commit>`: publish the prebuilt engine
 - `bash scripts/release.sh X.Y.Z`: tag and publish an app release (needs a CHANGELOG.md section naming the engine build)
 - `node --stack-size=60000 --import tsx scripts/spike-run.mts [seed] [difficulty]` all-AI engine smoke test
+- `npm run check:patches [-- --latest]` our fixes for misparsed engine cards (server/engine/card-patches.ts, docs/adr/0020): still needed upstream?
 
 ## Layout
 - server/: HTTP + WebSocket (index.ts, games.ts), SQLite (db.ts), cards/, decks/, ai/ (LLM advisor), engine/ (adapter.ts neutral model, phase.ts + phase-worker.ts)
