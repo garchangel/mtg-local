@@ -3,6 +3,20 @@
 Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it was tested with
 (`engine.version`, prebuilt as GitHub release `engine-<commit>`). Make one with `bash scripts/release.sh X.Y.Z`.
 
+## 1.7.0 (2026-12-25)
+
+Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`), with card-data patches (docs/adr/0020).
+
+- Choose art lists the tokens the deck's cards make (Food, Treasure, Spider...). A pick shows on the tokens that
+  seat creates in game and beats the engine's own token art.
+- SOLDIER Military Program puts counters on up to two Soldiers (picked as the trigger goes on the stack).
+- Meatsqueak, Hoard Lord gives Squirrels you control +3/+3 for every seven Foods, instead of always +3/+3 to itself.
+- Fixes for misparsed engine cards are patches to its card data that turn themselves off once phase.rs fixes the
+  card; `npm run check:patches -- --latest` shows whether each is still needed upstream.
+- Theme cards (Spider-Verse from Marvel Super Heroes) no longer replace the real card of the same name; decks
+  that imported one are moved to the real card the first time the server starts.
+- Optional targets say "Skip this target" instead of "Target nothing".
+
 ## 1.6.0 (2026-12-24)
 
 Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`).
