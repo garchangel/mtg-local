@@ -337,7 +337,8 @@ function promptFor(st: Any, wf: Any): string {
     return `${kind[0]!.toUpperCase()}${kind.slice(1)}: cast ${id !== undefined ? objName(st, id) : "the offered card"} now?`;
   }
   if (wf.type === "AlternativeCastChoice") return `${src(d.object_id)}: choose how to cast it`;
-  if (wf.type === "MiracleReveal") return `Miracle: cast ${objName(st, d.object_id)} for its miracle cost?`;
+  // CR 702.94a: revealing puts a miracle trigger on the stack; the cast itself is offered when it resolves.
+  if (wf.type === "MiracleReveal") return `Miracle: reveal ${objName(st, d.object_id)}? Its trigger then offers the cast for ${manaText(d.cost)}`;
   return map[wf.type] ?? choicePrompt(wf.type, d, choiceCtx(st)) ?? wf.type.replace(/([a-z])([A-Z])/g, "$1 $2");
 }
 
@@ -379,7 +380,7 @@ function optionalLabel(st: Any, accept: boolean): string {
       return accept ? `Move ${name} to the command zone` : `Leave ${name} in the ${zoneWord(d.current_zone)}`;
     }
     case "TributeChoice": return accept ? `Pay tribute (${d.count} counters)` : "Refuse tribute";
-    case "MiracleReveal": return accept ? "Cast for miracle cost" : "Don't cast";
+    case "MiracleReveal": return accept ? "Reveal it (you cast it when the trigger resolves)" : "Don't reveal";
     case "OptionalEffectChoice": return accept ? `Yes${d.description ? `: ${effectText(fromDecider(st, d, d.description), objName(st, d.source_id), 90)}` : ""}` : "No, skip it";
     default: return accept ? "Yes" : "No";
   }

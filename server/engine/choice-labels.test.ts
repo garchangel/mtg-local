@@ -70,3 +70,11 @@ test("modal double-faced cards name each face and its cost", () => {
   assert.equal(modalFaceLabel({ name: "Valakut Awakening", back_face: { name: "Valakut Stoneforge" } }, true, mana), "Cast Valakut Stoneforge, the back face");
   assert.equal(modalFaceLabel(undefined, true, mana), "Cast the back face");
 });
+
+test("tap-to-pay names the keyword the spell has (one engine action for all of them)", () => {
+  const d = { object_id: 1 };
+  assert.match(choiceLabel("TapForConvoke", d, { convoke_mode: "Improvise" }, ctx)!, /improvise, pays \{1\}/);
+  assert.match(choiceLabel("TapForConvoke", d, { convoke_mode: "Convoke" }, ctx)!, /convoke/);
+  assert.match(choiceLabel("TapForConvoke", d, { convoke_mode: "Delve" }, ctx)!, /^Exile .*\(delve/);
+  assert.match(choiceLabel("TapForConvoke", d, {}, ctx)!, /convoke/);
+});

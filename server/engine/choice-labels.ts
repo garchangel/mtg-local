@@ -97,7 +97,12 @@ export function choiceLabel(type: string, d: Any, wd: Any, ctx: ChoiceContext): 
     case "ChooseBranch": return String(wd?.branch_descriptions?.[d.index] ?? `Option ${d.index + 1}`);
     case "ChooseEntryController": return `${ctx.seat(d.opponent)} gets control of it`;
     case "ChooseKeptCreatures": return `Keep ${list(d.kept, ctx) || "none"}`;
-    case "TapForConvoke": return `Tap ${ctx.name(d.object_id)} for convoke`;
+    case "TapForConvoke": {
+      // The engine uses this one action for convoke, improvise, delve and waterbend.
+      const mode = variantName(wd?.convoke_mode) || "Convoke";
+      if (mode === "Delve") return `Exile ${ctx.name(d.object_id)} from your graveyard (delve, pays {1})`;
+      return `Tap ${ctx.name(d.object_id)} (${mode.toLowerCase()}, pays ${mode === "Convoke" ? "{1} or one of its colors" : "{1}"})`;
+    }
     case "SubmitVoteCandidate": {
       const labels: unknown[] = wd?.option_labels ?? wd?.options ?? [];
       return `Vote for ${String(labels[d.candidate_index] ?? `option ${d.candidate_index + 1}`)}`;
