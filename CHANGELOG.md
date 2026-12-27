@@ -3,6 +3,17 @@
 Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it was tested with
 (`engine.version`, prebuilt as GitHub release `engine-<commit>`). Make one with `bash scripts/release.sh X.Y.Z`.
 
+## 1.10.0 (2026-12-27)
+
+Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`), with card-data patches (docs/adr/0020).
+
+- Coin flips show on the board like dice rolls: a coin per flip that lands on Won or Lost (a long run shows its
+  last 8 flips).
+- Library searches with a rule across the chosen cards say it ("choose up to 2 cards that share a land type"),
+  and a refused pick names the rule.
+- Optional replacement effects name their card and quote its text (Pavel Chekov: "If you would draw a card, you
+  may instead..."), with "Yes, use <card>" and "No, draw normally".
+
 ## 1.9.0 (2026-12-27)
 
 Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`), with card-data patches (docs/adr/0020).
