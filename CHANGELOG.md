@@ -3,6 +3,18 @@
 Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it was tested with
 (`engine.version`, prebuilt as GitHub release `engine-<commit>`). Make one with `bash scripts/release.sh X.Y.Z`.
 
+## 1.8.0 (2026-12-27)
+
+Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`), with card-data patches (docs/adr/0020).
+
+- Witherbloom Command can be cast again (it crashed the engine). The land to return is picked when you cast it,
+  up to one already in your graveyard.
+- An engine crash stops the game with its reason on screen instead of leaving a player "deciding" forever, and
+  writes a report to data/crashes/ that `npm run replay:crash` replays in a fresh engine (docs/engine-phase.md).
+- Importing a precon released after your card data was installed fetches its new cards from Scryfall.
+- Tap-to-pay buttons name the keyword (improvise, delve) instead of always "convoke"; a miracle reveal says it
+  reveals, with the cast offered when its trigger resolves.
+
 ## 1.7.0 (2026-12-25)
 
 Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`), with card-data patches (docs/adr/0020).

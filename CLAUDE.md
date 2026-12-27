@@ -32,6 +32,7 @@ Unofficial fan project, free and open source. Card data/images from Scryfall.
 - `bash scripts/package-engine.sh` then `gh release create engine-<commit>`: publish the prebuilt engine
 - `bash scripts/release.sh X.Y.Z`: tag and publish an app release (needs a CHANGELOG.md section naming the engine build)
 - `node --stack-size=60000 --import tsx scripts/spike-run.mts [seed] [difficulty]` all-AI engine smoke test
+- `npm run replay:crash [-- <report>]` engine crash reports (data/crashes/, written on a panic): load the saved state, repeat the call (docs/engine-phase.md)
 - `npm run check:patches [-- --latest]` our fixes for misparsed engine cards (server/engine/card-patches.ts, docs/adr/0020): still needed upstream?
 
 ## Layout
@@ -48,6 +49,8 @@ Env: AI_DEFAULT_BRAIN, LLM_BACKEND=off, TABLE_TALK=off, OLLAMA_HOST, OLLAMA_MODE
 AI_STEP_MS (250), GAME_IDLE_MS (600000), OTEL_LOGS_EXPORTER (server logs, silent by default: console | otlp, via server/log.ts), ALLOWED_ORIGINS (also sets the accepted Host names), LAN=1 + HOST_KEY (LAN play, server/lan.ts), PORT, DB_PATH. Findings: docs/llm-local.md.
 
 ## Current step
+1.8.0 released: engine crash reports and replay (data/crashes/, npm run replay:crash), Witherbloom Command patch,
+precon imports fetch cards newer than the local card data, improvise/delve and miracle labels.
 1.7.0 released: token art picks, card-data patches for misparsed engine cards (docs/adr/0020: SOLDIER Military
 Program, Meatsqueak), theme cards no longer replace real cards.
 1.6.0 released: trigger order list, X number field, free search picks, extended and full art skipped, faster
