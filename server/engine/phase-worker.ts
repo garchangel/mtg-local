@@ -1367,7 +1367,10 @@ function isPass(method: string, args: Any[]): boolean {
   const m = typeof id === "string" ? /a(\d+)$/.exec(id) : null;
   return !!m && legalCache?.actions[Number(m[1])]?.type === "PassPriority";
 }
-const ENGINE_VERSION = readFileSync(join(ROOT, "engine.version"), "utf8").trim();
+/** The engine build for a crash report; read only then, so a missing file never stops a game. */
+function engineVersion(): string {
+  try { return readFileSync(join(ROOT, "engine.version"), "utf8").trim(); } catch { return "unknown"; }
+}
 
 function crash(method: string, args: Any[], saved: string | null, engineText: string | undefined): string {
   const panic = engineText ? panicText(engineText) : panicked;
@@ -1380,7 +1383,7 @@ function crash(method: string, args: Any[], saved: string | null, engineText: st
   }
   try {
     path = writeCrashReport(join(DATA_DIR, "crashes"), {
-      at: new Date().toISOString(), gameId, engine: ENGINE_VERSION, method, args, panic,
+      at: new Date().toISOString(), gameId, engine: engineVersion(), method, args, panic,
       seats: seats.map((x) => ({ name: x.name, human: x.human, commander: x.commander })),
       patches: patched.applied, stateBefore: stateBefore === null ? null : JSON.parse(stateBefore), stateTaken: saved !== null ? "before" : stateBefore !== null ? "after-crash" : "none",
     });

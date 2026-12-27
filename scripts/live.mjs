@@ -23,7 +23,7 @@ if (inUse) {
 
 clearLive(live);
 mkdirSync(live);
-for (const f of ["server", "src", "config", "db", "index.html", "vite.config.ts", "tsconfig.json", "tsconfig.server.json", "package.json"]) {
+for (const f of ["server", "src", "config", "db", "index.html", "vite.config.ts", "tsconfig.json", "tsconfig.server.json", "package.json", "engine.version"]) {
   cpSync(join(root, f), join(live, f), { recursive: true });
 }
 // The engine is copied too, so rebuilding it never changes what the live server's next game loads.
