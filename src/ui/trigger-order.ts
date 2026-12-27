@@ -5,6 +5,12 @@ import { h } from "./dom";
 /** Rows in resolution order with up/down buttons; `onConfirm` gets trigger indexes, first to resolve first. */
 export function triggerOrderPanel(order: TriggerOrder, onConfirm: (order: number[]) => void, hover: (sourceId: number | undefined) => Record<string, unknown>): HTMLElement {
   const seq = order.triggers.map((_, i) => i);
+  // Identical triggers (one creature's copies entering together): any order is the same, so skip the list.
+  if (seq.length > 1 && new Set(order.triggers.map((t) => t.label)).size === 1) {
+    return h("div", { class: "picker" },
+      h("p", { class: "muted" }, `${seq.length} identical triggers: ${order.triggers[0]!.label}. Their order makes no difference.`),
+      h("div", { class: "picker-foot" }, h("button", { class: "primary", onclick: () => onConfirm([...seq]) }, "Resolve them")));
+  }
   const list = h("ol", { class: "trigger-order" });
   const move = (at: number, by: number) => {
     [seq[at], seq[at + by]] = [seq[at + by]!, seq[at]!];

@@ -160,7 +160,8 @@ export interface BlockChoice {
 /** Attack targets are indexes into `targets`; `revision` guards against a stale declaration. */
 export interface AttackChoice {
   revision: number;
-  targets: { label: string; seat: number | null }[];
+  /** `to`: the player or permanent, for the arrow drawn while picking. */
+  targets: { label: string; seat: number | null; to?: Target }[];
   attackers: { id: number; targets: number[] }[];
   /** Creatures that must attack if able (Kardur, Doomscourge; goad), and why. */
   must?: { ids: number[]; note: string };

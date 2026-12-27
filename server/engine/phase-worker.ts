@@ -569,7 +569,7 @@ function attackChoice(st: Any, wf: Any, derived: Any): AttackChoice | undefined 
   const seatOf = (t: Any): number | null => (typeof t?.Player === "number" ? t.Player : t?.type === "Player" ? t.data : null);
   return {
     revision: derived.state_revision ?? -1,
-    targets: all.map((t) => ({ label: targetName(st, t), seat: seatOf(t) })),
+    targets: all.map((t) => ({ label: targetName(st, t), seat: seatOf(t), ...(toTarget(t) ? { to: toTarget(t)! } : {}) })),
     ...must(st, d),
     attackers: (d.valid_attacker_ids ?? []).map((id: number) => ({
       id,
@@ -865,7 +865,7 @@ function firstLabel(seen: Set<string>, label: string): boolean {
   return true;
 }
 
-function legal(seat: number): { options: ActionOption[]; autoPass: boolean } {
+function legal(seat: number): { options: ActionOption[]; autoPass: boolean; waiting?: string } {
   const { st, derived } = state(seat);
   if (actorOf(st, derived) !== seat) return { options: [], autoPass: false };
   const la = w.get_legal_actions_for_viewer_js(seat) ?? {};
@@ -910,7 +910,7 @@ function legal(seat: number): { options: ActionOption[]; autoPass: boolean } {
   // Ids carry the state revision so a click on an outdated option can never
   // be applied to a different option list.
   const options = numberRepeats(actions.map((a, i): ActionOption => ({ id: actionId(revision, i), kind: a.type, ...describe(st, a) })));
-  return { options, autoPass: !!la.autoPassRecommended && !targetedBy(st, seat) };
+  return { options, autoPass: !!la.autoPassRecommended && !targetedBy(st, seat), waiting: st.waiting_for?.type };
 }
 
 const HARMFUL = /\b(destroy|exile|damage|sacrifice|discard|loses? .*life|counter target|tap target|mill|return target .* to (its|their) owner's hand)\b|-\d+\/-\d+/i;

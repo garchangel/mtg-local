@@ -1,6 +1,7 @@
 // EngineAdapter for phase.rs. The engine lives in a worker thread (see
 // phase-worker.ts); this side handles RPC and LLM advice for AI seats.
 import type { CrashReport } from "./crash-report.ts";
+import { forcedChoice } from "./forced.ts";
 import { talkProblem } from "../ai/table-context.ts";
 import { Worker } from "node:worker_threads";
 import { join } from "node:path";
@@ -366,12 +367,18 @@ export async function createPhaseAdapter(opts: PhaseAdapterOptions): Promise<Eng
   }
 
   async function autoPassOnce(seat: number): Promise<boolean> {
-    const { options, autoPass } = await rpc.call<{ options: ActionOption[]; autoPass: boolean }>("legal", seat);
+    const { options, autoPass, waiting } = await rpc.call<{ options: ActionOption[]; autoPass: boolean; waiting?: string }>("legal", seat);
     const pass = options.find((o) => o.kind === "PassPriority");
     if (pass && (await skipOnce(seat, pass.id))) return true;
     const onlyPass = options.length === 1 && pass;
     if (pass && (autoPass || onlyPass)) {
       emit(await rpc.call<Logs>("submit", seat, pass.id, false));
+      return true;
+    }
+    const forced = forcedChoice(waiting, options);
+    if (forced) {
+      chose(seat);
+      emit(forced === "ai" ? await rpc.call<Logs>("aiAct", seat, DIFFICULTY, null) : await rpc.call<Logs>("submit", seat, forced, false));
       return true;
     }
     // A Declare Blockers phase stop makes the engine ask even with nothing able to block (CR 509.1);

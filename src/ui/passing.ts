@@ -35,7 +35,8 @@ export function loadPrefs(): PassingPrefs {
     const p = JSON.parse(localStorage.getItem("passing") ?? "null") as PassingPrefs | null;
     if (p && Array.isArray(p.stops) && typeof p.mode === "string") return p;
   } catch { /* fall through to defaults */ }
-  return { stops: DEFAULT_STOPS, mode: "Standard" };
+  // Fewer stops by default: "Standard" stops at nearly every step once any ability could be activated.
+  return { stops: DEFAULT_STOPS, mode: "SkipLowUseWindows" };
 }
 
 function savePrefs(p: PassingPrefs): void {

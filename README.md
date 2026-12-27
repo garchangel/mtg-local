@@ -157,8 +157,11 @@ In the app:
 2. **New game**: choose 2, 3 or 4 players, pick a deck for each seat, and choose *Play seat 1* or *Watch N AIs*.
 3. Play. Glowing cards can be played: drag one onto the battlefield or click it. Hover over any card
    to read it. Keys: `Space` passes priority or takes the highlighted choice, `Enter` skips the rest of
-   the turn, opponents' spells included (or confirms attackers and blockers); press it again, or `Shift+Enter`,
-   to skip to your next turn. Stops and required choices still stop a skip. `Esc` closes menus or
+   the turn, opponents' spells included (where there is nothing to pass, it takes the highlighted choice like
+   `Space`); press it again, or `Shift+Enter`, to skip to your next turn. To attack, pick a target (its button,
+   nameplate or planeswalker), then click creatures to send them at it; last turn's attack is offered again.
+   Choices with only one possibility (a single creature to sacrifice, one legal target that isn't yours) and
+   combat damage split among blockers are made for you. Stops and required choices still stop a skip. `Esc` closes menus or
    clears a half-built attack, `1`-`9` pick the nth button or menu entry, `Z` takes back your last action
    (until another player acts), `F` toggles full control, `?` turns the explain notes on or off. **Fast** skips
    the pause between AI moves. Click a step in the tracker to stop there while passing; **Settings** holds the

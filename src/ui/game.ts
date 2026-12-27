@@ -125,6 +125,9 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   const board = new Board(app, {
     click: (card, actions, x, y) => {
       if (attack && attackers.has(card.id)) return toggleAttacker(card.id);
+      // A planeswalker or battle that can be attacked: clicking it selects it as the target.
+      const asTarget = attack?.targets.findIndex((t) => t.to && "card" in t.to && t.to.card === card.id) ?? -1;
+      if (asTarget >= 0) return selectTarget(asTarget);
       if (block && clickBlock(card.id)) return;
       showCardMenu(card, actions, x, y);
     },
@@ -138,6 +141,10 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     effect: showEffect,
     effects: showEffects,
     effectActions: (e, actions, x, y) => showCardMenu({ name: e.label }, actions, x, y),
+    player: (s) => {
+      const i = attack?.targets.findIndex((t) => t.seat === s) ?? -1;
+      if (i >= 0) selectTarget(i);
+    },
   });
   function applyPrefs(p: TablePrefs): void {
     board.setPrefs(p);
@@ -153,11 +160,17 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   let rollShownAt = 0;
   let lastActions: ActionOption[] = [];
   // Declare attackers is built here, not picked from the engine's sample declarations:
-  // click creatures and a target in either order (src/ui/attack-picks.ts), then confirm.
+  // choose a target (button, nameplate or planeswalker), click creatures to send them at it, then confirm
+  // (src/ui/attack-picks.ts).
   let attack: AttackChoice | undefined;
   let attackers = new Map<number, number[]>();
   const picks = new AttackPicks((id) => attackers.get(id) ?? []);
   const picked = picks.picked;
+  /** The last attack confirmed (creature -> target key), offered again at the next declare-attackers. */
+  let lastAttack = new Map<number, string>();
+  /** The player changed this step's picks; until then Space keeps meaning "No attack", even with picks offered. */
+  let touched = false;
+  const targetKey = (t: AttackChoice["targets"][number]) => (t.to ? JSON.stringify(t.to) : t.label);
   // Declare blockers, same idea: click your creature, then the attacker it blocks.
   let block: BlockChoice | undefined;
   let blockers = new Map<number, number[]>();
@@ -197,7 +210,9 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     const next = seat !== null && m.view.waiting.seat === seat ? m.view.waiting.attack : undefined;
     if (next?.revision !== attack?.revision) {
       picks.clear();
+      touched = false;
       if (!next?.targets[picks.target]) picks.target = 0;
+      if (next) offerLastAttack(next);
     }
     attack = next;
     const nextBlock = seat !== null && m.view.waiting.seat === seat ? m.view.waiting.block : undefined;
@@ -482,15 +497,45 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   /** Picked attackers render as attacking; attack-capable creatures glow like playable cards. */
   function renderBoard(): void {
     if (!view) return;
+    board.setAttackTargets(attack && attack.targets.length > 1 ? attack.targets.flatMap((t) => (t.seat !== null ? [t.seat] : [])) : null,
+      attack?.targets[picks.target]?.seat ?? null);
     if (!attack && !block) return board.render(view, lastActions);
     const inCombat = (id: number) => picked.has(id) || blocks.has(id) || id === pendingBlocker;
-    const cards = view.cards.map((c) => (inCombat(c.id) ? { ...c, attacking: true } : c));
+    // Picked attackers get their target, so the board draws an arrow to it while the attack is built.
+    const to = (id: number) => attack?.targets[picked.get(id) ?? -1]?.to;
+    const cards = view.cards.map((c) => (inCombat(c.id) ? { ...c, attacking: true, ...(to(c.id) ? { attackTarget: to(c.id)! } : {}) } : c));
     const glow = [...attackers.keys(), ...blockers.keys()].map((id): ActionOption => ({ id: `cmb${id}`, kind: "Combat", label: "Combat", cardId: id }));
     board.render({ ...view, cards }, [...lastActions, ...glow]);
   }
 
+  /** Pre-selects last attack's creatures at the same targets, where still legal; the most used target is selected. */
+  function offerLastAttack(a: AttackChoice): void {
+    const allowed = new Map(a.attackers.map((x) => [x.id, x.targets]));
+    const uses = new Map<number, number>();
+    for (const [id, key] of lastAttack) {
+      const i = a.targets.findIndex((t) => targetKey(t) === key);
+      if (i < 0 || !allowed.get(id)?.includes(i)) continue;
+      picked.set(id, i);
+      uses.set(i, (uses.get(i) ?? 0) + 1);
+    }
+    const top = [...uses].sort((x, y) => y[1] - x[1])[0];
+    if (top) picks.target = top[0];
+  }
+
   function toggleAttacker(id: number): void {
-    picks.toggle(id);
+    touched = true;
+    const ok = picks.toggle(id);
+    renderBoard();
+    renderActions(lastActions);
+    if (!ok && attack) {
+      hint.textContent = `${view?.cards.find((c) => c.id === id)?.name ?? "That creature"} can't attack ${attack.targets[picks.target]?.label}. Choose another target first.`;
+      hint.className = "hint active";
+    }
+  }
+
+  function selectTarget(i: number): void {
+    touched = true;
+    picks.setTarget(i);
     renderBoard();
     renderActions(lastActions);
   }
@@ -540,36 +585,47 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   function attackControls(noAttack: ActionOption | undefined): HTMLElement[] {
     const a = attack!;
     const name = (id: number) => view?.cards.find((c) => c.id === id)?.name ?? "?";
-    const confirm = () => socket.attack(a.revision, [...picked]);
+    const confirm = () => {
+      lastAttack = new Map([...picked].map(([id, t]) => [id, targetKey(a.targets[t]!)]));
+      socket.attack(a.revision, [...picked]);
+    };
     const all = () => {
+      touched = true;
       picks.all(attackers.keys());
       renderBoard();
       renderActions(lastActions);
     };
-    spaceAction = picked.size ? confirm : noAttack && (() => socket.act(noAttack.id));
+    // Picks offered from last turn wait for a click: Space still skips attacking until the player changes something.
+    const offered = picked.size > 0 && !touched;
+    spaceAction = picked.size && !offered ? confirm : noAttack && (() => socket.act(noAttack.id));
     const targets = a.targets.length > 1
       ? h("div", { class: "segmented", role: "group", "aria-label": "Attack target" },
           ...a.targets.map((t, i) => h("button", {
             class: i === picks.target ? "on" : "",
             "aria-pressed": String(i === picks.target),
             style: t.seat !== null ? `color:var(--seat-${t.seat})` : "",
-            onclick: () => { picks.setTarget(i); renderBoard(); renderActions(lastActions); },
+            onclick: () => selectTarget(i),
           }, t.label)))
       : null;
     // Kardur, Doomscourge or goad: name the creatures still left out, so the engine's refusal is no surprise.
     const left = (a.must?.ids ?? []).filter((id) => attackers.has(id) && !picked.has(id));
     const must = left.length ? `${a.must!.note}: ${left.map(name).join(", ")}` : "";
+    // Grouped by target: "Nell: Ooze, Uugguu; Uri: Ochre Jelly".
+    const byTarget = a.targets.map((t, i) => ({ t, ids: [...picked].filter(([, x]) => x === i).map(([id]) => id) })).filter((g) => g.ids.length);
+    const at = a.targets[picks.target]?.label ?? "";
     const summary = [picked.size
-      ? [...picked].map(([id, t]) => `${name(id)} -> ${a.targets[t]?.label}`).join(", ")
-      : "Click creatures to attack", must].filter(Boolean).join(". ");
+      ? `${offered ? "Same as your last attack. " : ""}${byTarget.map((g) => `${g.t.label}: ${g.ids.map(name).join(", ")}`).join("; ")}`
+      : a.targets.length > 1 ? `Click creatures to attack ${at}` : "Click creatures to attack", must].filter(Boolean).join(". ");
     return [
       ...(targets ? [targets] : []),
-      h("button", { onclick: all }, "All attack"),
+      h("button", { onclick: all }, a.targets.length > 1 ? `All at ${at}` : "All attack"),
       picked.size ? h("button", { class: "ghost", onclick: () => { picks.clear(); renderBoard(); renderActions(lastActions); } }, "Clear") : null,
       h("span", { class: "attack-summary", title: summary }, summary),
       picked.size
-        ? h("button", { class: "primary", onclick: confirm }, `Attack with ${picked.size}`, h("kbd", {}, "Space"))
-        : noAttack ? h("button", { class: "primary", onclick: () => socket.act(noAttack.id) }, "No attack", h("kbd", {}, "Space")) : null,
+        ? h("button", { class: "primary", onclick: confirm }, `Attack with ${picked.size}`, offered ? null : h("kbd", {}, "Space"))
+        : null,
+      (!picked.size || offered) && noAttack
+        ? h("button", { class: offered ? "" : "primary", onclick: () => socket.act(noAttack.id) }, "No attack", h("kbd", {}, "Space")) : null,
     ].filter((e): e is HTMLElement => e !== null);
   }
 
@@ -609,14 +665,13 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       closeName = null;
       if (nameChoices.length) openNamePicker(nameChoices);
     }
-    // Trigger order: one reorderable list instead of a button per possible order.
+    // Trigger order: Space takes the engine's order; "Order triggers..." opens the reorderable list.
     const order = view?.waiting.order;
     const okey = order ? `order:${order.revision}` : "";
     if (okey !== orderKey) {
       orderKey = okey;
       closeOrder?.();
       closeOrder = null;
-      if (order) openOrder();
     }
     // "Always yes/no" answers wait behind one button; X values become one number field.
     const remember = actions.filter((a) => a.kind === "DecideOptionalEffectAndRemember");
@@ -625,11 +680,13 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       && !remember.includes(a) && !xs.includes(a) && !(order && a.kind === "OrderTriggers"));
     if (choices.length || free) rest.unshift({ id: "pick", kind: "Pick", label: "Choose cards..." });
     if (nameChoices.length) rest.unshift({ id: "name", kind: "Pick", label: "Choose..." });
-    if (order) rest.unshift({ id: "order", kind: "Pick", label: "Order triggers..." });
+    if (order) rest.unshift({ id: "order-default", kind: "Pick", label: `Resolve in default order (${order.triggers.length})` },
+      { id: "order", kind: "Pick", label: "Order triggers..." });
     // Before "Let the AI decide", which stays last.
     if (remember.length) rest.splice(rest.some((a) => a.id === "ai") ? rest.length - 1 : rest.length, 0, { id: "remember", kind: "Pick", label: "Remember my answer..." });
     const run = (a: ActionOption) => (a.id === "pick" ? openPicker(choices) : a.id === "name" ? openNamePicker(nameChoices)
-      : a.id === "order" ? openOrder() : a.id === "remember" ? openRemember(remember) : socket.act(a.id));
+      : a.id === "order" ? openOrder() : a.id === "order-default" && order ? socket.order(order.revision, order.triggers.map((_, i) => i))
+      : a.id === "remember" ? openRemember(remember) : socket.act(a.id));
     // With no pass available the first real choice is the expected one; give it the primary style.
     // Never make a backing-out choice (cancel) the highlighted one that Space triggers.
     const lead = passAction ? undefined : rest.find((a) => a.id !== "ai" && a.kind !== "CancelCast");
@@ -652,7 +709,9 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       const label = paying ? "Finish paying" : view?.stack.length || cardPlays ? "Pass" : "Next";
       passBtn.replaceChildren(label, h("kbd", {}, "Space"));
       passBtn.title = paying ? passAction.label : cardPlays ? `Pass priority, skipping ${cardPlays} available play${cardPlays === 1 ? "" : "s"}` : passAction.label;
-      passBtn.className = `${cardPlays ? "" : "primary "}lg pass`;
+      // Only a land or a spell makes passing a likely mistake; an activatable ability alone (Dina, a mana sink) does not.
+      const bigPlay = actions.some((a) => a.cardId !== undefined && (a.kind === "PlayLand" || a.kind === "CastSpell"));
+      passBtn.className = `${bigPlay ? "" : "primary "}lg pass`;
     }
   }
   passBtn.addEventListener("click", () => passAction && socket.act(passAction.id));
@@ -993,8 +1052,8 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       const btn = scope.querySelectorAll<HTMLButtonElement>("button:not(.ghost)")[Number(e.key) - 1];
       if (btn) return void (e.preventDefault(), btn.click());
     }
-    // Enter confirms attackers or blockers, like Space.
-    if (e.key === "Enter" && (attack || block) && spaceAction) {
+    // Enter does what Space does (pass, confirm attackers or blockers, the highlighted choice), unless a menu is open.
+    if (e.key === "Enter" && menu.classList.contains("hidden") && !(e.target instanceof HTMLInputElement) && spaceAction) {
       e.preventDefault();
       const run = spaceAction;
       spaceAction = undefined;

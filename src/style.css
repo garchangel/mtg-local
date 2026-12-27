@@ -318,7 +318,8 @@ kbd { font: 600 11px var(--font-body); padding: 1px 6px; border-radius: 4px; bac
   font-size: 10px; font-weight: 800; letter-spacing: 0; line-height: 16px; text-align: center;
 }
 .log.talk .entry { display: grid; gap: 1px; }
-.trigger-order { list-style: decimal; margin: 0 0 12px; padding-left: 24px; display: grid; gap: 6px; }
+/* Scrolls inside the dialog so the confirm button stays on screen with many triggers. */
+.trigger-order { list-style: decimal; margin: 0 0 12px; padding-left: 24px; display: grid; gap: 6px; flex: 1 1 auto; min-height: 0; overflow-y: auto; align-content: start; }
 .trigger-order li { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; align-items: center; }
 .x-field { display: inline-flex; gap: 6px; align-items: center; }
 .x-field input { width: 5em; }

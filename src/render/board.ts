@@ -38,6 +38,8 @@ export interface BoardHandlers {
   effects(seat: number, list: PlayerEffect[]): void;
   /** A chip with legal actions (an emblem with an activated ability) was clicked. */
   effectActions(effect: PlayerEffect, actions: ActionOption[], x: number, y: number): void;
+  /** A player's nameplate was clicked. */
+  player?(seat: number): void;
 }
 
 /** Chip colour per effect kind. */
@@ -112,6 +114,9 @@ export class Board {
   private time = 0;
   /** The AI seat taking a while over its move (server "thinking" message), and its spinning arc. */
   private thinking: number | null = null;
+  private attackKey = "";
+  private attackSeats = new Set<number>();
+  private attackSelected: number | null = null;
   private spinner: Graphics | null = null;
   private onResize = () => this.view && this.render(this.view, this.actions);
   private bgFill = new FillGradient({
@@ -165,6 +170,16 @@ export class Board {
     this.app.renderer.off("resize", this.onResize);
     this.cancelHover();
     this.view = null;
+  }
+
+  /** Players that can be attacked now (their nameplates take clicks) and the one selected; null clears. */
+  setAttackTargets(seats: number[] | null, selected: number | null): void {
+    const key = seats ? `${seats.join()}:${selected}` : "";
+    if (key === this.attackKey) return;
+    this.attackKey = key;
+    this.attackSeats = new Set(seats ?? []);
+    this.attackSelected = selected;
+    if (this.view) this.drawChrome(this.view);
   }
 
   setThinking(seat: number | null): void {
@@ -738,10 +753,18 @@ export class Board {
     const deciding = (view.waiting.seat === p.seat || thinking) && !view.over;
     const c = new Container();
     c.position.set(pos.x, pos.y);
+    // Declaring attackers: a plate is a target button; the selected target gets a thick ring in its seat colour.
+    const attackable = this.attackSeats.has(p.seat);
+    const selected = attackable && this.attackSelected === p.seat;
+    if (attackable) {
+      c.eventMode = "static";
+      c.cursor = "pointer";
+      c.on("pointertap", () => this.handlers.player?.(p.seat));
+    }
     c.addChild(new Graphics()
       .roundRect(0, 0, region.plateW, PLATE_H, PLATE_H / 2)
       .fill({ color: 0x0b1020, alpha: 0.88 })
-      .stroke({ width: 1.5, color: deciding && region.mine ? GOLD : color, alpha: deciding ? 1 : 0.55 }));
+      .stroke(selected ? { width: 4, color, alpha: 1 } : { width: 1.5, color: deciding && region.mine ? GOLD : color, alpha: deciding ? 1 : 0.55 }));
     // Life orb
     const orb = new Graphics()
       .circle(PLATE_H / 2, PLATE_H / 2, PLATE_H / 2 - 5)
