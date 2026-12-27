@@ -284,7 +284,12 @@ function promptFor(st: Any, wf: Any): string {
   // A prompt title has room for the whole effect ("where X is the number of Dragons you control").
   if (wf.type === "TriggerTargetSelection") return `Choose a target for ${triggerText({ source_name: src(d.source_id), description: d.description }, 160)}`;
   if (wf.type === "DiscardToHandSize") return `Discard ${d.count} card${d.count === 1 ? "" : "s"} down to your hand size`;
-  if (wf.type === "ReplacementChoice") return variantName(d.kind) === "OptionalBranch" ? "Apply this replacement effect?" : "Choose which replacement effect applies";
+  if (wf.type === "ReplacementChoice") {
+    if (variantName(d.kind) !== "OptionalBranch") return "Choose which replacement effect applies";
+    const r = optionalReplacement(st, d.candidates?.[0]);
+    const t = r ? effectText(r.text, r.source, 220) : "";
+    return r ? `${r.source}: ${t.endsWith("...") ? t : `${t.replace(/\.$/, "")}.`} Use it?` : "Apply this replacement effect?";
+  }
   if (wf.type === "AbilityModeChoice" || wf.type === "ModeChoice") {
     const m = d.modal ?? {};
     const n = m.min_choices === m.max_choices ? `${m.min_choices}` : `${m.min_choices} to ${m.max_choices}`;
@@ -554,9 +559,22 @@ function abilityTargets(ability: Any): Target[] {
   return out;
 }
 
+/**
+ * A "you may" replacement's own text from its source card: the engine's candidates only say "Accept" and
+ * "Decline". Pavel Chekov: "If you would draw a card, you may instead choose land or nonland...".
+ */
+function optionalReplacement(st: Any, c: Any): { source: string; text: string; event?: string } | null {
+  if (!c) return null;
+  const defs: Any[] = st.objects?.[c.source_id]?.replacement_definitions ?? [];
+  const def = defs.find((r) => variantName(r.mode) === "Optional") ?? (defs.length === 1 ? defs[0] : undefined);
+  const text = def?.description ?? (/^(accept|decline)$/i.test(c.description ?? "") ? "" : c.description);
+  return text ? { source: c.source_name ?? objName(st, c.source_id), text, event: def?.event } : null;
+}
+
 function decisionSource(wf: Any): number | undefined {
   const d = wf?.data ?? {};
-  const id = d.source_id ?? d.commander_id ?? d.object_id ?? d.pending_cast?.object_id;
+  // A replacement prompt is about its source card (hovering the prompt shows it).
+  const id = d.source_id ?? d.commander_id ?? d.object_id ?? d.pending_cast?.object_id ?? d.candidates?.[0]?.source_id;
   return typeof id === "number" ? id : undefined;
 }
 
@@ -831,7 +849,11 @@ function describe(st: Any, a: Any): Omit<ActionOption, "id" | "kind"> {
     case "ChooseReplacement": {
       const wd = st.waiting_for?.data ?? {};
       const c = wd.candidates?.[d.index ?? 0];
-      if (variantName(wd.kind) === "OptionalBranch") return { label: d.index ? "Don't apply it" : `Apply: ${effectText(c?.description, c?.source_name, 80)}` };
+      if (variantName(wd.kind) === "OptionalBranch") {
+        const r = optionalReplacement(st, wd.candidates?.[0]);
+        if (d.index) return { label: r?.event === "Draw" ? "No, draw normally" : "No, don't use it" };
+        return { label: r ? `Yes, use ${r.source}` : `Apply: ${effectText(c?.description, c?.source_name, 80)}` };
+      }
       return { label: c ? `${c.source_name}: ${effectText(c.description, c.source_name, 80)}` : `Option ${(d.index ?? 0) + 1}` };
     }
     case "CancelCast": return { label: "Cancel casting" };
