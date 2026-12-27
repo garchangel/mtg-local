@@ -3,6 +3,12 @@
 Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it was tested with
 (`engine.version`, prebuilt as GitHub release `engine-<commit>`). Make one with `bash scripts/release.sh X.Y.Z`.
 
+## 1.8.1 (2026-12-27)
+
+Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`), with card-data patches (docs/adr/0020).
+
+- Hotfix: games on the live server failed to start in 1.8.0 (missing engine.version in the live copy).
+
 ## 1.8.0 (2026-12-27)
 
 Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`), with card-data patches (docs/adr/0020).

@@ -49,6 +49,7 @@ Env: AI_DEFAULT_BRAIN, LLM_BACKEND=off, TABLE_TALK=off, OLLAMA_HOST, OLLAMA_MODE
 AI_STEP_MS (250), GAME_IDLE_MS (600000), OTEL_LOGS_EXPORTER (server logs, silent by default: console | otlp, via server/log.ts), ALLOWED_ORIGINS (also sets the accepted Host names), LAN=1 + HOST_KEY (LAN play, server/lan.ts), PORT, DB_PATH. Findings: docs/llm-local.md.
 
 ## Current step
+1.8.1 released: hotfix, live games start again (1.8.0 read engine.version at startup, absent from .live/).
 1.8.0 released: engine crash reports and replay (data/crashes/, npm run replay:crash), Witherbloom Command patch,
 precon imports fetch cards newer than the local card data, improvise/delve and miracle labels.
 1.7.0 released: token art picks, card-data patches for misparsed engine cards (docs/adr/0020: SOLDIER Military
