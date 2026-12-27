@@ -30,3 +30,6 @@ control, Squirrels you control get +3/+3" became an unconditional +3/+3 on itsel
 - A patch can change how a card plays beyond the fix: SOLDIER now targets its Soldiers when the trigger goes on
   the stack instead of choosing at resolution, which only differs for a Soldier with shroud.
 - Only card-data bugs can be patched this way; engine logic bugs still need upstream fixes.
+- A card-data change can also steer a card around an engine crash: Witherbloom Command (phase-rs/phase#8488)
+  panicked on every cast, and choosing its land at casting instead of resolution avoids the crashing path at the
+  cost of not returning a land it mills. Crashes themselves are recorded and replayable (docs/engine-phase.md).

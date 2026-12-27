@@ -46,6 +46,22 @@ export const PATCHES: CardPatch[] = [
       r.static_abilities[0].modifications = [{ type: "AddDynamicPower", value: foodsPerSeven }, { type: "AddDynamicToughness", value: foodsPerSeven }];
     },
   },
+  {
+    card: "witherbloom command",
+    why: "Casting it crashes the engine (a modal spell whose mode returns a card chosen at resolution). The land to "
+      + "return is chosen on casting instead, up to one from lands already in your graveyard, so a land this spell "
+      + "mills cannot be the one returned.",
+    upstream: "https://github.com/phase-rs/phase/issues/8488",
+    broken: (r) => {
+      const ret = r.abilities?.[0]?.sub_ability;
+      return !!r.modal && ret?.effect?.type === "ChangeZone" && ret.effect.origin === "Graveyard" && ret.target_choice_timing === "Resolution";
+    },
+    apply: (r) => {
+      const ret = r.abilities[0].sub_ability;
+      delete ret.target_choice_timing;
+      ret.optional_targeting = true;
+    },
+  },
 ];
 
 /** [start, end) of the top-level record for `key` in compact card-data JSON, or null. */

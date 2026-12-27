@@ -4,6 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { DAY_MS } from "../config.ts";
 import { fetchJsonCached } from "../http-cache.ts";
 import type { DeckRow } from "./repo.ts";
+import { INSERT_CARD, toRow, type ScryfallCard } from "../cards/import-bulk.ts";
 
 const BASE = "https://mtgjson.com/api/v5";
 
@@ -84,4 +85,28 @@ export async function fetchPrecon(db: DatabaseSync, fileName: string): Promise<M
   // Published decklists don't change; cache for 30 days.
   const body = await fetchJsonCached<{ data: MtgjsonDeck }>(db, `${BASE}/decks/${fileName}.json`, 30 * DAY_MS);
   return body.data;
+}
+
+// Scryfall's /cards/collection takes at most 75 identifiers per request.
+const COLLECTION_MAX = 75;
+
+/**
+ * Adds cards the local card data lacks (a precon released after setup imported the bulk file), fetched by
+ * printing from Scryfall. Returns how many were added. `post` fetches one collection batch; tests pass a fake.
+ */
+export async function fillMissingCards(db: DatabaseSync, rows: DeckRow[],
+  post: (body: unknown) => Promise<{ data?: ScryfallCard[] }> = (body) =>
+    fetchJsonCached(db, "https://api.scryfall.com/cards/collection", 30 * DAY_MS, body)): Promise<number> {
+  const has = db.prepare("SELECT 1 FROM cards WHERE oracle_id = ? LIMIT 1");
+  const ids = [...new Set(rows.filter((r) => r.printing && !has.get(r.oracleId)).map((r) => r.printing!))];
+  const insert = db.prepare(INSERT_CARD);
+  let added = 0;
+  for (let i = 0; i < ids.length; i += COLLECTION_MAX) {
+    const { data = [] } = await post({ identifiers: ids.slice(i, i + COLLECTION_MAX).map((id) => ({ id })) });
+    for (const c of data) {
+      const row = toRow(c);
+      if (row) { insert.run(...row); added++; }
+    }
+  }
+  return added;
 }

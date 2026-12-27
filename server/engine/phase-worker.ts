@@ -5,7 +5,10 @@
 import { createRequire } from "node:module";
 import { patchCardData } from "./card-patches.ts";
 import { log } from "../log.ts";
+import { DATA_DIR, ROOT } from "../config.ts";
+import { panicLine, panicText, writeCrashReport } from "./crash-report.ts";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
 import { blockProblem } from "./blocks.ts";
 import { mapGet, playerEffects, RING_LEVELS } from "./effects.ts";
@@ -1331,16 +1334,79 @@ function bracket(commander: string[], mainDeck: string[]): Any {
   return w.estimate_bracket_for_deck({ deck: { commander, main_deck: mainDeck } }) ?? null;
 }
 
-const methods: Record<string, (...args: Any[]) => unknown> = { newGame, view, legal, submit, declareAttacks, declareBlocks, chooseCards, orderTriggers, setPassing, aiPreview, aiAct, startWith, undo, bracket };
+/** Loads a crash report's saved state (scripts/replay-crash.mts); a crash while replaying writes no new report. */
+let replaying = false;
+function restore(r: { gameId: string; seats: { name: string; human: boolean; commander: string[] }[]; stateBefore: unknown }) {
+  replaying = true;
+  gameId = r.gameId;
+  seats = r.seats.map((x) => ({ ...x, mainDeck: [] }));
+  w.import_game_state(JSON.stringify(r.stateBefore));
+}
+
+const methods: Record<string, (...args: Any[]) => unknown> = { restore, newGame, view, legal, submit, declareAttacks, declareBlocks, chooseCards, orderTriggers, setPassing, aiPreview, aiAct, startWith, undo, bracket };
+
+// console_error_panic_hook reports a Rust panic through console.error, then the call throws "unreachable".
+let panicked = "";
+const consoleError = console.error;
+console.error = (...a: unknown[]) => {
+  const text = a.map(String).join(" ");
+  if (text.includes("panicked at")) panicked = panicText(text);
+  consoleError(...a);
+};
+/** Set by the first panic: the engine's memory is unusable after one, so every later call fails with this. */
+let crashed: string | null = null;
+// Calls that may change the game save its state first, for a crash report. An export costs about 30 ms
+// (4 MB), so the reads and the AI's preview (a search on a copy) skip it, and so do priority passes,
+// most of a game's calls; a crash there exports the state after the fact.
+const NO_SNAPSHOT = new Set(["view", "legal", "bracket", "restore", "aiPreview", "setPassing"]);
+
+/** Whether a submit or aiAct call is a plain priority pass. */
+function isPass(method: string, args: Any[]): boolean {
+  const id = method === "submit" ? args[1] : method === "aiAct" ? args[2] : undefined;
+  if (method === "aiAct" && !id) return previewed?.seat === args[0] && previewed?.p?.action?.type === "PassPriority";
+  const m = typeof id === "string" ? /a(\d+)$/.exec(id) : null;
+  return !!m && legalCache?.actions[Number(m[1])]?.type === "PassPriority";
+}
+const ENGINE_VERSION = readFileSync(join(ROOT, "engine.version"), "utf8").trim();
+
+function crash(method: string, args: Any[], saved: string | null, engineText: string | undefined): string {
+  const panic = engineText ? panicText(engineText) : panicked;
+  panicked = "";
+  let path = "";
+  if (replaying) return `engine crashed: ${panicLine(panic)}`;
+  let stateBefore = saved;
+  if (stateBefore === null) {
+    try { stateBefore = w.export_game_state_json(); } catch { /* the panic left the engine unreadable */ }
+  }
+  try {
+    path = writeCrashReport(join(DATA_DIR, "crashes"), {
+      at: new Date().toISOString(), gameId, engine: ENGINE_VERSION, method, args, panic,
+      seats: seats.map((x) => ({ name: x.name, human: x.human, commander: x.commander })),
+      patches: patched.applied, stateBefore: stateBefore === null ? null : JSON.parse(stateBefore), stateTaken: saved !== null ? "before" : stateBefore !== null ? "after-crash" : "none",
+    });
+  } catch (e) {
+    log("ERROR", `engine crash report not written: ${String(e)}`);
+  }
+  log("ERROR", `engine crashed in ${method}: ${panic}`, { "game.id": gameId, "crash.report": path });
+  return `engine crashed (a rules engine bug): ${panicLine(panic)}${path ? ` (report: data/crashes/${path.split(/[\\/]/).pop()})` : ""}`;
+}
 
 parentPort!.on("message", (msg: { id: number; method: string; args: Any[] }) => {
+  let before: string | null = null;
   try {
+    if (crashed) throw new Error(crashed);
     const fn = methods[msg.method];
     if (!fn) throw new Error(`unknown method ${msg.method}`);
     if (!KEEPS_PREVIEW.has(msg.method)) previewed = null;
+    if (gameId && !NO_SNAPSHOT.has(msg.method) && !isPass(msg.method, msg.args)) {
+      try { before = w.export_game_state_json(); } catch { before = null; }
+    }
     parentPort!.postMessage({ id: msg.id, result: fn(...msg.args) });
   } catch (e) {
-    parentPort!.postMessage({ id: msg.id, error: e instanceof Error ? e.message : String(e) });
+    let engineText: string | undefined;
+    try { engineText = w.take_last_panic_message() ?? undefined; } catch { /* unreadable after the panic */ }
+    if ((engineText || panicked) && !crashed) crashed = crash(msg.method, msg.args, before, engineText);
+    parentPort!.postMessage({ id: msg.id, error: crashed ?? (e instanceof Error ? e.message : String(e)) });
   }
 });
 parentPort!.postMessage({ ready: true });

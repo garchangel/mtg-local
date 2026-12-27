@@ -1,5 +1,6 @@
 // EngineAdapter for phase.rs. The engine lives in a worker thread (see
 // phase-worker.ts); this side handles RPC and LLM advice for AI seats.
+import type { CrashReport } from "./crash-report.ts";
 import { talkProblem } from "../ai/table-context.ts";
 import { Worker } from "node:worker_threads";
 import { join } from "node:path";
@@ -163,6 +164,22 @@ function startWorker(): { worker: Worker; rpc: Rpc } {
     resourceLimits: { stackSizeMb: 64 },
   });
   return { worker, rpc: new Rpc(worker) };
+}
+
+/** Repeats a crash report's call on its saved state in a fresh engine (scripts/replay-crash.mts). */
+export async function replayCrash(report: CrashReport): Promise<{ crashed: boolean; message: string }> {
+  const { worker, rpc } = startWorker();
+  try {
+    await rpc.ready;
+    await rpc.call("restore", report);
+    await rpc.call(report.method, ...report.args);
+    return { crashed: false, message: `${report.method} ran without a crash` };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    return { crashed: message.startsWith("engine crashed"), message };
+  } finally {
+    await worker.terminate();
+  }
 }
 
 /** The engine's Commander bracket estimate (1-4) for a deck, by card names. Null without a commander. */

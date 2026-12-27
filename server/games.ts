@@ -341,6 +341,19 @@ function addLog(s: Session, seat: number | null, text: string, source: LogEntry[
   if (s.log.length > 2000) s.log.splice(0, s.log.length - 2000);
 }
 
+/** Why an errored game stopped, from its log. */
+function stopReason(s: Session): string {
+  return [...s.log].reverse().find((l) => l.source === "system" && /could not act|Engine error/.test(l.text))?.text ?? "The game stopped.";
+}
+
+/** A player's action crashed the engine: the game is over for good, as when an AI move does (drive). */
+function noteCrash(s: Session, e: unknown): void {
+  const text = e instanceof Error ? e.message : String(e);
+  if (!text.startsWith("engine crashed") || s.status === "error") return;
+  s.status = "error";
+  addLog(s, null, `Engine error: ${text}`, "system");
+}
+
 async function broadcast(s: Session): Promise<void> {
   for (const [ws, seat] of s.clients) await sendState(s, ws, seat);
 }
@@ -405,11 +418,20 @@ function humansOf(s: Session): number[] {
 }
 
 async function sendState(s: Session, ws: WebSocket, seat: number | null): Promise<void> {
-  const raw = withTokenArt(s, await s.adapter.view(seat));
+  let viewed;
+  try {
+    viewed = await s.adapter.view(seat);
+  } catch (e) {
+    // A crashed engine has no view to send; the stop reason still has to reach the table.
+    if (s.status !== "error") throw e;
+    ws.send(JSON.stringify({ type: "error", message: `This game has stopped: ${stopReason(s)} Leave it, then use Rematch on New game to play the same decks again.` }));
+    return;
+  }
+  const raw = withTokenArt(s, viewed);
   const view = raw.canUndo && !undoAllowed(humansOf(s)) ? { ...raw, canUndo: false } : raw;
   const actions = seat !== null && view.waiting.seat === seat ? await s.adapter.legalActions(seat) : [];
   // An errored game stops for good; say so instead of leaving a seat "deciding" forever.
-  const stalled = s.status === "error" ? [...s.log].reverse().find((l) => l.source === "system" && /could not act|Engine error/.test(l.text))?.text ?? "The game stopped." : undefined;
+  const stalled = s.status === "error" ? stopReason(s) : undefined;
   ws.send(JSON.stringify({ type: "state", view, actions, log: s.log.slice(-100), opening: s.opening, ...(stalled ? { stalled } : {}) }));
 }
 
@@ -736,6 +758,7 @@ export function attachGameSockets(wss: WebSocketServer): void {
           s.stepMs = Math.min(3000, Math.max(0, Math.round(msg.ms)));
         }
       } catch (e) {
+        if (session) noteCrash(session, e);
         ws.send(JSON.stringify({ type: "error", message: e instanceof Error ? e.message : String(e) }));
         // Resend current state so the client drops any outdated options.
         if (session) await sendState(session, ws, session.clients.get(ws) ?? null).catch(() => undefined);

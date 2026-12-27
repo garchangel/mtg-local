@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { filterPrecons, mtgjsonToRows, type MtgjsonDeck } from "./precons.ts";
+import { fillMissingCards, filterPrecons, mtgjsonToRows, type MtgjsonDeck } from "./precons.ts";
+import { openDb } from "../db.ts";
 
 const fixture = JSON.parse(
   readFileSync(new URL("./fixtures/mtgjson-CallingAllAngels_FDC.json", import.meta.url), "utf8"),
@@ -26,4 +27,22 @@ test("filterPrecons keeps every released Commander deck, newest first", () => {
   ];
   const r = filterPrecons(entries, new Date("2026-12-09T00:00:00Z"));
   assert.deepEqual(r.map((p) => p.fileName), ["New_B", "Mid_C", "Old_A"]);
+});
+
+test("fillMissingCards fetches only cards the local data lacks, by printing, in batches of 75", async () => {
+  const db = openDb(":memory:");
+  const oracle = (i: number) => `00000000-0000-0000-0000-${String(i).padStart(12, "0")}`;
+  const card = (i: number) => ({ id: `p${i}`, oracle_id: oracle(i), name: `Card ${i}`, layout: "normal", set: "tst", collector_number: String(i) });
+  db.prepare("INSERT INTO cards (scryfall_id, oracle_id, name, face_name, set_code, collector_no, raw) VALUES ('p0', ?, 'Card 0', 'Card 0', 'tst', '0', '{}')").run(oracle(0));
+  const rows = Array.from({ length: 81 }, (_, i) => ({ oracleId: oracle(i), name: `Card ${i}`, printing: `p${i}`, board: "main" as const, qty: 1 }));
+  const asked: string[][] = [];
+  const added = await fillMissingCards(db, rows, async (body) => {
+    const ids = (body as { identifiers: { id: string }[] }).identifiers.map((x) => x.id);
+    asked.push(ids);
+    return { data: ids.map((id) => card(Number(id.slice(1)))) as never };
+  });
+  assert.equal(added, 80);
+  assert.deepEqual(asked.map((b) => b.length), [75, 5]);
+  assert.ok(!asked.flat().includes("p0"));
+  assert.equal((db.prepare("SELECT count(*) n FROM cards").get() as { n: number }).n, 81);
 });

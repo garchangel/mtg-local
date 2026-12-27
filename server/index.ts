@@ -15,7 +15,7 @@ import { inferCommander, validateDeck, type DeckCard } from "./decks/validate.ts
 import { deleteDeck, getDeck, listDecks, saveDeck, setArt, toDeckCards, type DeckRow } from "./decks/repo.ts";
 import { fillReadablePrintings, knownPrinting, listPrintings } from "./cards/printings.ts";
 import { deckTokens } from "./decks/tokens.ts";
-import { fetchPrecon, listPrecons, mtgjsonToRows } from "./decks/precons.ts";
+import { fetchPrecon, fillMissingCards, listPrecons, mtgjsonToRows } from "./decks/precons.ts";
 import { aiChoices, attachGameSockets, closeLobby, createGame, deckProblem, listGames, liveGames, lobbyById, lobbyList, lobbyViewOf, openLobbyFor, rematch, startLobby } from "./games.ts";
 import { hold, leave, type GameSetup } from "./lobby.ts";
 import { fetchArchidekt } from "./decks/archidekt.ts";
@@ -179,6 +179,8 @@ const routes: [string, RegExp, Handler][] = [
     if (existing) return send(res, 200, { id: existing.id, existing: true });
     const deck = await fetchPrecon(db, fileName);
     const { rows, missing: unmapped } = mtgjsonToRows(deck);
+    // Newer than this install's card data: fetch just those cards so the deck imports whole.
+    await fillMissingCards(db, rows).catch((e: unknown) => logError("precon card fetch failed", e));
     const id = saveDeck(db, `${deck.name} (${deck.code})`, rows, `precon:${fileName}`);
     void fillReadablePrintings(db);
     send(res, 201, { id, unmapped, ...validateStored(id) });

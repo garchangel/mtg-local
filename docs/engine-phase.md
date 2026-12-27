@@ -44,6 +44,24 @@ Cards the engine parses wrong are fixed in its card data before it loads (`serve
 docs/adr/0020). Each patch checks that the bug is still there and turns itself off once upstream fixes it.
 After updating the engine or its card data, run `npm test` and `npm run check:patches -- --latest`.
 
+## Engine crashes
+
+A Rust panic inside the engine (an internal assertion, not a refused action) leaves the WASM instance unusable,
+so that game stops for good. The worker (server/engine/phase-worker.ts, crash-report.ts) then:
+
+- fails every later call with the same `engine crashed (a rules engine bug): <panic>` message, which the table
+  shows as the stop reason (the server sends it without a game view, since the engine cannot make one);
+- writes `data/crashes/<time>-<game>.json`: the panic, the call and its arguments, seats and commanders, the
+  card patches in use, the engine build, and the engine state (`export_game_state_json`, about 4 MB);
+- logs it at ERROR (visible with `OTEL_LOGS_EXPORTER=console`).
+
+The state is saved before each call that can change the game, except priority passes (an export costs about
+30 ms). A crash without a saved state exports the state afterwards; the report's `stateTaken` says which.
+
+`npm run replay:crash [-- <report>]` (newest by default) loads the state into a fresh engine and repeats the
+call. Use it to confirm a crash, to test a card patch (docs/adr/0020) or a newer engine against it, and to
+attach the state to an upstream issue. AI calls search with some randomness, so one may not reproduce.
+
 ## LLM augmentation
 
 phase.rs ships its own LLM path (`phase_llm`, raw provider HTTP with an API key). We don't use it because it

@@ -17,7 +17,7 @@ interface Face {
   image_uris?: Record<string, string>;
 }
 
-interface ScryfallCard extends Face {
+export interface ScryfallCard extends Face {
   id: string;
   name: string;
   layout: string;
@@ -34,6 +34,12 @@ interface ScryfallCard extends Face {
 
 // Art cards and theme cards (front_card) are not playable; theme cards also reuse real card names.
 const SKIP_LAYOUTS = new Set(["art_series", "front_card"]);
+
+/** Inserts one toRow() result. */
+export const INSERT_CARD = `INSERT OR REPLACE INTO cards (scryfall_id, oracle_id, name, face_name, mana_cost, cmc,
+       type_line, oracle_text, color_identity, legal_commander, image_normal, image_art_crop,
+       artist, set_code, collector_no, released_at, is_paper, raw)
+     VALUES (${Array(18).fill("?").join(",")})`;
 
 export function toRow(c: ScryfallCard): (string | number | null)[] | null {
   if (SKIP_LAYOUTS.has(c.layout)) return null;
@@ -73,12 +79,7 @@ async function main(): Promise<void> {
   if (!file) throw new Error("No bulk file in data/. Run `npm run fetch:scryfall` first.");
 
   const db = openDb();
-  const insert = db.prepare(
-    `INSERT OR REPLACE INTO cards (scryfall_id, oracle_id, name, face_name, mana_cost, cmc,
-       type_line, oracle_text, color_identity, legal_commander, image_normal, image_art_crop,
-       artist, set_code, collector_no, released_at, is_paper, raw)
-     VALUES (${Array(18).fill("?").join(",")})`,
-  );
+  const insert = db.prepare(INSERT_CARD);
 
   console.log(`Importing ${file}`);
   const started = Date.now();
