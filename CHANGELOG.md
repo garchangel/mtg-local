@@ -3,6 +3,21 @@
 Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it was tested with
 (`engine.version`, prebuilt as GitHub release `engine-<commit>`). Make one with `bash scripts/release.sh X.Y.Z`.
 
+## 1.9.0 (2026-12-27)
+
+Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`), with card-data patches (docs/adr/0020).
+
+- Attacking: choose a target (its button, its nameplate or a planeswalker), then click creatures to send them at
+  it. Changing the target never moves creatures already sent; arrows show each one's target while you pick; a
+  creature that can't attack the chosen target says so instead of going elsewhere.
+- Last turn's attack is offered again ("Attack with N" confirms it; Space still means No attack).
+- Choices with one possibility are made for you: the only creature a cost can sacrifice, the only legal target
+  when it isn't yours. Combat damage split among several blockers is assigned by the engine.
+- Triggers resolve in default order with Space; "Order triggers..." opens the list, which now scrolls, and
+  identical triggers skip it.
+- Fewer stops is the default passing mode (saved choices stay). Pass stays the main button unless a land or spell
+  is playable; Enter takes the highlighted choice where there is nothing to pass.
+
 ## 1.8.1 (2026-12-27)
 
 Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`), with card-data patches (docs/adr/0020).
