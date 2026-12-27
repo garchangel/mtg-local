@@ -30,6 +30,27 @@ function d20(): { el: SVGSVGElement; num: SVGTextElement } {
   return { el, num };
 }
 
+/** A coin face-on: rim, inner ring, and the result word. */
+function coin(): { el: SVGSVGElement; num: SVGTextElement } {
+  const el = document.createElementNS(SVG, "svg");
+  el.setAttribute("viewBox", "0 0 100 100");
+  el.setAttribute("aria-hidden", "true");
+  for (const [r, cls] of [[44, "rim"], [34, "face"]] as const) {
+    const c = document.createElementNS(SVG, "circle");
+    c.setAttribute("cx", "50");
+    c.setAttribute("cy", "50");
+    c.setAttribute("r", String(r));
+    c.setAttribute("class", cls);
+    el.append(c);
+  }
+  const num = document.createElementNS(SVG, "text");
+  num.setAttribute("x", "50");
+  num.setAttribute("y", "52");
+  num.setAttribute("class", "num");
+  el.append(num);
+  return { el, num };
+}
+
 /** Shows the roll; resolves when it closes (automatically, or on click / Escape). */
 export async function showOpeningRoll(host: HTMLElement, roll: OpeningRoll, names: Map<number, string>): Promise<void> {
   const caption = h("div", { class: "dice-caption", "aria-live": "polite" }, "Rolling for first player");
@@ -82,20 +103,22 @@ export async function showOpeningRoll(host: HTMLElement, roll: OpeningRoll, name
 
 /** Spins the dice with numbers flickering, slowing down, then shows the real rolls. */
 async function tumble(
-  dice: { box: HTMLElement; num: SVGTextElement; roll: number }[],
+  dice: { box: HTMLElement; num: SVGTextElement; roll: number | string }[],
   sides: number[] = dice.map(() => 20),
 ): Promise<void> {
   if (reduced()) {
     for (const d of dice) d.num.textContent = String(d.roll);
     return sleep(400);
   }
+  // A coin (2 sides, result a word) flickers between its two words.
+  const face = (i: number) => typeof dice[i]!.roll === "string" ? (Math.random() < 0.5 ? "Won" : "Lost") : String(1 + Math.floor(Math.random() * (sides[i] ?? 20)));
   for (const d of dice) {
     d.box.classList.remove("settled");
     d.box.classList.add("rolling");
   }
   // Ticks get longer each step so the dice visibly slow before landing.
   for (let delay = 45; delay < 260; delay *= 1.18) {
-    dice.forEach((d, i) => (d.num.textContent = String(1 + Math.floor(Math.random() * (sides[i] ?? 20)))));
+    dice.forEach((d, i) => (d.num.textContent = face(i)));
     await sleep(delay);
   }
   for (const d of dice) {
@@ -111,13 +134,18 @@ export async function showRolls(host: HTMLElement, rolls: DieRoll[], names: Map<
   const row = h("div", { class: "dice-row compact" });
   const banner = h("div", { class: "dice-banner", role: "status", "aria-live": "polite" }, row);
   host.append(banner);
-  const dice = rolls.map((r) => {
-    const { el, num } = d20();
+  // Okaun flips until a loss: a long run shows its last flips and counts the rest.
+  const MAX = 8;
+  const skipped = Math.max(0, rolls.length - MAX);
+  if (skipped) row.append(h("div", { class: "die-more" }, `+${skipped} earlier`));
+  const dice = rolls.slice(skipped).map((r) => {
+    const isCoin = r.won !== undefined;
+    const { el, num } = isCoin ? coin() : d20();
     const who = names.get(r.seat) ?? `Seat ${r.seat + 1}`;
-    const box = h("div", { class: "die", style: `--seat:var(--seat-${r.seat % 4})` }, el,
-      h("div", { class: "die-name" }, `${who} · d${r.sides}`));
+    const box = h("div", { class: `die${isCoin ? ` coin ${r.won ? "won" : "lost"}` : ""}`, style: `--seat:var(--seat-${r.seat % 4})` }, el,
+      h("div", { class: "die-name" }, isCoin ? `${who} · coin` : `${who} · d${r.sides}`));
     row.append(box);
-    return { box, num, roll: r.result };
+    return { box, num, roll: isCoin ? (r.won ? "Won" : "Lost") : r.result };
   });
   await tumble(dice, rolls.map((r) => r.sides));
   await sleep(1400);

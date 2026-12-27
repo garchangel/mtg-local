@@ -276,6 +276,15 @@ kbd { font: 600 11px var(--font-body); padding: 1px 6px; border-radius: 4px; bac
 .die.rolling svg { animation: dice-tumble 380ms linear infinite; }
 .die.settled svg { animation: dice-land 420ms cubic-bezier(0.2, 1.6, 0.4, 1); }
 .die.out { opacity: 0.35; transform: scale(0.92); }
+.die.coin .rim { fill: #3a3220; stroke: #e0b84a; stroke-width: 3; }
+.die.coin .face { fill: #4a4028; stroke: #e0b84a; stroke-width: 1.5; opacity: 0.9; }
+.die.coin .num { font-size: 17px; }
+.die.coin.rolling svg { animation: coin-spin 300ms linear infinite; }
+.die.coin.settled.won .rim { stroke: #4ade80; }
+.die.coin.settled.lost .rim { stroke: #f87171; }
+.die.coin.settled.lost { opacity: 0.8; }
+.die-more { align-self: center; font-family: var(--font-display); font-weight: 700; color: var(--muted, #94a3b8); font-size: 14px; }
+@keyframes coin-spin { from { transform: rotateY(0deg); } to { transform: rotateY(360deg); } }
 .die.winner { transform: scale(1.12); }
 .die.winner svg { filter: drop-shadow(0 0 14px rgba(251, 191, 36, 0.85)); }
 .die.winner .rim { stroke: var(--gold-soft); }

@@ -15,7 +15,7 @@ import { mapGet, playerEffects, RING_LEVELS } from "./effects.ts";
 import { effectText, thirdPerson, triggerOrderLabel, triggerText } from "./triggers.ts";
 import { numberRepeats, withAllPartitions } from "./repeats.ts";
 import { alternativeCastLabel, graveyardCastSources, handAbilityLabel } from "./cast-labels.ts";
-import { choiceLabel, choicePrompt, freeCastPrompt, modalFaceLabel, namedChoicePrompt, variantName, type ChoiceContext } from "./choice-labels.ts";
+import { choiceLabel, choicePrompt, freeCastPrompt, modalFaceLabel, namedChoicePrompt, searchRule, variantName, type ChoiceContext } from "./choice-labels.ts";
 import { allowsWipe, isStyle, onlyUntapsItself, styleAttacks, styleBlocks, styleTarget, type Table } from "./styles.ts";
 import { storyLines } from "./story.ts";
 import { creatureList } from "./board-text.ts";
@@ -284,6 +284,11 @@ function promptFor(st: Any, wf: Any): string {
   // A prompt title has room for the whole effect ("where X is the number of Dragons you control").
   if (wf.type === "TriggerTargetSelection") return `Choose a target for ${triggerText({ source_name: src(d.source_id), description: d.description }, 160)}`;
   if (wf.type === "DiscardToHandSize") return `Discard ${d.count} card${d.count === 1 ? "" : "s"} down to your hand size`;
+  if (wf.type === "SearchChoice") {
+    const rule = searchRule(d.constraint);
+    const n = Number(d.count ?? 1);
+    return rule ? `Search library: choose up to ${n} card${n === 1 ? "" : "s"} ${rule}` : "Search library";
+  }
   if (wf.type === "ReplacementChoice") {
     if (variantName(d.kind) !== "OptionalBranch") return "Choose which replacement effect applies";
     const r = optionalReplacement(st, d.candidates?.[0]);
@@ -648,7 +653,8 @@ function chooseCards(seat: number, revision: number, cards: number[]) {
   capture_(seat);
   const r = w.submit_action(seat, { type: "SelectCards", data: { cards } });
   const err = rejected(r);
-  if (err) throw new Error(`Not allowed: ${err}`);
+  const rule = st.waiting_for?.type === "SearchChoice" ? searchRule(st.waiting_for.data?.constraint) : "";
+  if (err) throw new Error(rule ? `Not allowed: choose cards ${rule}.` : `Not allowed: ${err}`);
   return { ...outcome(r) };
 }
 
@@ -964,8 +970,10 @@ function targetedBy(st: Any, seat: number): boolean {
 function outcome(r: Any, action?: Any): { logs: Line[]; rolls: DieRoll[] } {
   const events: Any[] = r?.result?.events ?? r?.events ?? [];
   const rolls = events
-    .filter((e) => e?.type === "DieRolled" && typeof e.data?.result === "number")
-    .map((e): DieRoll => ({ seat: e.data.player_id, sides: e.data.sides, result: e.data.result }));
+    .filter((e) => (e?.type === "DieRolled" && typeof e.data?.result === "number") || (e?.type === "CoinFlipped" && typeof e.data?.won === "boolean"))
+    .map((e): DieRoll => e.type === "CoinFlipped"
+      ? { seat: e.data.player_id, sides: 2, result: e.data.won ? 1 : 0, won: e.data.won }
+      : { seat: e.data.player_id, sides: e.data.sides, result: e.data.result });
   // One read of the whole game for this result: each read serializes every object out of WASM.
   const st = state(null).st;
   const logs = collapse(storyLines(logsFrom(st, r), events, action, { name: (id) => objName(st, id), seatName, stack: lastStack }));

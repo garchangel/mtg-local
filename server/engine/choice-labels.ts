@@ -186,6 +186,27 @@ export function choicePrompt(type: string, d: Any, ctx: ChoiceContext): string |
 }
 
 /** The CastOffer prompt for Invoke Calamity style free casting from hand or graveyard. */
+const QUALITY: Record<string, string> = {
+  Name: "name", ManaValue: "mana value", Power: "power", Toughness: "toughness", TotalPowerToughness: "total power and toughness",
+  CreatureType: "creature type", Color: "color", CardType: "card type", LandType: "land type", PermanentType: "permanent type",
+};
+
+/** A search's rule across the chosen cards (Myriad Landscape: "that share a land type"), or "" when it has none. */
+export function searchRule(c: Any): string {
+  const kind = variantName(c);
+  if (kind === "SharesQualities" || kind === "DistinctQualities") {
+    const qs: string[] = (c.qualities ?? []).map((q: unknown) => QUALITY[variantName(q)] ?? String(variantName(q)).toLowerCase());
+    const list = qs.length > 1 ? `${qs.slice(0, -1).join(", ")} or ${qs[qs.length - 1]}` : qs[0] ?? "quality";
+    // A missing relation is the legacy DistinctQualities reading.
+    return variantName(c.relation) === "Shares" ? `that share a ${list}` : `that don't share a ${list}`;
+  }
+  if (kind === "TotalManaValue") {
+    const cmp: Record<string, string> = { LE: `${c.value} or less`, LT: `less than ${c.value}`, GE: `${c.value} or more`, GT: `more than ${c.value}`, EQ: `${c.value}`, NE: `other than ${c.value}` };
+    return `with total mana value ${cmp[c.comparator] ?? c.value}`;
+  }
+  return "";
+}
+
 export function freeCastPrompt(body: Any, names: string[] = []): string {
   const left = typeof body?.remaining_casts === "number" ? `up to ${body.remaining_casts} more of these spells` : "any number of these spells";
   const mv = typeof body?.remaining_mv_budget === "number" ? `, total mana value ${body.remaining_mv_budget} or less` : "";

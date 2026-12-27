@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { choiceLabel, choicePrompt, freeCastPrompt, modalFaceLabel, namedChoicePrompt, type ChoiceContext } from "./choice-labels.ts";
+import { choiceLabel, choicePrompt, freeCastPrompt, modalFaceLabel, namedChoicePrompt, searchRule, type ChoiceContext } from "./choice-labels.ts";
 
 const names: Record<number, string> = { 16: "Chain Reaction", 34: "Twinflame", 72: "Creative Technique", 5: "Elemental", 9: "Jace", 11: "Hero's Heirloom", 12: "Cloud" };
 const ctx: ChoiceContext = {
@@ -77,4 +77,12 @@ test("tap-to-pay names the keyword the spell has (one engine action for all of t
   assert.match(choiceLabel("TapForConvoke", d, { convoke_mode: "Convoke" }, ctx)!, /convoke/);
   assert.match(choiceLabel("TapForConvoke", d, { convoke_mode: "Delve" }, ctx)!, /^Exile .*\(delve/);
   assert.match(choiceLabel("TapForConvoke", d, {}, ctx)!, /convoke/);
+});
+
+test("a search states its rule across the chosen cards", () => {
+  assert.equal(searchRule({ type: "SharesQualities", qualities: ["LandType"], relation: "Shares" }), "that share a land type");
+  assert.equal(searchRule({ type: "SharesQualities", qualities: ["Name"], relation: "DoesNotShare" }), "that don't share a name");
+  assert.equal(searchRule({ type: "TotalManaValue", comparator: "LE", value: 4 }), "with total mana value 4 or less");
+  assert.equal(searchRule({ type: "None" }), "");
+  assert.equal(searchRule(undefined), "");
 });

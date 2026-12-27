@@ -62,11 +62,12 @@ export interface TokenArt {
   colors: string[];
 }
 
-/** A die rolled by a card effect (CR 706). */
+/** A die rolled (CR 706) or, with `won` set, a coin flipped (CR 705) by a card effect. */
 export interface DieRoll {
   seat: number;
   sides: number;
   result: number;
+  won?: boolean;
 }
 
 export interface PlayerView {
