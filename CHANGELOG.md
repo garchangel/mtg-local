@@ -3,6 +3,13 @@
 Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it was tested with
 (`engine.version`, prebuilt as GitHub release `engine-<commit>`). Make one with `bash scripts/release.sh X.Y.Z`.
 
+## 1.10.1 (2026-12-28)
+
+Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`), with card-data patches (docs/adr/0020).
+
+- Hotfix: attacks start with nothing selected again (1.9.0 pre-selected last turn's attackers).
+- The deck art picker scrolls cards and tokens as one list; tokens were squeezed into a single row.
+
 ## 1.10.0 (2026-12-27)
 
 Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`), with card-data patches (docs/adr/0020).
