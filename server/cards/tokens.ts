@@ -7,11 +7,15 @@ import type { TokenArt } from "../engine/adapter.ts";
 interface Row { id: string; power: string | null; toughness: string | null; colors: string | null }
 
 export function tokenArtResolver(db: DatabaseSync): { find(t: TokenArt): string | undefined; has(id: string): boolean } {
+  // A double-faced token matches on either face, scored by that face's body (Incubator // Phyrexian).
   const byName = db.prepare(`
-    SELECT scryfall_id AS id, json_extract(raw, '$.power') AS power, json_extract(raw, '$.toughness') AS toughness,
-           json_extract(raw, '$.colors') AS colors
-    FROM cards
-    WHERE json_extract(raw, '$.layout') IN ('token', 'double_faced_token') AND (name = ? COLLATE NOCASE OR face_name = ? COLLATE NOCASE)
+    SELECT id, json_extract(raw, f || '.power') AS power, json_extract(raw, f || '.toughness') AS toughness,
+           json_extract(raw, f || '.colors') AS colors
+    FROM (SELECT scryfall_id AS id, raw, released_at,
+                 CASE WHEN json_extract(raw, '$.card_faces[1].name') = :n COLLATE NOCASE THEN '$.card_faces[1]' ELSE '$' END AS f
+          FROM cards
+          WHERE json_extract(raw, '$.layout') IN ('token', 'double_faced_token')
+            AND (name = :n COLLATE NOCASE OR face_name = :n COLLATE NOCASE OR json_extract(raw, '$.card_faces[1].name') = :n COLLATE NOCASE))
     ORDER BY released_at DESC`);
   const exists = db.prepare("SELECT 1 FROM cards WHERE scryfall_id = ?");
   const card = db.prepare(`
@@ -24,7 +28,9 @@ export function tokenArtResolver(db: DatabaseSync): { find(t: TokenArt): string 
     find(t) {
       const key = `${t.name}|${t.power ?? ""}|${t.toughness ?? ""}|${[...t.colors].sort().join("")}`;
       if (found.has(key)) return found.get(key);
-      const rows = byName.all(t.name, t.name) as unknown as Row[];
+      // The engine names some tokens "<Name> Token" ("Phyrexian Token"); Scryfall prints just the name.
+      let rows = byName.all({ n: t.name }) as unknown as Row[];
+      if (!rows.length && / token$/i.test(t.name)) rows = byName.all({ n: t.name.replace(/ token$/i, "") }) as unknown as Row[];
       const want = [...t.colors].sort().join("");
       const score = (r: Row) =>
         (r.power === (t.power === undefined ? null : String(t.power)) ? 2 : 0) +
