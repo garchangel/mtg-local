@@ -159,7 +159,7 @@ In the app:
    to read it. Keys: `Space` passes priority or takes the highlighted choice, `Enter` skips the rest of
    the turn, opponents' spells included (where there is nothing to pass, it takes the highlighted choice like
    `Space`); press it again, or `Shift+Enter`, to skip to your next turn. To attack, pick a target (its button,
-   nameplate or planeswalker), then click creatures to send them at it; last turn's attack is offered again.
+   nameplate or planeswalker), then click creatures to send them at it.
    Choices with only one possibility (a single creature to sacrifice, one legal target that isn't yours) and
    combat damage split among blockers are made for you. Stops and required choices still stop a skip. `Esc` closes menus or
    clears a half-built attack, `1`-`9` pick the nth button or menu entry, `Z` takes back your last action

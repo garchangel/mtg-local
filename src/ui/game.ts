@@ -166,11 +166,6 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   let attackers = new Map<number, number[]>();
   const picks = new AttackPicks((id) => attackers.get(id) ?? []);
   const picked = picks.picked;
-  /** The last attack confirmed (creature -> target key), offered again at the next declare-attackers. */
-  let lastAttack = new Map<number, string>();
-  /** The player changed this step's picks; until then Space keeps meaning "No attack", even with picks offered. */
-  let touched = false;
-  const targetKey = (t: AttackChoice["targets"][number]) => (t.to ? JSON.stringify(t.to) : t.label);
   // Declare blockers, same idea: click your creature, then the attacker it blocks.
   let block: BlockChoice | undefined;
   let blockers = new Map<number, number[]>();
@@ -210,9 +205,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     const next = seat !== null && m.view.waiting.seat === seat ? m.view.waiting.attack : undefined;
     if (next?.revision !== attack?.revision) {
       picks.clear();
-      touched = false;
       if (!next?.targets[picks.target]) picks.target = 0;
-      if (next) offerLastAttack(next);
     }
     attack = next;
     const nextBlock = seat !== null && m.view.waiting.seat === seat ? m.view.waiting.block : undefined;
@@ -508,22 +501,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     board.render({ ...view, cards }, [...lastActions, ...glow]);
   }
 
-  /** Pre-selects last attack's creatures at the same targets, where still legal; the most used target is selected. */
-  function offerLastAttack(a: AttackChoice): void {
-    const allowed = new Map(a.attackers.map((x) => [x.id, x.targets]));
-    const uses = new Map<number, number>();
-    for (const [id, key] of lastAttack) {
-      const i = a.targets.findIndex((t) => targetKey(t) === key);
-      if (i < 0 || !allowed.get(id)?.includes(i)) continue;
-      picked.set(id, i);
-      uses.set(i, (uses.get(i) ?? 0) + 1);
-    }
-    const top = [...uses].sort((x, y) => y[1] - x[1])[0];
-    if (top) picks.target = top[0];
-  }
-
   function toggleAttacker(id: number): void {
-    touched = true;
     const ok = picks.toggle(id);
     renderBoard();
     renderActions(lastActions);
@@ -534,7 +512,6 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   }
 
   function selectTarget(i: number): void {
-    touched = true;
     picks.setTarget(i);
     renderBoard();
     renderActions(lastActions);
@@ -585,19 +562,13 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
   function attackControls(noAttack: ActionOption | undefined): HTMLElement[] {
     const a = attack!;
     const name = (id: number) => view?.cards.find((c) => c.id === id)?.name ?? "?";
-    const confirm = () => {
-      lastAttack = new Map([...picked].map(([id, t]) => [id, targetKey(a.targets[t]!)]));
-      socket.attack(a.revision, [...picked]);
-    };
+    const confirm = () => socket.attack(a.revision, [...picked]);
     const all = () => {
-      touched = true;
       picks.all(attackers.keys());
       renderBoard();
       renderActions(lastActions);
     };
-    // Picks offered from last turn wait for a click: Space still skips attacking until the player changes something.
-    const offered = picked.size > 0 && !touched;
-    spaceAction = picked.size && !offered ? confirm : noAttack && (() => socket.act(noAttack.id));
+    spaceAction = picked.size ? confirm : noAttack && (() => socket.act(noAttack.id));
     const targets = a.targets.length > 1
       ? h("div", { class: "segmented", role: "group", "aria-label": "Attack target" },
           ...a.targets.map((t, i) => h("button", {
@@ -614,7 +585,7 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     const byTarget = a.targets.map((t, i) => ({ t, ids: [...picked].filter(([, x]) => x === i).map(([id]) => id) })).filter((g) => g.ids.length);
     const at = a.targets[picks.target]?.label ?? "";
     const summary = [picked.size
-      ? `${offered ? "Same as your last attack. " : ""}${byTarget.map((g) => `${g.t.label}: ${g.ids.map(name).join(", ")}`).join("; ")}`
+      ? `${byTarget.map((g) => `${g.t.label}: ${g.ids.map(name).join(", ")}`).join("; ")}`
       : a.targets.length > 1 ? `Click creatures to attack ${at}` : "Click creatures to attack", must].filter(Boolean).join(". ");
     return [
       ...(targets ? [targets] : []),
@@ -622,10 +593,10 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       picked.size ? h("button", { class: "ghost", onclick: () => { picks.clear(); renderBoard(); renderActions(lastActions); } }, "Clear") : null,
       h("span", { class: "attack-summary", title: summary }, summary),
       picked.size
-        ? h("button", { class: "primary", onclick: confirm }, `Attack with ${picked.size}`, offered ? null : h("kbd", {}, "Space"))
+        ? h("button", { class: "primary", onclick: confirm }, `Attack with ${picked.size}`, h("kbd", {}, "Space"))
         : null,
-      (!picked.size || offered) && noAttack
-        ? h("button", { class: offered ? "" : "primary", onclick: () => socket.act(noAttack.id) }, "No attack", h("kbd", {}, "Space")) : null,
+      !picked.size && noAttack
+        ? h("button", { class: "primary", onclick: () => socket.act(noAttack.id) }, "No attack", h("kbd", {}, "Space")) : null,
     ].filter((e): e is HTMLElement => e !== null);
   }
 

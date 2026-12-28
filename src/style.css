@@ -456,7 +456,9 @@ kbd.num { margin-right: 6px; opacity: 0.75; }
 .join-list tr.mine td { color: var(--gold-soft); }
 
 /* ---- Deck art picker (src/ui/art-picker.ts) ---- */
-.art-body { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.art-body { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow-y: auto; }
+/* One scroll for cards and tokens: two scrolling grids split the height and squeeze the tokens. */
+.art-body > .pile-grid { flex: none; overflow: visible; }
 .art-choice { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .art-choice .small { overflow-wrap: anywhere; }
 .art-tools { align-items: center; gap: 12px; }
