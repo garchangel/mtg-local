@@ -330,6 +330,13 @@ kbd { font: 600 11px var(--font-body); padding: 1px 6px; border-radius: 4px; bac
 /* Scrolls inside the dialog so the confirm button stays on screen with many triggers. */
 .trigger-order { list-style: decimal; margin: 0 0 12px; padding-left: 24px; display: grid; gap: 6px; flex: 1 1 auto; min-height: 0; overflow-y: auto; align-content: start; }
 .trigger-order li { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; align-items: center; }
+/* Mode picker (src/ui/mode-picker.ts): one row per mode, its count, and -/+. */
+.mode-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; flex: 1 1 auto; min-height: 0; overflow-y: auto; align-content: start; }
+.mode-row { display: grid; grid-template-columns: 1fr 3ch auto auto; gap: 8px; align-items: center; }
+.mode-row .mode-text { text-align: left; white-space: normal; line-height: 1.35; padding: 10px 12px; }
+.mode-row.on .mode-text { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; }
+.mode-row.off { opacity: 0.45; }
+.mode-count { font-family: var(--font-display); font-weight: 700; color: var(--gold-soft); text-align: center; }
 .x-field { display: inline-flex; gap: 6px; align-items: center; }
 .x-field input { width: 5em; }
 .say { display: flex; gap: 6px; margin-top: 8px; }

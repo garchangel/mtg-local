@@ -526,7 +526,8 @@ function view(viewer: number | null): GameView {
       block: viewer !== null && seat === viewer ? blockChoice(wf, derived) : undefined,
       pickFate: viewer !== null && seat === viewer ? pickFate(wf) ?? undefined : undefined,
       choose: viewer !== null && seat === viewer ? cardsChoice(wf, derived, viewer) : undefined,
-      order: viewer !== null && seat === viewer ? triggerOrder(wf, derived) : undefined },
+      order: viewer !== null && seat === viewer ? triggerOrder(wf, derived) : undefined,
+      modes: viewer !== null && seat === viewer ? modeTexts(wf) : undefined },
     ...(viewer !== null ? { passing: passingView(st, viewer) } : {}),
     over: wf.type === "GameOver",
     winner: wf.type === "GameOver" ? (wf.data?.winner ?? null) : null,
@@ -656,6 +657,13 @@ function chooseCards(seat: number, revision: number, cards: number[]) {
   const rule = st.waiting_for?.type === "SearchChoice" ? searchRule(st.waiting_for.data?.constraint) : "";
   if (err) throw new Error(rule ? `Not allowed: choose cards ${rule}.` : `Not allowed: ${err}`);
   return { ...outcome(r) };
+}
+
+/** A mode choice's mode texts, for the client's picker (the engine lists one action per combination). */
+function modeTexts(wf: Any): string[] | undefined {
+  if (wf?.type !== "ModeChoice" && wf?.type !== "AbilityModeChoice") return undefined;
+  const texts: string[] = wf.data?.modal?.mode_descriptions ?? [];
+  return texts.length ? texts.map((t, i) => (t ? effectText(t, "it", 200) : `Mode ${i + 1}`)) : undefined;
 }
 
 function triggerOrder(wf: Any, derived: Any): TriggerOrder | undefined {
@@ -850,7 +858,7 @@ function describe(st: Any, a: Any): Omit<ActionOption, "id" | "kind"> {
     case "SelectModes": {
       const texts: string[] = st.waiting_for?.data?.modal?.mode_descriptions ?? [];
       const picked = (d.indices ?? []).map((i: number) => (texts[i] ? effectText(texts[i], "it", 140) : `mode ${i + 1}`));
-      return { label: picked.length ? `Choose: ${picked.join(" + ")}` : "Choose no mode" };
+      return { label: picked.length ? `Choose: ${picked.join(" + ")}` : "Choose no mode", modes: d.indices ?? [] };
     }
     case "ChooseReplacement": {
       const wd = st.waiting_for?.data ?? {};

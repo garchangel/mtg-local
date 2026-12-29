@@ -18,6 +18,7 @@ import { api } from "../net/api";
 import { reminderLines } from "../render/reminders";
 import { AttackPicks } from "./attack-picks";
 import { triggerOrderPanel } from "./trigger-order";
+import { modePickerPanel, type ModeOption } from "./mode-picker";
 
 /** Engine log lines that only name a step; the phase tracker already shows these. */
 const STEP_ONLY = /^(untap|upkeep|draw|first main|second main|beginning of combat|declare (attackers|blockers)|combat damage|end of combat|end|cleanup)( step| phase)?$/i;
@@ -636,6 +637,17 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
       closeName = null;
       if (nameChoices.length) openNamePicker(nameChoices);
     }
+    // Several modes at once ("choose three"): one list with a count per mode instead of a button per combination.
+    const texts = view?.waiting.modes;
+    const modeOpts = actions.filter((a): a is ActionOption & ModeOption => a.kind === "SelectModes" && Array.isArray(a.modes));
+    const modeChoices = texts && modeOpts.some((a) => a.modes.length > 1) ? modeOpts : [];
+    const mkey = modeChoices.map((a) => a.id).join();
+    if (mkey !== modeKey) {
+      modeKey = mkey;
+      closeModes?.();
+      closeModes = null;
+      if (modeChoices.length) openModes(texts!, modeChoices);
+    }
     // Trigger order: Space takes the engine's order; "Order triggers..." opens the reorderable list.
     const order = view?.waiting.order;
     const okey = order ? `order:${order.revision}` : "";
@@ -648,14 +660,16 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
     const remember = actions.filter((a) => a.kind === "DecideOptionalEffectAndRemember");
     const xs = actions.filter((a) => a.kind === "ChooseX");
     const rest = actions.filter((a) => a.cardId === undefined && a !== passAction && !choices.includes(a) && !nameChoices.includes(a)
-      && !remember.includes(a) && !xs.includes(a) && !(order && a.kind === "OrderTriggers"));
+      && !modeChoices.includes(a as ActionOption & ModeOption) && !remember.includes(a) && !xs.includes(a) && !(order && a.kind === "OrderTriggers"));
     if (choices.length || free) rest.unshift({ id: "pick", kind: "Pick", label: "Choose cards..." });
     if (nameChoices.length) rest.unshift({ id: "name", kind: "Pick", label: "Choose..." });
+    if (modeChoices.length) rest.unshift({ id: "modes", kind: "Pick", label: "Choose modes..." });
     if (order) rest.unshift({ id: "order-default", kind: "Pick", label: `Resolve in default order (${order.triggers.length})` },
       { id: "order", kind: "Pick", label: "Order triggers..." });
     // Before "Let the AI decide", which stays last.
     if (remember.length) rest.splice(rest.some((a) => a.id === "ai") ? rest.length - 1 : rest.length, 0, { id: "remember", kind: "Pick", label: "Remember my answer..." });
     const run = (a: ActionOption) => (a.id === "pick" ? openPicker(choices) : a.id === "name" ? openNamePicker(nameChoices)
+      : a.id === "modes" && texts ? openModes(texts, modeChoices)
       : a.id === "order" ? openOrder() : a.id === "order-default" && order ? socket.order(order.revision, order.triggers.map((_, i) => i))
       : a.id === "remember" ? openRemember(remember) : socket.act(a.id));
     // With no pass available the first real choice is the expected one; give it the primary style.
@@ -727,6 +741,13 @@ export async function gameScreen(root: HTMLElement, gameId: string, seat: number
 
   let nameKey = "";
   let closeName: (() => void) | null = null;
+  let modeKey = "";
+  let closeModes: (() => void) | null = null;
+  function openModes(texts: string[], choices: (ActionOption & ModeOption)[]): void {
+    closeModes?.();
+    const close = openPanel(view?.waiting.prompt ?? "Choose modes", modePickerPanel(texts, choices, (id) => { close(); socket.act(id); }));
+    closeModes = close;
+  }
   /** Named choices in a window: a short list as buttons, a long one (creature types, card names) behind a search box. */
   function openNamePicker(choices: ActionOption[]): void {
     const value = (a: ActionOption) => a.label.replace(/^Choose: /, "");

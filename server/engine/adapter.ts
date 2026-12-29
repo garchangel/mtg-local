@@ -83,6 +83,8 @@ export interface PlayerView {
   graveyardCount: number;
   exileCount: number;
   lost: boolean;
+  /** Why a knocked-out player is out, for the nameplate ("life fell to 0\nfrom Tova's Dragon"). */
+  lostNote?: string;
   /** Player-wide state the board shows as chips: the Ring, emblems, designations, player counters. */
   effects: PlayerEffect[];
 }
@@ -132,6 +134,8 @@ export interface WaitingView {
   choose?: CardsChoice;
   /** Trigger ordering, viewer only (CR 603.3b): the triggers to put in any order, instead of one button per order. */
   order?: TriggerOrder;
+  /** Mode choice, viewer only: each mode's text by index, for the mode picker. */
+  modes?: string[];
 }
 
 export interface TriggerOrder {
@@ -225,6 +229,8 @@ export interface ActionOption {
   cardIds?: number[];
   /** A card to show while the button is hovered, without making it a board action: which face to cast. */
   preview?: { cardId: number; backFace?: boolean };
+  /** A mode choice's modes by index, repeats included (Rootcast Apprenticeship: [0, 0, 2]); the client builds a picker. */
+  modes?: number[];
   /** The permanent that allows this cast (Exploration Broodship for a graveyard cast): its menu lists the cast too. */
   viaId?: number;
 }
