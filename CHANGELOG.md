@@ -3,6 +3,15 @@
 Versions are git tags `vX.Y.Z`. Each release names the phase.rs engine build it was tested with
 (`engine.version`, prebuilt as GitHub release `engine-<commit>`). Make one with `bash scripts/release.sh X.Y.Z`.
 
+## 1.11.0 (2026-12-29)
+
+Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`), with card-data patches (docs/adr/0020).
+
+- Choices of several modes ("choose three, the same mode more than once") open one list with a count per mode
+  instead of a button per combination; modes the rules don't allow right now are greyed out.
+- A knocked-out player's nameplate says why ("Out: 21 commander damage from your Kotis, the Fangkeeper").
+- Transformed Incubator tokens show their Phyrexian art.
+
 ## 1.10.1 (2026-12-28)
 
 Engine: phase.rs `6d2b1e7` (release `engine-6d2b1e7`), with card-data patches (docs/adr/0020).

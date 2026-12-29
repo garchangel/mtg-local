@@ -49,6 +49,7 @@ Env: AI_DEFAULT_BRAIN, LLM_BACKEND=off, TABLE_TALK=off, OLLAMA_HOST, OLLAMA_MODE
 AI_STEP_MS (250), GAME_IDLE_MS (600000), OTEL_LOGS_EXPORTER (server logs, silent by default: console | otlp, via server/log.ts), ALLOWED_ORIGINS (also sets the accepted Host names), LAN=1 + HOST_KEY (LAN play, server/lan.ts), PORT, DB_PATH. Findings: docs/llm-local.md.
 
 ## Current step
+1.11.0 released: mode picker for several-mode choices, knockout reasons on nameplates, Incubator token art.
 1.10.1 released: hotfix, attacks start with nothing selected (no last-attack offer), art picker scrolls tokens.
 1.10.0 released: coin flips shown like dice, searches state their shared-quality rule, optional replacement
 effects name their card and text.
