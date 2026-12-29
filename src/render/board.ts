@@ -798,10 +798,14 @@ export class Board {
     const piles = `GY ${p.graveyardCount}${p.exileCount ? `  Ex ${p.exileCount}` : ""}`;
     const stats = new Text({
       // A knocked-out player's cards have left the game; their counts would only confuse.
-      text: p.lost ? "Out of the game" : compact
+      text: p.lost ? `Out: ${p.lostNote ?? "left the game"}` : compact
         ? `Hand ${p.handCount}  Lib ${p.libraryCount}\n${[piles, extras].filter(Boolean).join("  ")}`
         : `Hand ${p.handCount}  Lib ${p.libraryCount}  ${piles}${extras ? `\n${extras}` : ""}`,
-      style: { fill: danger && !p.lost ? 0xfca5a5 : 0x94a3b8, fontFamily: BODY, fontSize: 11, fontWeight: "500", lineHeight: 14 },
+      style: {
+        fill: danger && !p.lost ? 0xfca5a5 : 0x94a3b8, fontFamily: BODY, fontSize: 11, fontWeight: "500", lineHeight: 14,
+        // A long knockout reason ("from your Kotis, the Fangkeeper") wraps inside the plate.
+        ...(p.lost ? { wordWrap: true, wordWrapWidth: Math.max(80, region.plateW - PLATE_H - 12) } : {}),
+      },
     });
     stats.position.set(PLATE_H + 4, 29);
     c.addChild(stats);

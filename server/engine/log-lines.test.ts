@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { collapse, logLines, mayLine, ownedPhrase, type LogContext } from "./log-lines.ts";
+import { collapse, logLines, mayLine, ownedPhrase, type LogContext, lossNote } from "./log-lines.ts";
 
 // Entry shapes as the engine writes them (recorded from real games).
 const P = (id: number) => ({ type: "PlayerName", value: { name: `Player ${id + 1}`, player_id: id } });
@@ -157,4 +157,16 @@ test("life lost is tallied by the seat that caused it", () => {
 test("a declined may names the seat, card and effect", () => {
   assert.equal(mayLine("AI 3", "Foundation Breaker", "You may destroy target artifact or enchantment.", false), "AI 3 skips Foundation Breaker: destroy target artifact or enchantment");
   assert.equal(mayLine("AI 2", "Rhystic Study", "", true), "AI 2 uses Rhystic Study's optional effect");
+});
+
+test("a knocked-out seat's nameplate says why, from its log line", () => {
+  const log = [
+    { seat: 3, text: "Edie loses the game: 21 combat damage from one commander; last hit: 7 combat damage from your Kotis, the Fangkeeper" },
+    { seat: 2, text: "Otto loses the game: life fell to 0; last hit: 5 combat damage from Tova's Dragon; most life lost to Tova's Lathliss, Dragon Queen (18)" },
+    { seat: 1, text: "Tova loses the game: conceded" },
+  ];
+  assert.equal(lossNote(log, 3), "21 commander damage\nfrom your Kotis, the Fangkeeper");
+  assert.equal(lossNote(log, 2), "life fell to 0\nfrom Tova's Dragon");
+  assert.equal(lossNote(log, 1), "conceded");
+  assert.equal(lossNote(log, 0), undefined);
 });

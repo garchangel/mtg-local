@@ -9,6 +9,7 @@ import { getDeck } from "./decks/repo.ts";
 import { pickFor, tokenPicks } from "./decks/tokens.ts";
 import type { DieRoll, EngineAdapter, GameView, LogEntry, OpeningRoll, PassingRequest, SeatConfig } from "./engine/adapter.ts";
 import { tokenArtResolver } from "./cards/tokens.ts";
+import { lossNote } from "./engine/log-lines.ts";
 import { rollForFirst } from "./opening-roll.ts";
 import { createPhaseAdapter } from "./engine/phase.ts";
 import { advisorFor, isLocalBackend, loadAiConfig, type AiConfig, type BrainSpec, type TalkSpec } from "./ai/index.ts";
@@ -428,6 +429,10 @@ async function sendState(s: Session, ws: WebSocket, seat: number | null): Promis
     return;
   }
   const raw = withTokenArt(s, viewed);
+  for (const p of raw.players) {
+    const note = p.lost ? lossNote(s.log, p.seat) : undefined;
+    if (note) p.lostNote = note;
+  }
   const view = raw.canUndo && !undoAllowed(humansOf(s)) ? { ...raw, canUndo: false } : raw;
   const actions = seat !== null && view.waiting.seat === seat ? await s.adapter.legalActions(seat) : [];
   // An errored game stops for good; say so instead of leaving a seat "deciding" forever.

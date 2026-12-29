@@ -308,3 +308,15 @@ export function collapse(lines: Line[]): Line[] {
   }
   return out;
 }
+
+/**
+ * Why a seat is out, for its nameplate, from its knockout log line: "life fell to 0\nfrom Tova's Dragon".
+ * Undefined when the log has no reason (an old game, or a loss the engine gave no cause for).
+ */
+export function lossNote(log: readonly { seat: number | null; text: string }[], seat: number): string | undefined {
+  const line = [...log].reverse().find((e) => e.seat === seat && /\blose?s? the game\b/.test(e.text))?.text;
+  const m = line && /\blose?s? the game: ([^;]+)(?:;.*?last hit: [^;]*? from ([^;]+))?/.exec(line);
+  if (!m) return undefined;
+  const why = m[1]!.replace("21 combat damage from one commander", "21 commander damage");
+  return m[2] ? `${why}\nfrom ${m[2]}` : why;
+}
